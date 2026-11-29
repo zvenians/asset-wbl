@@ -84,7 +84,7 @@ func (a app) transferAsset(w http.ResponseWriter, r *http.Request) {
 		fail(w, 404, "Aset tidak ditemukan")
 		return
 	}
-	_, err = tx.Exec(r.Context(), `UPDATE assets SET location_id=$2,department_id=coalesce($3,department_id),updated_at=now() WHERE id=$1`, chi.URLParam(r, "id"), q.LocationID, q.DepartmentID)
+	_, err = tx.Exec(r.Context(), `UPDATE assets SET location_detail=CASE WHEN location_id IS DISTINCT FROM $2 THEN '' ELSE location_detail END,location_id=$2,department_id=coalesce($3,department_id),updated_at=now() WHERE id=$1`, chi.URLParam(r, "id"), q.LocationID, q.DepartmentID)
 	if err != nil {
 		fail(w, 422, "Lokasi atau departemen tujuan tidak valid")
 		return

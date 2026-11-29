@@ -35,3 +35,16 @@ Saat mengembangkan antarmuka, gunakan `pnpm dev:workspace` dan `pnpm dev:portal`
 Migrasi kedua membuat akun demo lokal: `admin@demo.wbl.test` / `DemoAdmin!2026`, `staff@demo.wbl.test` / `DemoStaff!2026`, dan `reporter@demo.wbl.test` / `DemoReport!2026`. Kredensial ini hanya untuk lingkungan development.
 
 Ledger penyusutan dan period locking tersedia sebagai **simulasi**, bukan kebijakan Accounting WBL. Belum tersedia workflow legalitas properti, unggah STNK/BPKB yang terkait langsung ke kendaraan, penonaktifan akun dan reset kata sandi melalui UI, laporan PDF, OpenAPI, serta seluruh detail ERD/PRD. Pemindaian kamera belum diuji pada perangkat fisik. Logo dan foto resmi tercatat beserta sumbernya di `ASSETS.md`; hak publikasi perlu dipastikan sebelum rilis publik. Konfigurasi Vercel di repo membangun frontend workspace. Untuk demo yang memakai data dan alur transaksi, jalankan kedua frontend melalui API Go seperti langkah di atas. Deployment online lengkap memerlukan API, worker, PostgreSQL, dan penyimpanan privat yang persisten.
+
+
+## Penyusutan dan revaluasi WBL
+
+Menu **Penyusutan** menampilkan register komersial internal dengan filter periode, unit bisnis, dan kategori. Tabel memperlihatkan biaya perolehan, dasar hitung aktif, beban untuk bulan terpilih, akumulasi dasar aktif, selisih revaluasi, dan nilai buku akhir. Selama tab terlihat, angka diperbarui setiap 15 detik. Aset tanpa profil lengkap ditandai agar dapat ditinjau sebelum rekonsiliasi. Register komersial dihitung ulang dari transaksi dan profil aset. Riwayat ledger simulasi terdahulu tetap dapat dibuka dari menu ini.
+
+Untuk aset baru, tanggal perolehan 1–15 memulai beban pada bulan perolehan. Tanggal 16 hingga akhir bulan memulai beban pada bulan berikutnya. Formulir menampilkan estimasi beban bulan pertama berdasarkan harga perolehan, nilai residu, dan umur manfaat. Nilai awal umur manfaat adalah 48 bulan untuk Peralatan, 96 untuk Mesin dan Kendaraan, 240 untuk Bangunan dan Bangunan PI, serta tanpa penyusutan untuk Tanah dan Tanah PI. Umur aset yang disusutkan dapat ditentukan per aset.
+
+Revaluasi mencatat tanggal penilaian, nomor laporan KJPP, nilai wajar, residu, dan sisa umur manfaat per aset. Usulan memperlihatkan nilai buku dan selisih sebelum diterapkan. Saat administrator menerapkannya, sistem menyimpan nilai buku sebelumnya dan identitas administrator, lalu memakai dasar baru secara prospektif mulai bulan berikutnya. Selisih tersaji terpisah dari beban penyusutan. Sistem menolak tanggal yang memengaruhi periode ledger yang sudah dikunci atau mendahului revaluasi yang telah diterapkan.
+
+Registrasi aset menggunakan bangunan dan lantai/area dari master lokasi unit bisnis. Administrator dapat menambah bangunan dan lantai/area dari menu Lokasi & Mapping. Lokasi spesifik, nomor seri, PIC, kondisi, dan foto privat dapat dicatat saat registrasi. Lampiran JPEG/PNG maksimal 8 MB. Data produksi memerlukan master unit dan lokasi yang sudah direkonsiliasi.
+
+Integrasi ini belum memindahkan saldo historis dari workbook perusahaan. Untuk pemindahan, cocokkan nilai buku dan akumulasi per tanggal cutover dengan Accounting serta tinjau duplikat nomor, baris penyesuaian, perpindahan kategori, dan saldo awal. Perlakuan fiskal, jurnal akuntansi revaluasi, dan kebijakan penguncian register baru memerlukan konfigurasi tersendiri.

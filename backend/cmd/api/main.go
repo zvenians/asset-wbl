@@ -176,17 +176,6 @@ func (a app) dashboard(w http.ResponseWriter, r *http.Request) {
 	respond(w, 200, result)
 }
 
-type assetInput struct {
-	InventoryNo  string  `json:"inventory_no"`
-	Name         string  `json:"name"`
-	CategoryID   string  `json:"category_id"`
-	UnitID       string  `json:"unit_id"`
-	LocationID   *string `json:"location_id"`
-	Condition    string  `json:"condition"`
-	UsageStatus  string  `json:"usage_status"`
-	PurchaseCost *string `json:"purchase_cost"`
-}
-
 func (a app) assets(w http.ResponseWriter, r *http.Request) {
 	if !staff(w, r) {
 		return
@@ -235,38 +224,7 @@ func (a app) assets(w http.ResponseWriter, r *http.Request) {
 		}
 		respond(w, 200, map[string]any{"items": items, "page": page, "total": total, "page_size": 25})
 	case "POST":
-		var v assetInput
-		if json.NewDecoder(r.Body).Decode(&v) != nil || v.InventoryNo == "" || v.Name == "" || v.CategoryID == "" || v.UnitID == "" {
-			fail(w, 422, "Nomor, nama, kategori, dan unit wajib diisi")
-			return
-		}
-		if v.Condition == "" {
-			v.Condition = "baik"
-		}
-		if v.UsageStatus == "" {
-			v.UsageStatus = "aktif"
-		}
-		var id string
-		tx, err := a.db.Begin(r.Context())
-		if err != nil {
-			fail(w, 500, "Transaksi gagal")
-			return
-		}
-		defer tx.Rollback(r.Context())
-		err = tx.QueryRow(r.Context(), "INSERT INTO assets(inventory_no,name,category_id,unit_id,location_id,condition,usage_status,purchase_cost) VALUES($1,$2,$3,$4,$5,$6,$7,$8) RETURNING id", v.InventoryNo, v.Name, v.CategoryID, v.UnitID, v.LocationID, v.Condition, v.UsageStatus, v.PurchaseCost).Scan(&id)
-		if err != nil {
-			fail(w, 409, "Aset gagal disimpan; periksa nomor unik dan referensi")
-			return
-		}
-		if _, err = tx.Exec(r.Context(), "INSERT INTO audit_log(actor_id,action,entity_type,entity_id) VALUES($1,'create','asset',$2)", who(r).ID, id); err != nil {
-			fail(w, 500, "Audit gagal")
-			return
-		}
-		if err = tx.Commit(r.Context()); err != nil {
-			fail(w, 500, "Transaksi gagal")
-			return
-		}
-		respond(w, 201, map[string]string{"id": id})
+		a.createAsset(w, r)
 	default:
 		w.WriteHeader(405)
 	}
@@ -278,13 +236,7 @@ func (a app) asset(w http.ResponseWriter, r *http.Request) {
 	id := chi.URLParam(r, "id")
 	switch r.Method {
 	case "GET":
-		var no, name, category, kind, unit, condition, status string
-		err := a.db.QueryRow(r.Context(), "SELECT a.inventory_no,a.name,c.name,c.kind,b.name,a.condition,a.usage_status FROM assets a JOIN categories c ON c.id=a.category_id JOIN business_units b ON b.id=a.unit_id WHERE a.id=$1 AND a.archived_at IS NULL", id).Scan(&no, &name, &category, &kind, &unit, &condition, &status)
-		if err != nil {
-			fail(w, 404, "Aset tidak ditemukan")
-			return
-		}
-		respond(w, 200, map[string]string{"id": id, "inventory_no": no, "name": name, "category": category, "kind": kind, "unit": unit, "condition": condition, "usage_status": status})
+		a.assetRecord(w, r, id)
 	case "DELETE":
 		tx, err := a.db.Begin(r.Context())
 		if err != nil {
