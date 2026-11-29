@@ -1,4 +1,4 @@
-import {useEffect,useState} from 'react';
+import {useEffect,useRef,useState} from 'react';
 import type {FormEvent} from 'react';
 
 type Api=(path:string, options?:RequestInit)=>Promise<any>;
@@ -144,15 +144,15 @@ export function MovementPanel({api,units}:{api:Api;units:Option[]}){
   {data&&!loading&&<>
    <div className="accounting-totals">
     <div><span>Jumlah aset</span><strong>{data.total.toLocaleString('id-ID')}</strong></div>
-    <div><span>Beban bulan ini</span><strong>{rupiah(data.expense)}</strong></div>
+    <div><span>Beban periode ini</span><strong>{rupiah(data.expense)}</strong></div>
     <div><span>Akumulasi akhir bulan</span><strong>{rupiah(data.accumulated)}</strong></div>
     <div><span>Nilai buku akhir bulan</span><strong>{rupiah(data.closing_value)}</strong></div>
     <div><span>Selisih revaluasi bulan ini</span><strong>{rupiah(data.revaluation_delta)}</strong></div>
    </div>
    {data.incomplete>0&&<p className="accounting-hint">{data.incomplete.toLocaleString('id-ID')} aset tanpa profil lengkap dihitung dalam jumlah aset. Nilai keuangannya belum masuk total.</p>}
    <div className="table-scroll"><table><thead><tr>
-    <th>Nomor inventaris</th><th>Nama aset</th><th>Unit bisnis</th><th>Kategori</th><th>Mulai / dasar baru</th><th>Umur (bulan)</th>
-    <th>Harga perolehan</th><th>Dasar aktif</th><th>Beban bulan ini</th><th>Akumulasi</th><th>Revaluasi</th><th>Nilai buku akhir</th>
+    <th>Nomor inventaris</th><th>Nama aset</th><th>Unit bisnis</th><th>Kategori</th><th>Mulai dihitung</th><th>Umur (bulan)</th>
+    <th>Harga perolehan</th><th>Dasar hitung</th><th>Beban periode ini</th><th>Akumulasi</th><th>Revaluasi</th><th>Nilai buku akhir</th>
    </tr></thead><tbody>{data.rows.slice(offset,offset+30).map(row=><tr key={row.id}>
     <td>{row.inventory_no}</td><td>{row.name}</td><td>{row.unit}</td><td>{row.category}</td><td>{row.begins_on?.slice(0,7)??'—'}</td><td>{row.months??'—'}</td>
     <td>{rupiah(row.cost)}</td><td>{rupiah(row.basis)}</td><td>{rupiah(row.expense)}</td><td>{rupiah(row.accumulated)}</td><td>{rupiah(row.revaluation_delta)}</td><td>{rupiah(row.closing_value)}</td>
@@ -170,6 +170,9 @@ const revaluationsPath='/asset-accounting/revaluations';
 export function RevaluationPanel({api}:{api:Api}){
  const[items,setItems]=useState<Revaluation[]>([]),[search,setSearch]=useState(''),[matches,setMatches]=useState<SearchAsset[]>([]);
  const[selected,setSelected]=useState<SearchAsset|null>(null),[busy,setBusy]=useState(false),[error,setError]=useState('');
+ const confirmation=useRef<HTMLDialogElement>(null);
+ const[proposal,setProposal]=useState<Revaluation|null>(null);
+ useEffect(()=>{if(proposal)confirmation.current?.showModal()},[proposal]);
  const[form,setForm]=useState({reference_no:'',appraisal_on:'',proposed_value:'',residual:'0',remaining_months:'96'});
 
  async function reload(){try{setItems(await api(revaluationsPath))}catch(e){setError((e as Error).message)}}
@@ -194,14 +197,15 @@ export function RevaluationPanel({api}:{api:Api}){
   }catch(e){setError((e as Error).message)}finally{setBusy(false)}
  }
  async function approve(row:Revaluation){
-  if(busy||row.previous_value==null||!window.confirm('Terapkan penilaian '+row.reference_no+' untuk '+row.inventory_no+' mulai '+row.applies_from.slice(0,7)+'? Dasar baru '+rupiah(row.proposed_value)+', selisih '+rupiah(row.adjustment)+'.'))return;
+  if(busy||row.previous_value==null)return;
+  confirmation.current?.close();
   setBusy(true);setError('');
   try{await api(revaluationsPath+'/'+row.id+'/approve',{method:'POST',body:JSON.stringify({expected_previous_value:row.previous_value})});await reload()}
   catch(e){setError((e as Error).message)}finally{setBusy(false)}
  }
  return <section className="asset-accounting">
   <form className="revaluation-form" onSubmit={save}>
-   <div><h2>Usulan penilaian KJPP</h2><p>Buat usulan saat hasil penilaian tersedia. Admin menerapkan setiap usulan secara manual. Nilai baru berlaku mulai bulan berikutnya setelah tanggal penilaian.</p></div>
+   <div><h2>Buat usulan revaluasi</h2><p>Isi dari laporan KJPP. Usulan baru mengubah nilai setelah Anda menerapkannya.</p></div>
    <label>Cari aset<input value={search} onChange={e=>{setSearch(e.target.value);setSelected(null);setMatches([])}} placeholder="Nomor inventaris atau nama aset"/></label>
    {matches.length>0&&<div className="revaluation-matches">{matches.map(asset=><button type="button" key={asset.id} onClick={()=>{setSelected(asset);setSearch(asset.inventory_no+' · '+asset.name)}}>
     {asset.inventory_no} · {asset.name}</button>)}</div>}
@@ -218,9 +222,25 @@ export function RevaluationPanel({api}:{api:Api}){
   <div className="table-scroll"><table><thead><tr><th>Aset</th><th>Laporan KJPP</th><th>Tanggal penilaian</th><th>Berlaku mulai</th><th>Nilai buku sebelum</th><th>Nilai wajar</th><th>Selisih</th><th>Sisa umur</th><th>Status</th></tr></thead>
    <tbody>{items.map(row=><tr key={row.id}><td>{row.inventory_no} · {row.asset}</td><td>{row.reference_no}</td><td>{row.appraisal_on}</td><td>{row.applies_from.slice(0,7)}</td>
    <td>{rupiah(row.previous_value)}</td><td>{rupiah(row.proposed_value)}</td><td>{rupiah(row.adjustment)}</td><td>{row.remaining_months} bulan</td>
-   <td>{row.approved_at?'Diterapkan':<>Draf <button disabled={busy||row.previous_value==null} onClick={()=>approve(row)}>Terapkan usulan</button></>}</td></tr>)}</tbody></table>
+   <td>{row.approved_at?'Diterapkan':<>Draf <button disabled={busy||row.previous_value==null} onClick={()=>setProposal(row)}>Terapkan usulan</button></>}</td></tr>)}</tbody></table>
    {!items.length&&<p className="table-message">Belum ada usulan revaluasi.</p>}
   </div>
+  <dialog ref={confirmation} className="revaluation-confirmation" onClose={()=>setProposal(null)} aria-labelledby="revaluation-confirmation-title">
+   {proposal&&<>
+    <h2 id="revaluation-confirmation-title">Terapkan revaluasi?</h2>
+    <p>{proposal.inventory_no} · {proposal.asset}</p>
+    <dl>
+     <dt>Nilai buku sebelum</dt><dd>{rupiah(proposal.previous_value)}</dd>
+     <dt>Nilai wajar</dt><dd>{rupiah(proposal.proposed_value)}</dd>
+     <dt>Selisih</dt><dd>{rupiah(proposal.adjustment)}</dd>
+     <dt>Berlaku mulai</dt><dd>{proposal.applies_from.slice(0,7)}</dd>
+    </dl>
+    <div className="confirmation-actions">
+     <button autoFocus onClick={()=>confirmation.current?.close()}>Batal</button>
+     <button className="primary" onClick={()=>approve(proposal)}>Terapkan revaluasi</button>
+    </div>
+   </>}
+  </dialog>
  </section>;
 }
 

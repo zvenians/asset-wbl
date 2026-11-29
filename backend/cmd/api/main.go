@@ -192,6 +192,7 @@ func (a app) assets(w http.ResponseWriter, r *http.Request) {
 		q := r.URL.Query().Get("q")
 		kind := r.URL.Query().Get("kind")
 		locationID := r.URL.Query().Get("location_id")
+		unit := r.URL.Query().Get("unit")
 		if locationID != "" {
 			valid, _ := regexp.MatchString(`^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$`, locationID)
 			if !valid {
@@ -203,13 +204,13 @@ func (a app) assets(w http.ResponseWriter, r *http.Request) {
 			fail(w, 422, "Jenis aset tidak valid")
 			return
 		}
-		filter := " FROM assets a JOIN categories c ON c.id=a.category_id JOIN business_units b ON b.id=a.unit_id WHERE a.archived_at IS NULL AND ($1='' OR a.inventory_no ILIKE '%'||$1||'%' OR a.name ILIKE '%'||$1||'%') AND ($2='' OR ($2='property' AND c.kind IN ('land','building')) OR c.kind=$2) AND ($3='' OR a.location_id=nullif($3,'')::uuid)"
+		filter := " FROM assets a JOIN categories c ON c.id=a.category_id JOIN business_units b ON b.id=a.unit_id WHERE a.archived_at IS NULL AND ($1='' OR a.inventory_no ILIKE '%'||$1||'%' OR a.name ILIKE '%'||$1||'%') AND ($2='' OR ($2='property' AND c.kind IN ('land','building')) OR c.kind=$2) AND ($3='' OR a.location_id=nullif($3,'')::uuid) AND ($4='' OR b.name=$4)"
 		var total int
-		if err := a.db.QueryRow(r.Context(), "SELECT count(*)"+filter, q, kind, locationID).Scan(&total); err != nil {
+		if err := a.db.QueryRow(r.Context(), "SELECT count(*)"+filter, q, kind, locationID, unit).Scan(&total); err != nil {
 			fail(w, 500, "Gagal menghitung aset")
 			return
 		}
-		rows, err := a.db.Query(r.Context(), "SELECT a.id,a.inventory_no,a.name,c.name,c.kind,b.name,a.condition,a.usage_status"+filter+" ORDER BY a.created_at DESC LIMIT 25 OFFSET $4", q, kind, locationID, (page-1)*25)
+		rows, err := a.db.Query(r.Context(), "SELECT a.id,a.inventory_no,a.name,c.name,c.kind,b.name,a.condition,a.usage_status"+filter+" ORDER BY a.created_at DESC,a.id LIMIT 25 OFFSET $5", q, kind, locationID, unit, (page-1)*25)
 		if err != nil {
 			fail(w, 500, "Gagal memuat aset")
 			return
@@ -296,7 +297,7 @@ func (a app) master(w http.ResponseWriter, r *http.Request) {
 }
 func (a app) reports(w http.ResponseWriter, r *http.Request) {
 	id := who(r)
-	rows, err := a.db.Query(r.Context(), "SELECT id,asset_id,description,location_text,urgency,status,created_at FROM damage_reports WHERE $1<>'reporter' OR reporter_id=$2 ORDER BY created_at DESC LIMIT 100", id.Role, id.ID)
+	rows, err := a.db.Query(r.Context(), "SELECT id,asset_id,description,location_text,urgency,status,created_at,EXISTS(SELECT 1 FROM report_photos p WHERE p.report_id=r.id) FROM damage_reports r WHERE $1<>'reporter' OR reporter_id=$2 ORDER BY created_at DESC LIMIT 100", id.Role, id.ID)
 	if err != nil {
 		fail(w, 500, "Gagal memuat laporan")
 		return
@@ -307,8 +308,9 @@ func (a app) reports(w http.ResponseWriter, r *http.Request) {
 		var reportID, description, location, urgency, status string
 		var assetID *string
 		var created time.Time
-		if rows.Scan(&reportID, &assetID, &description, &location, &urgency, &status, &created) == nil {
-			items = append(items, map[string]any{"id": reportID, "asset_id": assetID, "description": description, "location": location, "urgency": urgency, "status": status, "created_at": created})
+		var hasPhoto bool
+		if rows.Scan(&reportID, &assetID, &description, &location, &urgency, &status, &created, &hasPhoto) == nil {
+			items = append(items, map[string]any{"id": reportID, "asset_id": assetID, "description": description, "location": location, "urgency": urgency, "status": status, "created_at": created, "has_photo": hasPhoto})
 		}
 	}
 	respond(w, 200, items)

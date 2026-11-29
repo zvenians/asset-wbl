@@ -1,9 +1,10 @@
 <script setup lang="ts">
 import {nextTick,onMounted,onUnmounted,ref,watch} from 'vue';
-import {ScanLine,ArrowRight,LogOut,Image as ImageIcon} from '@lucide/vue';
+import {ScanLine,LogOut,Image as ImageIcon} from '@lucide/vue';
 const token=ref(sessionStorage.getItem('wbl_report_token')||'');
 const email=ref(''),password=ref(''),error=ref(''),busy=ref(false),success=ref('');
-const reports=ref<any[]>([]),matches=ref<any[]>([]),assetQuery=ref(''),assetId=ref('');
+const historyError=ref('');
+const reports=ref<{id:string;has_photo:boolean;status:string;urgency:string;location:string;description:string;created_at:string}[]>([]),matches=ref<any[]>([]),assetQuery=ref(''),assetId=ref('');
 const location=ref(''),description=ref(''),urgency=ref('sedang');
 const photo=ref<File|null>(null),photoUrl=ref(''),photoInput=ref<HTMLInputElement|null>(null),pendingPhoto=ref('');
 const base=import.meta.env.BASE_URL;
@@ -17,13 +18,13 @@ async function request(path:string,options:RequestInit={}){
  const response=await fetch('/api/v1'+path,{...options,headers});
  if(response.status===401&&path!=='/auth/login'&&token.value===currentToken){
   clearSession();
-  throw Error('Sesi berakhir. Silakan masuk kembali.');
+  throw Error('Sesi Anda habis. Silakan masuk lagi.');
  }
  const value=await response.json().catch(()=>null);
  if(!response.ok||value===null)throw Error(value?.error||'Layanan pelaporan belum tersedia. Coba lagi.');
  return value;
 }
-async function load(){if(!token.value)return;try{reports.value=await request('/reports')}catch(e){error.value=(e as Error).message}}
+async function load(){if(!token.value)return;historyError.value='';try{reports.value=await request('/reports')}catch(e){const message=(e as Error).message;if(token.value)historyError.value=message;else error.value=message}}
 onMounted(load);
 watch(assetQuery,async (q,_,onCleanup)=>{
  let active=true;
@@ -56,6 +57,7 @@ async function submit(){
    body.append('file',photo.value);
    await request('/reports/'+pendingPhoto.value+'/photos',{method:'POST',body});
    clearPendingPhoto();
+   await load();
   }
  }catch(e){error.value=(e as Error).message}
  finally{busy.value=false}
@@ -64,20 +66,21 @@ function clearPendingPhoto(){
  pendingPhoto.value='';photo.value=null;
  if(photoInput.value)photoInput.value.value='';
 }
-async function showPhoto(id:string){try{const items=await request('/reports/'+id+'/photos');if(!items.length){error.value='Laporan ini belum memiliki foto';return}const response=await fetch('/api/v1/reports/'+id+'/photos/'+items[0].id,{headers:{Authorization:'Bearer '+token.value}});if(!response.ok)throw Error('Foto gagal dimuat');if(photoUrl.value)URL.revokeObjectURL(photoUrl.value);photoUrl.value=URL.createObjectURL(await response.blob())}catch(e){error.value=(e as Error).message}}
+async function showPhoto(id:string){historyError.value='';try{const items=await request('/reports/'+id+'/photos');if(!items.length){historyError.value='Laporan ini belum memiliki foto';return}const response=await fetch('/api/v1/reports/'+id+'/photos/'+items[0].id,{headers:{Authorization:'Bearer '+token.value}});if(!response.ok)throw Error('Foto gagal dimuat');if(photoUrl.value)URL.revokeObjectURL(photoUrl.value);photoUrl.value=URL.createObjectURL(await response.blob())}catch(e){historyError.value=(e as Error).message}}
 function closePhoto(){if(photoUrl.value)URL.revokeObjectURL(photoUrl.value);photoUrl.value=''}
 function clearSession(){
  stopScan();closePhoto();clearPendingPhoto();sessionStorage.removeItem('wbl_report_token');
- token.value='';reports.value=[];success.value='';description.value='';location.value='';
+ token.value='';reports.value=[];historyError.value='';success.value='';description.value='';location.value='';
  assetQuery.value='';assetId.value='';password.value='';
 }
 async function logout(){try{await request('/auth/logout',{method:'POST'})}catch{}finally{clearSession();error.value=''}}
+const statusLabel=(value:string)=>value.replaceAll('_',' ').replace(/^./,first=>first.toUpperCase());
 </script>
 <template>
- <main><header><div class="portal-brand"><img :src="base+'images/wbl-logo.png'" alt="PT Wulandari Bangun Laksana"><span>PORTAL PELAPORAN</span></div><button v-if="token" @click="logout"><LogOut :size="17" :stroke-width="1.8"/> Keluar</button></header>
-  <div class="wrap"><div class="intro"><div class="intro-copy"><small>WBL / PORTAL KARYAWAN · DATA SIMULASI</small><h1>Laporkan kondisi aset dari lokasi kerja.</h1><p>Catat kerusakan, lampirkan foto, dan ikuti progres pekerjaan.</p></div><span class="intro-credit">BALIKPAPAN SUPERBLOCK · FOTO WBL</span></div>
-   <section v-if="!token" class="panel"><h2>Masuk</h2><form @submit.prevent="login"><label>Email<input type="email" v-model="email" required autocomplete="username"></label><label>Kata sandi<input type="password" v-model="password" required autocomplete="current-password"></label><p v-if="error" role="alert" class="error">{{error}}</p><button class="primary">Masuk ke portal <ArrowRight :size="17" :stroke-width="1.8"/></button></form></section>
-   <template v-else><section class="panel"><h2>Laporan baru</h2><p>Pilih aset bila diketahui. Anda tetap dapat melapor tanpa nomor aset.</p><form @submit.prevent="submit"><div v-if="!pendingPhoto"><label>Cari aset<input v-model="assetQuery" @input="assetId=''" placeholder="Nomor inventaris atau nama" autocomplete="off"></label><div class="scan-controls"><button type="button" @click="scanning?stopScan():startScan()"><ScanLine :size="18" :stroke-width="1.8"/> {{scanning?"Tutup kamera":"Pindai QR aset"}}</button><video v-if="scanning" ref="video" playsinline muted aria-label="Pratinjau kamera untuk QR aset"></video></div><div v-if="matches.length" class="matches"><button type="button" v-for="asset in matches" :key="asset.id" @click="assetId=asset.id;assetQuery=asset.inventory_no+' · '+asset.name;matches=[]">{{asset.inventory_no}} · {{asset.name}}</button></div><p v-if="assetId" class="success">Aset dipilih: {{assetQuery}} <button type="button" @click="assetId='';assetQuery=''">Hapus</button></p><label>Lokasi kejadian<input v-model="location" required placeholder="Contoh: Pentacity, lantai 2"></label><label>Uraian kerusakan<textarea v-model="description" required minlength="10" rows="5" placeholder="Jelaskan kondisi yang terlihat"></textarea></label><label>Urgensi<select v-model="urgency"><option value="rendah">Rendah</option><option value="sedang">Sedang</option><option value="tinggi">Tinggi</option></select></label></div><label>Foto kerusakan (JPEG/PNG, maksimal 8 MB)<input ref="photoInput" type="file" accept="image/jpeg,image/png" @change="photo=($event.target as HTMLInputElement).files?.[0]||null"></label><p v-if="error" role="alert" class="error">{{error}}</p><p v-if="success" role="status" class="success">Laporan tersimpan. Nomor tiket: {{success}}</p><button class="primary" :disabled="busy||(!!pendingPhoto&&!photo)">{{busy?'Menyimpan…':pendingPhoto?'Coba unggah foto lagi':'Kirim laporan'}}</button><button v-if="pendingPhoto" type="button" :disabled="busy" @click="clearPendingPhoto();error=''">Lewati foto</button></form></section><section class="history"><h2>Laporan saya</h2><p v-if="reports.length===0">Belum ada laporan.</p><article v-for="report in reports" :key="report.id"><span>{{report.status}} · {{report.urgency}}</span><h3>{{report.location}}</h3><p>{{report.description}}</p><small>{{new Date(report.created_at).toLocaleDateString('id-ID',{timeZone:'Asia/Makassar'})}}</small><button type="button" @click="showPhoto(report.id)"><ImageIcon :size="16" :stroke-width="1.8"/> Lihat foto</button></article><div v-if="photoUrl" class="photo-preview"><button @click="closePhoto">Tutup foto</button><img :src="photoUrl" alt="Foto kerusakan yang dilampirkan"></div></section></template>
+ <main><header><div class="portal-brand"><img :src="base+'images/wbl-logo.png'" alt="PT Wulandari Bangun Laksana"><span>Portal Pelaporan</span></div><button v-if="token" @click="logout"><LogOut :size="17" :stroke-width="1.8"/> Keluar</button></header>
+  <div class="wrap"><div class="intro"><div class="intro-copy"><h1>Lapor kerusakan aset</h1><p>Gunakan akun demo WBL untuk mengirim dan melihat status laporan.</p></div><span class="intro-credit">Foto WBL</span></div>
+   <section v-if="!token" class="panel"><h2>Masuk</h2><form @submit.prevent="login"><label>Email<input type="email" v-model="email" required autocomplete="username"></label><label>Kata sandi<input type="password" v-model="password" required autocomplete="current-password"></label><p v-if="error" role="alert" class="error">{{error}}</p><button class="primary">Masuk ke portal</button></form></section>
+   <template v-else><section class="panel"><h2>Laporan baru</h2><p>Kalau belum tahu nomor asetnya, isi lokasi dan ceritakan kerusakannya.</p><form @submit.prevent="submit"><div v-if="!pendingPhoto"><label>Cari aset<input v-model="assetQuery" @input="assetId=''" placeholder="Nomor inventaris atau nama" autocomplete="off"></label><div class="scan-controls"><button type="button" @click="scanning?stopScan():startScan()"><ScanLine :size="18" :stroke-width="1.8"/> {{scanning?"Tutup kamera":"Pindai QR aset"}}</button><video v-if="scanning" ref="video" playsinline muted aria-label="Pratinjau kamera untuk QR aset"></video></div><div v-if="matches.length" class="matches"><button type="button" v-for="asset in matches" :key="asset.id" @click="assetId=asset.id;assetQuery=asset.inventory_no+' · '+asset.name;matches=[]">{{asset.inventory_no}} · {{asset.name}}</button></div><p v-if="assetId" class="success">Aset dipilih: {{assetQuery}} <button type="button" @click="assetId='';assetQuery=''">Hapus</button></p><label>Lokasi kejadian<input v-model="location" required placeholder="Contoh: Pentacity, lantai 2"></label><label>Apa yang rusak?<textarea v-model="description" required minlength="10" rows="5" placeholder="Jelaskan kondisi yang terlihat"></textarea></label><label>Tingkat urgensi<select v-model="urgency"><option value="rendah">Rendah</option><option value="sedang">Sedang</option><option value="tinggi">Tinggi</option></select></label></div><label>Foto kerusakan (JPEG/PNG, maksimal 8 MB)<input ref="photoInput" type="file" accept="image/jpeg,image/png" @change="photo=($event.target as HTMLInputElement).files?.[0]||null"></label><p v-if="error" role="alert" class="error">{{error}}</p><p v-if="success" role="status" class="success">Laporan tersimpan. Nomor tiket {{success}}</p><button class="primary" :disabled="busy||(!!pendingPhoto&&!photo)">{{busy?'Menyimpan…':pendingPhoto?'Coba unggah foto lagi':'Kirim laporan'}}</button><button v-if="pendingPhoto" type="button" :disabled="busy" @click="clearPendingPhoto();error=''">Lewati foto</button></form></section><section class="history"><h2>Laporan saya</h2><p v-if="historyError" role="alert" class="error">{{historyError}}</p><p v-else-if="reports.length===0">Belum ada laporan.</p><article v-for="report in reports" :key="report.id"><span>{{statusLabel(report.status)}} · Urgensi {{report.urgency}}</span><h3>{{report.location}}</h3><p>{{report.description}}</p><small>{{new Date(report.created_at).toLocaleDateString('id-ID',{timeZone:'Asia/Makassar'})}}</small><button v-if="report.has_photo" type="button" @click="showPhoto(report.id)"><ImageIcon :size="16" :stroke-width="1.8"/> Lihat foto</button></article><div v-if="photoUrl" class="photo-preview"><button @click="closePhoto">Tutup foto</button><img :src="photoUrl" alt="Foto kerusakan yang dilampirkan"></div></section></template>
   </div>
  </main>
 </template>
