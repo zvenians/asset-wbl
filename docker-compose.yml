@@ -1,3 +1,13 @@
+x-demo-runtime: &demo-runtime
+  image: wbl-assets-demo:local
+  build: .
+  profiles: ["app"]
+  environment: &demo-environment
+    DATABASE_URL: postgres://wbl:${POSTGRES_PASSWORD:-local-demo-only}@db:5432/wbl?sslmode=disable
+    SMTP_HOST: mail
+    SMTP_PORT: "1025"
+    DEMO_EMAIL_ALLOWLIST: admin@demo.wbl.test
+
 services:
   db:
     image: postgres:17-alpine
@@ -5,10 +15,45 @@ services:
       POSTGRES_DB: wbl
       POSTGRES_USER: wbl
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-local-demo-only}
-    ports: ["5432:5432"]
-    volumes: ["pgdata:/var/lib/postgresql/data"]
+    ports: ["127.0.0.1:5432:5432"]
+    volumes: [pgdata:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "wbl", "-d", "wbl"]
+      interval: 3s
+      timeout: 3s
+      retries: 15
   mail:
     image: axllent/mailpit:latest
-    ports: ["8025:8025", "1025:1025"]
+    ports: ["127.0.0.1:8025:8025", "127.0.0.1:1025:1025"]
+  migrate:
+    <<: *demo-runtime
+    command: ["sh", "-ec", 'exec goose -dir migrations postgres "$${DATABASE_URL}" up']
+    depends_on:
+      db:
+        condition: service_healthy
+  api:
+    <<: *demo-runtime
+    environment:
+      <<: *demo-environment
+      WEB_ORIGIN: ${WEB_ORIGIN:-}
+    ports: ["${WBL_HTTP_BIND:-127.0.0.1}:8080:8080"]
+    volumes: [attachments:/var/lib/wbl/files]
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/health"]
+      interval: 5s
+      timeout: 4s
+      retries: 12
+  worker:
+    <<: *demo-runtime
+    command: ["wbl-worker"]
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      mail:
+        condition: service_started
 volumes:
   pgdata:
+  attachments:

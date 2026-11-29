@@ -19,7 +19,10 @@ func run(ctx context.Context, db *pgxpool.Pool) error {
 		return err
 	}
 	defer tx.Rollback(ctx)
-	rows, err := tx.Query(ctx, `SELECT id,asset_id,next_due,interval_days,checklist FROM maintenance_plans WHERE active AND next_due<=(now() AT TIME ZONE 'Asia/Makassar')::date AND interval_days IS NOT NULL FOR UPDATE SKIP LOCKED`)
+	rows, err := tx.Query(ctx, `SELECT p.id,p.asset_id,p.next_due,p.interval_days,p.checklist
+	FROM maintenance_plans p JOIN assets a ON a.id=p.asset_id
+	WHERE p.active AND a.archived_at IS NULL AND p.next_due<=(now() AT TIME ZONE 'Asia/Makassar')::date
+	AND p.interval_days IS NOT NULL FOR UPDATE OF p SKIP LOCKED`)
 	if err != nil {
 		return err
 	}
@@ -39,6 +42,9 @@ func run(ctx context.Context, db *pgxpool.Pool) error {
 		plans = append(plans, p)
 	}
 	rows.Close()
+	if err := rows.Err(); err != nil {
+		return err
+	}
 	for _, p := range plans {
 		key := p.id + ":" + p.due.Format("2006-01-02")
 		_, err = tx.Exec(ctx, `INSERT INTO work_orders(asset_id,plan_id,occurrence_key,status,due_on,checklist) VALUES($1,$2,$3,'terjadwal',$4,$5) ON CONFLICT(occurrence_key) DO NOTHING`, p.asset, p.id, key, p.due, p.checklist)

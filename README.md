@@ -8,6 +8,10 @@ Tersedia API Go/Chi untuk login, aset, mutasi, peta lokasi berbasis hierarki yan
 
 Gunakan database demo yang terpisah dan jalankan aplikasi secara lokal. Workspace tersedia di `http://localhost:8080/` dan portal pelaporan di `http://localhost:8080/pelaporan/`. Keduanya terhubung ke API dan database yang sama.
 
+Untuk menjalankan seluruh demo sekaligus, gunakan `docker compose --profile app up --build -d`. Profil ini menjalankan PostgreSQL, migrasi, workspace, portal pelaporan, worker, dan Mailpit. Data dan lampiran demo disimpan di volume Docker. Jalankan `docker compose --profile app ps` untuk melihat kondisi layanannya.
+
+Setup manual tersedia di bawah.
+
 Prasyarat: Node.js 22, pnpm, Go 1.26+, PostgreSQL 17, dan Goose. Docker Compose menyediakan PostgreSQL dan Mailpit untuk demo lokal.
 
 1. Salin `.env.example` ke `.env` dan sesuaikan. Jangan commit `.env`.

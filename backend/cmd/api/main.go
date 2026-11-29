@@ -12,11 +12,13 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"os/signal"
 	"regexp"
 	"slices"
 	"strconv"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 	"unicode/utf8"
 
@@ -33,7 +35,8 @@ type keyType int
 
 var loginAttempts = struct {
 	sync.Mutex
-	entries map[string]struct {
+	lastPruned time.Time
+	entries    map[string]struct {
 		count int
 		until time.Time
 	}
@@ -63,8 +66,12 @@ func (a app) auth(next http.Handler) http.Handler {
 		h := sha256.Sum256([]byte(t))
 		var id identity
 		err := a.db.QueryRow(r.Context(), "SELECT u.id,u.role FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.token_hash=$1 AND s.expires_at>now()", hex.EncodeToString(h[:])).Scan(&id.ID, &id.Role)
-		if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
 			fail(w, 401, "Sesi tidak valid")
+			return
+		}
+		if err != nil {
+			fail(w, 503, "Layanan sedang tidak tersedia. Coba lagi.")
 			return
 		}
 		next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), identityKey, id)))
@@ -79,33 +86,61 @@ func staff(w http.ResponseWriter, r *http.Request) bool {
 	return true
 }
 func (a app) login(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
+	var q struct{ Email, Password, Portal string }
+	if json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&q) != nil ||
+		len(q.Email) > 254 || len(q.Password) > 72 || strings.TrimSpace(q.Email) == "" || q.Password == "" {
+		fail(w, 400, "Isi email dan kata sandi dengan benar.")
+		return
+	}
+	if q.Portal != "" && q.Portal != "reporting" && q.Portal != "workspace" {
+		fail(w, 400, "Halaman masuk tidak dikenal.")
+		return
+	}
 	host, _, splitErr := net.SplitHostPort(r.RemoteAddr)
 	if splitErr != nil {
 		host = r.RemoteAddr
 	}
+	now := time.Now()
 	loginAttempts.Lock()
+	if now.Sub(loginAttempts.lastPruned) >= time.Minute {
+		for key, entry := range loginAttempts.entries {
+			if !now.Before(entry.until) {
+				delete(loginAttempts.entries, key)
+			}
+		}
+		loginAttempts.lastPruned = now
+	}
 	record := loginAttempts.entries[host]
-	if time.Now().After(record.until) {
+	if !now.Before(record.until) {
 		record.count = 0
-		record.until = time.Now().Add(time.Minute)
+		record.until = now.Add(time.Minute)
 	}
 	if record.count >= 10 {
 		loginAttempts.Unlock()
-		fail(w, 429, "Terlalu banyak percobaan masuk; coba lagi dalam satu menit")
+		w.Header().Set("Retry-After", strconv.Itoa(int(time.Until(record.until).Seconds())+1))
+		fail(w, 429, "Terlalu banyak percobaan masuk. Coba lagi sebentar.")
 		return
 	}
 	record.count++
 	loginAttempts.entries[host] = record
 	loginAttempts.Unlock()
-	var q struct{ Email, Password string }
-	if json.NewDecoder(r.Body).Decode(&q) != nil {
-		fail(w, 400, "Input tidak valid")
-		return
-	}
 	var id, role, hash string
 	err := a.db.QueryRow(r.Context(), "SELECT id,role,password_hash FROM users WHERE email=$1", strings.ToLower(strings.TrimSpace(q.Email))).Scan(&id, &role, &hash)
+	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		fail(w, 503, "Layanan masuk sedang tidak tersedia. Coba lagi.")
+		return
+	}
 	if err != nil || bcrypt.CompareHashAndPassword([]byte(hash), []byte(q.Password)) != nil {
 		fail(w, 401, "Email atau kata sandi salah")
+		return
+	}
+	if q.Portal == "reporting" && role != "reporter" {
+		fail(w, 403, "Gunakan akun pelapor untuk masuk ke portal ini.")
+		return
+	}
+	if q.Portal == "workspace" && role == "reporter" {
+		fail(w, 403, "Masuk lewat Portal Pelaporan jika Anda memakai akun pelapor.")
 		return
 	}
 	b := make([]byte, 32)
@@ -134,11 +169,21 @@ func (a app) dashboard(w http.ResponseWriter, r *http.Request) {
 		fail(w, 500, "Gagal memuat ringkasan")
 		return
 	}
-	_ = a.db.QueryRow(r.Context(), "SELECT count(*) FROM work_orders WHERE status NOT IN ('selesai','ditolak')").Scan(&openWO)
-	_ = a.db.QueryRow(r.Context(), "SELECT count(*) FROM damage_reports WHERE status='baru'").Scan(&openReports)
-	_ = a.db.QueryRow(r.Context(), "SELECT count(*) FROM maintenance_plans WHERE active AND next_due <= (now() AT TIME ZONE 'Asia/Makassar')::date+30").Scan(&duePlans)
-	_ = a.db.QueryRow(r.Context(), "SELECT count(*) FROM vehicles v JOIN assets a ON a.id=v.asset_id WHERE a.archived_at IS NULL AND least(v.annual_due,v.five_year_due) <= (now() AT TIME ZONE 'Asia/Makassar')::date+30").Scan(&dueVehicles)
-	_ = a.db.QueryRow(r.Context(), "SELECT count(*) FROM documents WHERE (sensitivity='internal' OR $1='admin') AND expires_on <= (now() AT TIME ZONE 'Asia/Makassar')::date+30", who(r).Role).Scan(&dueDocuments)
+	err = a.db.QueryRow(r.Context(), `
+	 SELECT
+	  (SELECT count(*) FROM work_orders WHERE status NOT IN ('selesai','ditolak')),
+	  (SELECT count(*) FROM damage_reports WHERE status='baru'),
+	  (SELECT count(*) FROM maintenance_plans p JOIN assets a ON a.id=p.asset_id
+	   WHERE p.active AND a.archived_at IS NULL AND p.next_due <= (now() AT TIME ZONE 'Asia/Makassar')::date+30),
+	  (SELECT count(*) FROM vehicles v JOIN assets a ON a.id=v.asset_id
+	   WHERE a.archived_at IS NULL AND least(v.annual_due,v.five_year_due) <= (now() AT TIME ZONE 'Asia/Makassar')::date+30),
+	  (SELECT count(*) FROM documents WHERE (sensitivity='internal' OR $1='admin')
+	   AND expires_on <= (now() AT TIME ZONE 'Asia/Makassar')::date+30)`, who(r).Role).
+		Scan(&openWO, &openReports, &duePlans, &dueVehicles, &dueDocuments)
+	if err != nil {
+		fail(w, 503, "Ringkasan pekerjaan belum bisa dimuat.")
+		return
+	}
 	readGroups := func(sql string) []map[string]any {
 		rows, e := a.db.Query(r.Context(), sql)
 		if e != nil {
@@ -358,7 +403,10 @@ func main() {
 		log.Fatal(err)
 	}
 	defer db.Close()
-	if err = db.Ping(context.Background()); err != nil {
+	startup, cancelStartup := context.WithTimeout(context.Background(), 10*time.Second)
+	err = db.Ping(startup)
+	cancelStartup()
+	if err != nil {
 		log.Fatal(err)
 	}
 	a := app{db}
@@ -383,7 +431,8 @@ func main() {
 	r.Get("/health", func(w http.ResponseWriter, r *http.Request) {
 		ctx, cancel := context.WithTimeout(r.Context(), 2*time.Second)
 		defer cancel()
-		if db.Ping(ctx) != nil {
+		var ready bool
+		if err := db.QueryRow(ctx, `SELECT to_regclass('users') IS NOT NULL AND to_regclass('asset_revaluations') IS NOT NULL`).Scan(&ready); err != nil || !ready {
 			fail(w, 503, "Database tidak tersedia")
 			return
 		}
@@ -420,13 +469,28 @@ func main() {
 		r.Handle("/pelaporan/*", http.StripPrefix("/pelaporan", http.FileServer(http.Dir(dir))))
 	}
 	addr := os.Getenv("API_ADDR")
+	if addr == "" && os.Getenv("PORT") != "" {
+		addr = ":" + os.Getenv("PORT")
+	}
 	if addr == "" {
 		addr = ":8080"
 	}
 	log.Printf("API listening %s", addr)
-	err = http.ListenAndServe(addr, r)
-	if !errors.Is(err, http.ErrServerClosed) {
+	server := &http.Server{Addr: addr, Handler: r, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 60 * time.Second, WriteTimeout: 65 * time.Second, IdleTimeout: 60 * time.Second}
+	stop, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer cancel()
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		<-stop.Done()
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		if err := server.Shutdown(ctx); err != nil {
+			log.Printf("shutdown: %v", err)
+		}
+	}()
+	if err := server.ListenAndServe(); !errors.Is(err, http.ErrServerClosed) {
 		log.Fatal(err)
 	}
-	_ = pgx.ErrNoRows
+	<-done
 }
