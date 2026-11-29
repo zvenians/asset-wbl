@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"io/fs"
 	"log"
 	"net"
 	"net/http"
@@ -16,6 +17,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/go-chi/chi/v5/middleware"
@@ -51,8 +53,9 @@ func fail(w http.ResponseWriter, code int, msg string) {
 }
 func (a app) auth(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		t := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
-		if t == "" {
+		w.Header().Set("Cache-Control", "no-store")
+		t, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
+		if !ok || t == "" {
 			fail(w, 401, "Login diperlukan")
 			return
 		}
@@ -133,8 +136,8 @@ func (a app) dashboard(w http.ResponseWriter, r *http.Request) {
 	_ = a.db.QueryRow(r.Context(), "SELECT count(*) FROM work_orders WHERE status NOT IN ('selesai','ditolak')").Scan(&openWO)
 	_ = a.db.QueryRow(r.Context(), "SELECT count(*) FROM damage_reports WHERE status='baru'").Scan(&openReports)
 	_ = a.db.QueryRow(r.Context(), "SELECT count(*) FROM maintenance_plans WHERE active AND next_due <= (now() AT TIME ZONE 'Asia/Makassar')::date+30").Scan(&duePlans)
-	_ = a.db.QueryRow(r.Context(), "SELECT count(*) FROM vehicles WHERE annual_due <= (now() AT TIME ZONE 'Asia/Makassar')::date+30").Scan(&dueVehicles)
-	_ = a.db.QueryRow(r.Context(), "SELECT count(*) FROM documents WHERE expires_on <= (now() AT TIME ZONE 'Asia/Makassar')::date+30").Scan(&dueDocuments)
+	_ = a.db.QueryRow(r.Context(), "SELECT count(*) FROM vehicles v JOIN assets a ON a.id=v.asset_id WHERE a.archived_at IS NULL AND least(v.annual_due,v.five_year_due) <= (now() AT TIME ZONE 'Asia/Makassar')::date+30").Scan(&dueVehicles)
+	_ = a.db.QueryRow(r.Context(), "SELECT count(*) FROM documents WHERE (sensitivity='internal' OR $1='admin') AND expires_on <= (now() AT TIME ZONE 'Asia/Makassar')::date+30", who(r).Role).Scan(&dueDocuments)
 	readGroups := func(sql string) []map[string]any {
 		rows, e := a.db.Query(r.Context(), sql)
 		if e != nil {
@@ -365,7 +368,13 @@ func (a app) createReport(w http.ResponseWriter, r *http.Request) {
 		Description string  `json:"description"`
 		Urgency     string  `json:"urgency"`
 	}
-	if json.NewDecoder(r.Body).Decode(&q) != nil || len(q.Description) < 10 || q.Location == "" {
+	if json.NewDecoder(http.MaxBytesReader(w, r.Body, 32<<10)).Decode(&q) != nil {
+		fail(w, 422, "Input laporan tidak valid")
+		return
+	}
+	q.Description = strings.TrimSpace(q.Description)
+	q.Location = strings.TrimSpace(q.Location)
+	if utf8.RuneCountInString(q.Description) < 10 || q.Location == "" {
 		fail(w, 422, "Lokasi dan uraian minimal 10 karakter wajib diisi")
 		return
 	}
@@ -401,9 +410,10 @@ func main() {
 		return http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
 			origin := os.Getenv("WEB_ORIGIN")
 			if req.Header.Get("Origin") == origin && origin != "" {
+				w.Header().Add("Vary", "Origin")
 				w.Header().Set("Access-Control-Allow-Origin", origin)
 				w.Header().Set("Access-Control-Allow-Headers", "Authorization, Content-Type")
-				w.Header().Set("Access-Control-Allow-Methods", "GET, POST, PATCH, DELETE, OPTIONS")
+				w.Header().Set("Access-Control-Allow-Methods", "GET, POST, PUT, PATCH, DELETE, OPTIONS")
 			}
 			if req.Method == "OPTIONS" {
 				w.WriteHeader(204)
@@ -412,7 +422,15 @@ func main() {
 			next.ServeHTTP(w, req)
 		})
 	})
-	r.Get("/health", func(w http.ResponseWriter, r *http.Request) { respond(w, 200, map[string]string{"status": "ok"}) })
+	r.Get("/health", func(w http.ResponseWriter, r *http.Request) {
+		ctx, cancel := context.WithTimeout(r.Context(), 2*time.Second)
+		defer cancel()
+		if db.Ping(ctx) != nil {
+			fail(w, 503, "Database tidak tersedia")
+			return
+		}
+		respond(w, 200, map[string]string{"status": "ok"})
+	})
 	r.Post("/api/v1/auth/login", a.login)
 	r.Group(func(r chi.Router) {
 		r.Use(a.auth)
@@ -428,6 +446,21 @@ func main() {
 		r.Post("/api/v1/reports", a.createReport)
 		registerOperations(r, a)
 	})
+	if dir := os.Getenv("WEB_DIST_DIR"); dir != "" {
+		if _, err := fs.Stat(os.DirFS(dir), "index.html"); err != nil {
+			log.Fatalf("WEB_DIST_DIR: %v", err)
+		}
+		r.Handle("/*", http.FileServer(http.Dir(dir)))
+	}
+	if dir := os.Getenv("PORTAL_DIST_DIR"); dir != "" {
+		if _, err := fs.Stat(os.DirFS(dir), "index.html"); err != nil {
+			log.Fatalf("PORTAL_DIST_DIR: %v", err)
+		}
+		r.Get("/pelaporan", func(w http.ResponseWriter, r *http.Request) {
+			http.Redirect(w, r, "/pelaporan/", http.StatusTemporaryRedirect)
+		})
+		r.Handle("/pelaporan/*", http.StripPrefix("/pelaporan", http.FileServer(http.Dir(dir))))
+	}
 	addr := os.Getenv("API_ADDR")
 	if addr == "" {
 		addr = ":8080"

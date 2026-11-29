@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"regexp"
+	"strings"
 	"time"
 
 	"github.com/go-chi/chi/v5"
@@ -11,16 +12,59 @@ import (
 
 var vehicleMoney = regexp.MustCompile(`^(0|[1-9][0-9]{0,15})(\.[0-9]{1,2})?$`)
 
+func (a app) registerVehicle(w http.ResponseWriter, r *http.Request) {
+	if !staff(w, r) {
+		return
+	}
+	var input struct {
+		Plate string `json:"plate_no"`
+	}
+	if json.NewDecoder(http.MaxBytesReader(w, r.Body, 2048)).Decode(&input) != nil {
+		fail(w, 422, "Plat kendaraan wajib diisi")
+		return
+	}
+	plate := strings.ToUpper(strings.Join(strings.Fields(input.Plate), " "))
+	if plate == "" || len(plate) > 24 {
+		fail(w, 422, "Plat kendaraan wajib diisi dan maksimal 24 karakter")
+		return
+	}
+	tx, err := a.db.Begin(r.Context())
+	if err != nil {
+		fail(w, 500, "Transaksi gagal")
+		return
+	}
+	defer tx.Rollback(r.Context())
+	id := chi.URLParam(r, "id")
+	var assetID string
+	if err = tx.QueryRow(r.Context(), `SELECT a.id FROM assets a JOIN categories c ON c.id=a.category_id WHERE a.id=$1 AND a.archived_at IS NULL AND c.kind='vehicle' FOR UPDATE OF a`, id).Scan(&assetID); err != nil {
+		fail(w, 404, "Aset kendaraan tidak ditemukan")
+		return
+	}
+	if _, err = tx.Exec(r.Context(), `INSERT INTO vehicles(asset_id,plate_no) VALUES($1,$2)`, assetID, plate); err != nil {
+		fail(w, 409, "Plat sudah digunakan atau legalitas aset sudah terdaftar")
+		return
+	}
+	if _, err = tx.Exec(r.Context(), `INSERT INTO audit_log(actor_id,action,entity_type,entity_id) VALUES($1,'register','vehicle',$2)`, who(r).ID, assetID); err != nil || tx.Commit(r.Context()) != nil {
+		fail(w, 500, "Gagal menyimpan kendaraan")
+		return
+	}
+	respond(w, 201, map[string]string{"plate_no": plate})
+}
+
 func (a app) vehicleRenewals(w http.ResponseWriter, r *http.Request) {
 	if !staff(w, r) {
 		return
 	}
 	id := chi.URLParam(r, "id")
-	var plate string
-	var odometer int64
+	var plate *string
+	var odometer *int64
 	var annual, five *time.Time
-	if a.db.QueryRow(r.Context(), `SELECT plate_no,odometer_km,annual_due,five_year_due FROM vehicles WHERE asset_id=$1`, id).Scan(&plate, &odometer, &annual, &five) != nil {
+	if a.db.QueryRow(r.Context(), `SELECT v.plate_no,v.odometer_km,v.annual_due,v.five_year_due FROM assets a JOIN categories c ON c.id=a.category_id LEFT JOIN vehicles v ON v.asset_id=a.id WHERE a.id=$1 AND a.archived_at IS NULL AND c.kind='vehicle'`, id).Scan(&plate, &odometer, &annual, &five) != nil {
 		fail(w, 404, "Kendaraan tidak ditemukan")
+		return
+	}
+	if plate == nil {
+		respond(w, 200, map[string]bool{"registered": false})
 		return
 	}
 	rows, err := a.db.Query(r.Context(), `SELECT kind,old_due,new_due,coalesce(cost::text,''),created_at FROM vehicle_renewals WHERE asset_id=$1 ORDER BY created_at DESC,id DESC`, id)
@@ -42,7 +86,7 @@ func (a app) vehicleRenewals(w http.ResponseWriter, r *http.Request) {
 		fail(w, 500, "Gagal memuat riwayat perpanjangan")
 		return
 	}
-	respond(w, 200, map[string]any{"plate_no": plate, "odometer_km": odometer, "annual_due": vehicleDate(annual), "five_year_due": vehicleDate(five), "renewals": items})
+	respond(w, 200, map[string]any{"registered": true, "plate_no": plate, "odometer_km": odometer, "annual_due": vehicleDate(annual), "five_year_due": vehicleDate(five), "renewals": items})
 }
 
 func vehicleDate(t *time.Time) any {
@@ -92,7 +136,7 @@ func (a app) createVehicleRenewal(w http.ResponseWriter, r *http.Request) {
 	} else {
 		column = "five_year_due"
 	}
-	if err = tx.QueryRow(r.Context(), `SELECT `+column+` FROM vehicles WHERE asset_id=$1 FOR UPDATE`, id).Scan(&old); err != nil {
+	if err = tx.QueryRow(r.Context(), `SELECT `+column+` FROM vehicles v JOIN assets a ON a.id=v.asset_id WHERE v.asset_id=$1 AND a.archived_at IS NULL FOR UPDATE OF a,v`, id).Scan(&old); err != nil {
 		fail(w, 404, "Kendaraan tidak ditemukan")
 		return
 	}

@@ -27,13 +27,18 @@ func (a app) uploadReportPhoto(w http.ResponseWriter, r *http.Request) {
 	if !a.canAccessReport(w, r) {
 		return
 	}
-	r.Body = http.MaxBytesReader(w, r.Body, 8<<20)
+	r.Body = http.MaxBytesReader(w, r.Body, 9<<20)
 	file, header, err := r.FormFile("file")
 	if err != nil {
 		fail(w, 422, "Foto JPEG/PNG maksimal 8 MB diperlukan")
 		return
 	}
 	defer file.Close()
+	defer r.MultipartForm.RemoveAll()
+	if header.Size > 8<<20 {
+		fail(w, 422, "Foto maksimal 8 MB")
+		return
+	}
 	head := make([]byte, 512)
 	n, _ := io.ReadFull(file, head)
 	mime := http.DetectContentType(head[:n])
