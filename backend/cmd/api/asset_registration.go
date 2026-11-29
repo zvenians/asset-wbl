@@ -147,10 +147,11 @@ func (a app) assetRecord(w http.ResponseWriter, r *http.Request, id string) {
 	 'id',a.id,'inventory_no',a.inventory_no,'name',a.name,'category',c.name,'kind',c.kind,'unit',u.name,
 	 'condition',a.condition,'usage_status',a.usage_status,'serial_number',a.serial_number,'custodian',a.custodian,
 	 'building',coalesce(b.name,l.name),'area',CASE WHEN b.id IS NOT NULL THEN l.name END,
-	 'location_detail',a.location_detail,'has_photo',p.asset_id IS NOT NULL)
+	 'location_detail',a.location_detail,'has_photo',p.asset_id IS NOT NULL,
+     'purchase_cost',CASE WHEN $2='admin' THEN a.purchase_cost::text END)
 	 FROM assets a JOIN categories c ON c.id=a.category_id JOIN business_units u ON u.id=a.unit_id
 	 LEFT JOIN locations l ON l.id=a.location_id LEFT JOIN locations b ON b.id=l.parent_id
-	 LEFT JOIN asset_photos p ON p.asset_id=a.id WHERE a.id::text=$1 AND a.archived_at IS NULL`, id).Scan(&data)
+	 LEFT JOIN asset_photos p ON p.asset_id=a.id WHERE a.id::text=$1 AND a.archived_at IS NULL`, id, who(r).Role).Scan(&data)
 	if err != nil {
 		fail(w, 404, "Aset tidak ditemukan")
 		return

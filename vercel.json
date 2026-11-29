@@ -1,6 +1,6 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
-  "buildCommand": "pnpm build",
+  "buildCommand": "pnpm build && mkdir -p apps/workspace/dist/pelaporan && cp -R apps/reporting-portal/dist/. apps/workspace/dist/pelaporan/",
   "installCommand": "pnpm install --frozen-lockfile",
   "outputDirectory": "apps/workspace/dist"
 }

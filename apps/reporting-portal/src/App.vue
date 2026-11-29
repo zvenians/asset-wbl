@@ -8,6 +8,7 @@ const reports=ref<{id:string;has_photo:boolean;status:string;urgency:string;loca
 const location=ref(''),description=ref(''),urgency=ref('sedang');
 const photo=ref<File|null>(null),photoUrl=ref(''),photoInput=ref<HTMLInputElement|null>(null),pendingPhoto=ref('');
 const base=import.meta.env.BASE_URL;
+const apiBase=(import.meta.env.VITE_WBL_API_ORIGIN??'').replace(/\/$/, '')+'/api/v1';
 const video=ref<HTMLVideoElement|null>(null),scanning=ref(false);
 let camera:MediaStream|null=null,frame=0;
 async function request(path:string,options:RequestInit={}){
@@ -15,7 +16,7 @@ async function request(path:string,options:RequestInit={}){
  const headers=new Headers(options.headers);
  if(currentToken)headers.set('Authorization','Bearer '+currentToken);
  if(typeof options.body==='string')headers.set('Content-Type','application/json');
- const response=await fetch('/api/v1'+path,{...options,headers});
+ const response=await fetch(apiBase+path,{...options,headers});
  if(response.status===401&&path!=='/auth/login'&&token.value===currentToken){
   clearSession();
   throw Error('Sesi Anda habis. Silakan masuk lagi.');
@@ -66,7 +67,7 @@ function clearPendingPhoto(){
  pendingPhoto.value='';photo.value=null;
  if(photoInput.value)photoInput.value.value='';
 }
-async function showPhoto(id:string){historyError.value='';try{const items=await request('/reports/'+id+'/photos');if(!items.length){historyError.value='Laporan ini belum memiliki foto';return}const response=await fetch('/api/v1/reports/'+id+'/photos/'+items[0].id,{headers:{Authorization:'Bearer '+token.value}});if(!response.ok)throw Error('Foto gagal dimuat');if(photoUrl.value)URL.revokeObjectURL(photoUrl.value);photoUrl.value=URL.createObjectURL(await response.blob())}catch(e){historyError.value=(e as Error).message}}
+async function showPhoto(id:string){historyError.value='';try{const items=await request('/reports/'+id+'/photos');if(!items.length){historyError.value='Laporan ini belum memiliki foto';return}const response=await fetch(apiBase+'/reports/'+id+'/photos/'+items[0].id,{headers:{Authorization:'Bearer '+token.value}});if(!response.ok)throw Error('Foto gagal dimuat');if(photoUrl.value)URL.revokeObjectURL(photoUrl.value);photoUrl.value=URL.createObjectURL(await response.blob())}catch(e){historyError.value=(e as Error).message}}
 function closePhoto(){if(photoUrl.value)URL.revokeObjectURL(photoUrl.value);photoUrl.value=''}
 function clearSession(){
  stopScan();closePhoto();clearPendingPhoto();sessionStorage.removeItem('wbl_report_token');

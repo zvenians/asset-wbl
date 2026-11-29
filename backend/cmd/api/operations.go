@@ -11,6 +11,7 @@ import (
 func registerOperations(r chi.Router, a app) {
 	r.Put("/api/v1/assets/{id}", a.updateAsset)
 	r.Post("/api/v1/assets/{id}/transfer", a.transferAsset)
+	r.Get("/api/v1/assets/{id}/transfers", a.assetTransfers)
 	r.Get("/api/v1/assets/export.xlsx", a.exportAssets)
 	r.Post("/api/v1/assets/import.xlsx", a.importAssets)
 	r.Get("/api/v1/reporting/assets", a.reporterAssets)

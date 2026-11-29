@@ -130,7 +130,7 @@ export function MovementPanel({api,units}:{api:Api;units:Option[]}){
  },[api,period,unit,category,refresh]);
  const maxPage=Math.max(1,Math.ceil((data?.rows.length??0)/30));
  const currentPage=Math.min(page,maxPage),offset=(currentPage-1)*30;
- return <section className="asset-accounting">
+ return <section className="asset-accounting depreciation-report">
   <div className="accounting-filters">
    <label>Bulan dan tahun<input type="month" required value={period} onChange={e=>{setPeriod(e.target.value);setPage(1)}}/></label>
    <label>Unit bisnis<select value={unit} onChange={e=>{setUnit(e.target.value);setPage(1)}}><option value="">Semua unit</option>
@@ -150,14 +150,14 @@ export function MovementPanel({api,units}:{api:Api;units:Option[]}){
     <div><span>Selisih revaluasi bulan ini</span><strong>{rupiah(data.revaluation_delta)}</strong></div>
    </div>
    {data.incomplete>0&&<p className="accounting-hint">{data.incomplete.toLocaleString('id-ID')} aset tanpa profil lengkap dihitung dalam jumlah aset. Nilai keuangannya belum masuk total.</p>}
-   <div className="table-scroll"><table><thead><tr>
-    <th>Nomor inventaris</th><th>Nama aset</th><th>Unit bisnis</th><th>Kategori</th><th>Mulai dihitung</th><th>Umur (bulan)</th>
+   <div className="table-scroll depreciation-scroll" role="region" tabIndex={0} aria-label="Tabel penyusutan bulanan"><table><thead><tr>
+    <th scope="col">Aset</th><th>Unit bisnis</th><th>Kategori</th><th>Mulai dihitung</th><th>Umur (bulan)</th>
     <th>Harga perolehan</th><th>Dasar hitung</th><th>Beban periode ini</th><th>Akumulasi</th><th>Revaluasi</th><th>Nilai buku akhir</th>
    </tr></thead><tbody>{data.rows.slice(offset,offset+30).map(row=><tr key={row.id}>
-    <td>{row.inventory_no}</td><td>{row.name}</td><td>{row.unit}</td><td>{row.category}</td><td>{row.begins_on?.slice(0,7)??'—'}</td><td>{row.months??'—'}</td>
+    <th scope="row"><strong>{row.name}</strong><span className="tabular">{row.inventory_no}</span></th><td>{row.unit}</td><td>{row.category}</td><td>{row.begins_on?.slice(0,7)??'—'}</td><td>{row.months??'—'}</td>
     <td>{rupiah(row.cost)}</td><td>{rupiah(row.basis)}</td><td>{rupiah(row.expense)}</td><td>{rupiah(row.accumulated)}</td><td>{rupiah(row.revaluation_delta)}</td><td>{rupiah(row.closing_value)}</td>
    </tr>)}</tbody></table>{!data.rows.length&&<p className="table-message">Tidak ada aset pada filter ini.</p>}</div>
-   <div className="pagination"><span>Halaman {currentPage} dari {maxPage}</span><div className="row-actions">
+   <div className="pagination"><span>{data.total.toLocaleString('id-ID')} aset · Halaman {currentPage} dari {maxPage}</span><div className="row-actions">
     <button disabled={currentPage<=1} onClick={()=>setPage(currentPage-1)}>Sebelumnya</button>
     <button disabled={currentPage>=maxPage} onClick={()=>setPage(currentPage+1)}>Berikutnya</button>
    </div></div>

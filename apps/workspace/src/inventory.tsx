@@ -1,0 +1,161 @@
+import {useEffect,useRef,useState} from 'react';
+import type {ReactNode} from 'react';
+import {ChevronRight,Columns3,Image as ImageIcon,Search,X} from 'lucide-react';
+
+export type Asset={
+ id:string;inventory_no:string;name:string;category:string;kind:string;unit:string;
+ condition:string;usage_status:string;building?:string|null;area?:string|null;location_detail?:string;
+ custodian?:string;purchase_cost?:string|null;
+};
+
+type Transfer={id:string;from:string;to:string;reason:string;actor:string;created_at:string};
+type Registration=Pick<Asset,'building'|'area'|'location_detail'|'custodian'|'purchase_cost'>&{serial_number:string};
+
+const columns=[
+ {key:'category',title:'Kategori'},
+ {key:'unit',title:'Unit bisnis'},
+ {key:'location',title:'Lokasi'},
+ {key:'condition',title:'Kondisi'},
+ {key:'usage_status',title:'Status'},
+ {key:'custodian',title:'PIC'},
+ {key:'purchase_cost',title:'Harga perolehan'},
+] as const;
+
+type Column=typeof columns[number]['key'];
+const defaults:Column[]=['category','unit','location','condition'];
+const label=(v:string)=>v.replaceAll('_',' ').replace(/^./,c=>c.toUpperCase());
+const location=(asset:Partial<Asset>)=>[asset.building,asset.area,asset.location_detail].filter(Boolean).join(' / ');
+function assetValue(value:string){
+ const [whole,fraction='']=value.split('.');
+ return 'Rp '+BigInt(whole).toLocaleString('id-ID')+','+fraction.padEnd(2,'0');
+}
+
+function storedColumns(){
+ try{
+  const saved:unknown=JSON.parse(localStorage.getItem('wbl.inventory.columns')??'null');
+  if(Array.isArray(saved))return columns.filter(col=>saved.includes(col.key)).map(col=>col.key);
+ }catch{/* The default still works when browser storage is unavailable. */}
+ return defaults;
+}
+
+export function Inventory({assets,units,unit,query,page,total,loading,failed,canSeeCost,onUnit,onQuery,onPage,onOpen,excel}:{
+ assets:Asset[];units:{id:string;name:string}[];unit:string;query:string;page:number;total:number;loading:boolean;
+ failed:boolean;canSeeCost:boolean;onUnit:(value:string)=>void;onQuery:(value:string)=>void;onPage:(value:number)=>void;
+ onOpen:(asset:Asset)=>void;excel:ReactNode;
+}){
+ const[visible,setVisible]=useState(storedColumns);
+ const available=columns.filter(col=>canSeeCost||col.key!=='purchase_cost');
+ const selected=available.filter(col=>visible.includes(col.key));
+ useEffect(()=>{try{localStorage.setItem('wbl.inventory.columns',JSON.stringify(visible))}catch{/* optional preference */}},[visible]);
+ const lastPage=Math.max(1,Math.ceil(total/25));
+ function value(asset:Asset,key:Column){
+  if(key==='location')return location(asset)||'Belum dicatat';
+  if(key==='purchase_cost')return asset.purchase_cost==null?'—':assetValue(asset.purchase_cost);
+  if(key==='condition'||key==='usage_status')return label(asset[key]);
+  return asset[key]||'—';
+ }
+ return <section className="inventory-register" aria-label="Daftar inventaris">
+  <div className="inventory-toolbar">
+   <label className="search"><Search size={17} aria-hidden="true"/><span className="sr-only">Cari aset</span>
+    <input placeholder="Cari nomor atau nama aset" value={query} onChange={e=>onQuery(e.target.value)}/>
+   </label>
+   <label className="inventory-unit"><span className="sr-only">Filter unit bisnis</span>
+    <select value={unit} onChange={e=>onUnit(e.target.value)}>
+     <option value="">Semua unit bisnis</option>{units.map(item=><option value={item.name} key={item.id}>{item.name}</option>)}
+    </select>
+   </label>
+   <div className="inventory-tools">
+    <details className="inventory-columns">
+     <summary><Columns3 size={16} aria-hidden="true"/> Kolom</summary>
+     <fieldset><legend>Kolom yang ditampilkan</legend>
+      {available.map(col=><label key={col.key}><input type="checkbox" checked={visible.includes(col.key)} onChange={e=>{
+       const enabled=e.target.checked;
+       setVisible(previous=>enabled?[...previous,col.key]:previous.filter(key=>key!==col.key));
+      }}/>{col.title}</label>)}
+      <button type="button" onClick={()=>setVisible(defaults)}>Atur ulang</button>
+     </fieldset>
+    </details>
+    <details className="inventory-excel"><summary>Excel</summary>{excel}</details>
+   </div>
+  </div>
+  <div className="inventory-meta">
+   <span>{loading?'Memuat aset…':failed?'Sebagian data gagal dimuat':total.toLocaleString('id-ID')+' aset'}</span>
+   {(unit||query)&&<button onClick={()=>{onUnit('');onQuery('')}}>Hapus filter</button>}
+  </div>
+  <div className="table-scroll inventory-scroll" tabIndex={0} aria-label="Tabel inventaris" aria-busy={loading}>
+   <table>
+    <thead><tr><th scope="col">Aset</th>{selected.map(col=><th key={col.key} scope="col" className={col.key==='purchase_cost'?'numeric':''}>{col.title}</th>)}<th scope="col"><span className="sr-only">Detail</span></th></tr></thead>
+    <tbody>{assets.map(asset=><tr key={asset.id} onClick={()=>onOpen(asset)}>
+     <th scope="row"><button type="button" className="inventory-asset" onClick={e=>{e.stopPropagation();onOpen(asset)}}>
+      <strong>{asset.name}</strong><span className="tabular">{asset.inventory_no}</span>
+     </button></th>
+     {selected.map(col=><td key={col.key} className={col.key==='purchase_cost'?'numeric tabular':undefined}>{value(asset,col.key)}</td>)}
+     <td><ChevronRight size={16} aria-hidden="true"/></td>
+    </tr>)}</tbody>
+   </table>
+   {!loading&&!assets.length&&<p className="table-message">{failed?'Coba muat ulang halaman.':'Tidak ada aset yang cocok dengan filter ini.'}</p>}
+  </div>
+  <div className="pagination"><span>Halaman {Math.min(page,lastPage)} dari {lastPage}</span><div className="row-actions">
+   <button disabled={page<=1||loading} onClick={()=>onPage(page-1)}>Sebelumnya</button>
+   <button disabled={page>=lastPage||loading} onClick={()=>onPage(page+1)}>Berikutnya</button>
+  </div></div>
+ </section>;
+}
+
+export function AssetDetail({asset,record,photo,qr,busy,error,onClose,onEdit,onMove,onArchive,getHistory,vehicle}:{
+ asset:Asset;record:Registration|null;photo:string;qr:string;busy:boolean;error:string;onClose:()=>void;
+ onEdit:()=>void;onMove:()=>void;onArchive:()=>void;getHistory:(id:string,signal:AbortSignal)=>Promise<Transfer[]>;vehicle?:ReactNode;
+}){
+ const[historyOpen,setHistoryOpen]=useState(false);
+ const[history,setHistory]=useState<Transfer[]|null>(null);
+ const[historyError,setHistoryError]=useState('');
+ const panel=useRef<HTMLElement>(null);
+ useEffect(()=>{
+  const previous=document.activeElement;
+  panel.current?.focus();
+  return()=>{if(previous instanceof HTMLElement&&previous.isConnected)previous.focus()};
+ },[]);
+ useEffect(()=>{
+  if(!historyOpen)return;
+  const controller=new AbortController();
+  setHistory(null);setHistoryError('');
+  getHistory(asset.id,controller.signal).then(items=>{if(!controller.signal.aborted)setHistory(items)})
+   .catch((err:Error)=>{if(!controller.signal.aborted)setHistoryError(err.message)});
+  return()=>controller.abort();
+ },[asset.id,getHistory,historyOpen]);
+ const details=record??asset;
+ const facts=[
+  ['Kategori',asset.category],['Unit bisnis',asset.unit],['Kondisi',label(asset.condition)],
+  ['Status',label(asset.usage_status)],['Nomor seri',record?.serial_number],['PIC',details.custodian],
+  ['Harga perolehan',record?.purchase_cost!=null?assetValue(record.purchase_cost):null],
+ ];
+ return <div className="overlay" onMouseDown={onClose}>
+  <aside className="drawer inventory-detail" ref={panel} tabIndex={-1} role="dialog" aria-modal="true" aria-labelledby="asset-detail-title"
+   onMouseDown={event=>event.stopPropagation()} onKeyDown={event=>{if(event.key==='Escape'){event.stopPropagation();onClose()}}}>
+   <header className="asset-detail-heading"><div><p className="tabular">{asset.inventory_no}</p><h2 id="asset-detail-title">{asset.name}</h2></div>
+    <button type="button" className="close" onClick={onClose} aria-label="Tutup detail"><X size={22}/></button>
+   </header>
+   <div className="asset-detail-tabs" aria-label="Tampilan detail">
+    <button aria-pressed={!historyOpen} onClick={()=>setHistoryOpen(false)}>Ringkasan</button>
+    <button aria-pressed={historyOpen} onClick={()=>setHistoryOpen(true)}>Riwayat lokasi</button>
+   </div>
+   {historyOpen?<section className="asset-transfer-history" aria-label="Riwayat lokasi">
+    {historyError?<p role="alert" className="error">{historyError}</p>:history===null?<p role="status">Memuat riwayat…</p>:history.length===0?<p>Aset ini belum pernah dipindahkan.</p>:
+     <ol>{history.map(move=><li key={move.id}><strong>{move.to}</strong><span>Dari {move.from||'lokasi yang belum tercatat'}</span>
+      <p>{move.reason}</p><time dateTime={move.created_at}>{new Date(move.created_at).toLocaleString('id-ID',{timeZone:'Asia/Makassar',dateStyle:'medium',timeStyle:'short'})}</time><span>{move.actor}</span>
+     </li>)}</ol>}
+   </section>:<>
+    {error&&<p role="alert" className="error">{error}</p>}
+    {photo?<img className="asset-record-photo" src={photo} alt={'Foto '+asset.name}/>:!busy&&!error&&
+     <div className="asset-no-photo"><ImageIcon size={16} aria-hidden="true"/> Belum ada foto</div>}
+    <section className="asset-detail-location"><h3>Lokasi saat ini</h3><p>{location(details)||'Lokasi belum dicatat.'}</p></section>
+    <dl>{facts.filter(([,v])=>v).map(([key,value])=><div key={key}><dt>{key}</dt><dd>{value}</dd></div>)}</dl>
+    {vehicle}
+    {qr&&<details className="asset-detail-qr"><summary>Label QR</summary><div className="qr-label">
+     <img src={qr} alt={'QR aset '+asset.inventory_no}/><a href={qr} download={asset.inventory_no+'-qr.png'}>Unduh label QR</a>
+    </div></details>}
+   </>}
+   <footer className="asset-detail-actions row-actions"><button onClick={onEdit}>Ubah data</button><button onClick={onMove}>Pindahkan aset</button><button className="danger" onClick={onArchive}>Arsipkan aset</button></footer>
+  </aside>
+ </div>;
+}
