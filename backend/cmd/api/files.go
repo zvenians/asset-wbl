@@ -99,22 +99,26 @@ func insertDocumentVersion(ctx context.Context, tx pgx.Tx, documentID, userID st
 }
 
 func receiveDocument(w http.ResponseWriter, r *http.Request) (*documentFile, bool) {
-	r.Body = http.MaxBytesReader(w, r.Body, 21<<20)
+	return receiveAssetAttachment(w, r, 20, true)
+}
+
+func receiveAssetAttachment(w http.ResponseWriter, r *http.Request, maxMB int, allowPDF bool) (*documentFile, bool) {
+	r.Body = http.MaxBytesReader(w, r.Body, int64(maxMB+1)<<20)
 	file, header, err := r.FormFile("file")
 	if err != nil {
-		fail(w, 422, "File PDF/JPEG/PNG maksimal 20 MB diperlukan")
+		fail(w, 422, "File tidak ditemukan atau ukurannya terlalu besar")
 		return nil, false
 	}
 	defer file.Close()
 	defer r.MultipartForm.RemoveAll()
-	if header.Size > 20<<20 {
-		fail(w, 422, "File maksimal 20 MB")
+	if header.Size > int64(maxMB)<<20 {
+		fail(w, 422, "File melebihi batas ukuran")
 		return nil, false
 	}
 	head := make([]byte, 512)
 	n, _ := io.ReadFull(file, head)
 	mime := http.DetectContentType(head[:n])
-	if mime != "application/pdf" && mime != "image/jpeg" && mime != "image/png" {
+	if mime != "image/jpeg" && mime != "image/png" && (!allowPDF || mime != "application/pdf") {
 		fail(w, 422, "Tipe file tidak diizinkan")
 		return nil, false
 	}

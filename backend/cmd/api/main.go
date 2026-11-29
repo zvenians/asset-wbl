@@ -13,6 +13,7 @@ import (
 	"net/http"
 	"os"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -176,17 +177,6 @@ func (a app) dashboard(w http.ResponseWriter, r *http.Request) {
 	respond(w, 200, result)
 }
 
-type assetInput struct {
-	InventoryNo  string  `json:"inventory_no"`
-	Name         string  `json:"name"`
-	CategoryID   string  `json:"category_id"`
-	UnitID       string  `json:"unit_id"`
-	LocationID   *string `json:"location_id"`
-	Condition    string  `json:"condition"`
-	UsageStatus  string  `json:"usage_status"`
-	PurchaseCost *string `json:"purchase_cost"`
-}
-
 func (a app) assets(w http.ResponseWriter, r *http.Request) {
 	if !staff(w, r) {
 		return
@@ -203,6 +193,7 @@ func (a app) assets(w http.ResponseWriter, r *http.Request) {
 		q := r.URL.Query().Get("q")
 		kind := r.URL.Query().Get("kind")
 		locationID := r.URL.Query().Get("location_id")
+		unit := r.URL.Query().Get("unit")
 		if locationID != "" {
 			valid, _ := regexp.MatchString(`^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$`, locationID)
 			if !valid {
@@ -214,13 +205,13 @@ func (a app) assets(w http.ResponseWriter, r *http.Request) {
 			fail(w, 422, "Jenis aset tidak valid")
 			return
 		}
-		filter := " FROM assets a JOIN categories c ON c.id=a.category_id JOIN business_units b ON b.id=a.unit_id WHERE a.archived_at IS NULL AND ($1='' OR a.inventory_no ILIKE '%'||$1||'%' OR a.name ILIKE '%'||$1||'%') AND ($2='' OR ($2='property' AND c.kind IN ('land','building')) OR c.kind=$2) AND ($3='' OR a.location_id=nullif($3,'')::uuid)"
+		filter := " FROM assets a JOIN categories c ON c.id=a.category_id JOIN business_units b ON b.id=a.unit_id LEFT JOIN locations l ON l.id=a.location_id LEFT JOIN locations parent ON parent.id=l.parent_id WHERE a.archived_at IS NULL AND ($1='' OR a.inventory_no ILIKE '%'||$1||'%' OR a.name ILIKE '%'||$1||'%') AND ($2='' OR ($2='property' AND c.kind IN ('land','building')) OR c.kind=$2) AND ($3='' OR a.location_id=nullif($3,'')::uuid) AND ($4='' OR b.name=$4)"
 		var total int
-		if err := a.db.QueryRow(r.Context(), "SELECT count(*)"+filter, q, kind, locationID).Scan(&total); err != nil {
+		if err := a.db.QueryRow(r.Context(), "SELECT count(*)"+filter, q, kind, locationID, unit).Scan(&total); err != nil {
 			fail(w, 500, "Gagal menghitung aset")
 			return
 		}
-		rows, err := a.db.Query(r.Context(), "SELECT a.id,a.inventory_no,a.name,c.name,c.kind,b.name,a.condition,a.usage_status"+filter+" ORDER BY a.created_at DESC LIMIT 25 OFFSET $4", q, kind, locationID, (page-1)*25)
+		rows, err := a.db.Query(r.Context(), "SELECT a.id,a.inventory_no,a.name,c.name,c.kind,b.name,a.condition,a.usage_status,coalesce(parent.name,l.name),CASE WHEN parent.id IS NOT NULL THEN l.name END,a.location_detail,a.custodian,CASE WHEN $6='admin' THEN a.purchase_cost::text END"+filter+" ORDER BY a.created_at DESC,a.id LIMIT 25 OFFSET $5", q, kind, locationID, unit, (page-1)*25, who(r).Role)
 		if err != nil {
 			fail(w, 500, "Gagal memuat aset")
 			return
@@ -229,44 +220,16 @@ func (a app) assets(w http.ResponseWriter, r *http.Request) {
 		items := []any{}
 		for rows.Next() {
 			var id, no, name, category, kind, unit, condition, status string
-			if rows.Scan(&id, &no, &name, &category, &kind, &unit, &condition, &status) == nil {
-				items = append(items, map[string]string{"id": id, "inventory_no": no, "name": name, "category": category, "kind": kind, "unit": unit, "condition": condition, "usage_status": status})
+			var building, area, cost *string
+			var locationDetail, custodian string
+			if rows.Scan(&id, &no, &name, &category, &kind, &unit, &condition, &status, &building, &area, &locationDetail, &custodian, &cost) == nil {
+				items = append(items, map[string]any{"id": id, "inventory_no": no, "name": name, "category": category, "kind": kind, "unit": unit, "condition": condition, "usage_status": status,
+					"building": building, "area": area, "location_detail": locationDetail, "custodian": custodian, "purchase_cost": cost})
 			}
 		}
 		respond(w, 200, map[string]any{"items": items, "page": page, "total": total, "page_size": 25})
 	case "POST":
-		var v assetInput
-		if json.NewDecoder(r.Body).Decode(&v) != nil || v.InventoryNo == "" || v.Name == "" || v.CategoryID == "" || v.UnitID == "" {
-			fail(w, 422, "Nomor, nama, kategori, dan unit wajib diisi")
-			return
-		}
-		if v.Condition == "" {
-			v.Condition = "baik"
-		}
-		if v.UsageStatus == "" {
-			v.UsageStatus = "aktif"
-		}
-		var id string
-		tx, err := a.db.Begin(r.Context())
-		if err != nil {
-			fail(w, 500, "Transaksi gagal")
-			return
-		}
-		defer tx.Rollback(r.Context())
-		err = tx.QueryRow(r.Context(), "INSERT INTO assets(inventory_no,name,category_id,unit_id,location_id,condition,usage_status,purchase_cost) VALUES($1,$2,$3,$4,$5,$6,$7,$8) RETURNING id", v.InventoryNo, v.Name, v.CategoryID, v.UnitID, v.LocationID, v.Condition, v.UsageStatus, v.PurchaseCost).Scan(&id)
-		if err != nil {
-			fail(w, 409, "Aset gagal disimpan; periksa nomor unik dan referensi")
-			return
-		}
-		if _, err = tx.Exec(r.Context(), "INSERT INTO audit_log(actor_id,action,entity_type,entity_id) VALUES($1,'create','asset',$2)", who(r).ID, id); err != nil {
-			fail(w, 500, "Audit gagal")
-			return
-		}
-		if err = tx.Commit(r.Context()); err != nil {
-			fail(w, 500, "Transaksi gagal")
-			return
-		}
-		respond(w, 201, map[string]string{"id": id})
+		a.createAsset(w, r)
 	default:
 		w.WriteHeader(405)
 	}
@@ -278,13 +241,7 @@ func (a app) asset(w http.ResponseWriter, r *http.Request) {
 	id := chi.URLParam(r, "id")
 	switch r.Method {
 	case "GET":
-		var no, name, category, kind, unit, condition, status string
-		err := a.db.QueryRow(r.Context(), "SELECT a.inventory_no,a.name,c.name,c.kind,b.name,a.condition,a.usage_status FROM assets a JOIN categories c ON c.id=a.category_id JOIN business_units b ON b.id=a.unit_id WHERE a.id=$1 AND a.archived_at IS NULL", id).Scan(&no, &name, &category, &kind, &unit, &condition, &status)
-		if err != nil {
-			fail(w, 404, "Aset tidak ditemukan")
-			return
-		}
-		respond(w, 200, map[string]string{"id": id, "inventory_no": no, "name": name, "category": category, "kind": kind, "unit": unit, "condition": condition, "usage_status": status})
+		a.assetRecord(w, r, id)
 	case "DELETE":
 		tx, err := a.db.Begin(r.Context())
 		if err != nil {
@@ -344,7 +301,7 @@ func (a app) master(w http.ResponseWriter, r *http.Request) {
 }
 func (a app) reports(w http.ResponseWriter, r *http.Request) {
 	id := who(r)
-	rows, err := a.db.Query(r.Context(), "SELECT id,asset_id,description,location_text,urgency,status,created_at FROM damage_reports WHERE $1<>'reporter' OR reporter_id=$2 ORDER BY created_at DESC LIMIT 100", id.Role, id.ID)
+	rows, err := a.db.Query(r.Context(), "SELECT id,asset_id,description,location_text,urgency,status,created_at,EXISTS(SELECT 1 FROM report_photos p WHERE p.report_id=r.id) FROM damage_reports r WHERE $1<>'reporter' OR reporter_id=$2 ORDER BY created_at DESC LIMIT 100", id.Role, id.ID)
 	if err != nil {
 		fail(w, 500, "Gagal memuat laporan")
 		return
@@ -355,8 +312,9 @@ func (a app) reports(w http.ResponseWriter, r *http.Request) {
 		var reportID, description, location, urgency, status string
 		var assetID *string
 		var created time.Time
-		if rows.Scan(&reportID, &assetID, &description, &location, &urgency, &status, &created) == nil {
-			items = append(items, map[string]any{"id": reportID, "asset_id": assetID, "description": description, "location": location, "urgency": urgency, "status": status, "created_at": created})
+		var hasPhoto bool
+		if rows.Scan(&reportID, &assetID, &description, &location, &urgency, &status, &created, &hasPhoto) == nil {
+			items = append(items, map[string]any{"id": reportID, "asset_id": assetID, "description": description, "location": location, "urgency": urgency, "status": status, "created_at": created, "has_photo": hasPhoto})
 		}
 	}
 	respond(w, 200, items)
@@ -408,8 +366,8 @@ func main() {
 	r.Use(middleware.Recoverer, middleware.RequestID)
 	r.Use(func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
-			origin := os.Getenv("WEB_ORIGIN")
-			if req.Header.Get("Origin") == origin && origin != "" {
+			origin := req.Header.Get("Origin")
+			if origin != "" && slices.ContainsFunc(strings.Split(os.Getenv("WEB_ORIGIN"), ","), func(allowed string) bool { return strings.TrimSpace(allowed) == origin }) {
 				w.Header().Add("Vary", "Origin")
 				w.Header().Set("Access-Control-Allow-Origin", origin)
 				w.Header().Set("Access-Control-Allow-Headers", "Authorization, Content-Type")

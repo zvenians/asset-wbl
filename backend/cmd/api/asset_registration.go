@@ -1,0 +1,186 @@
+package main
+
+import (
+	"encoding/json"
+	"io"
+	"mime"
+	"net/http"
+	"os"
+	"path/filepath"
+	"strings"
+	"time"
+
+	"github.com/go-chi/chi/v5"
+)
+
+type assetInput struct {
+	InventoryNo    string  `json:"inventory_no"`
+	Name           string  `json:"name"`
+	CategoryID     string  `json:"category_id"`
+	UnitID         string  `json:"unit_id"`
+	LocationID     *string `json:"location_id"`
+	BuildingID     string  `json:"building_id"`
+	LocationDetail string  `json:"location_detail"`
+	Condition      string  `json:"condition"`
+	UsageStatus    string  `json:"usage_status"`
+	PurchaseCost   *string `json:"purchase_cost"`
+	AcquiredOn     string  `json:"acquired_on"`
+	Life           *int    `json:"life_months"`
+	Residual       string  `json:"residual"`
+	Serial         string  `json:"serial_number"`
+	Custodian      string  `json:"custodian"`
+}
+
+func (a app) createAsset(w http.ResponseWriter, r *http.Request) {
+	var metadata io.Reader = http.MaxBytesReader(w, r.Body, 32<<10)
+	var photo *documentFile
+	committed := false
+	contentType, _, _ := mime.ParseMediaType(r.Header.Get("Content-Type"))
+	if contentType == "multipart/form-data" {
+		var ok bool
+		photo, ok = receiveAssetAttachment(w, r, 8, false)
+		if !ok {
+			return
+		}
+		defer func() {
+			if !committed {
+				os.Remove(photo.path)
+			}
+		}()
+		metadata = strings.NewReader(r.FormValue("metadata"))
+	}
+	var v assetInput
+	if json.NewDecoder(metadata).Decode(&v) != nil {
+		fail(w, 422, "Input aset tidak valid")
+		return
+	}
+	v.InventoryNo = strings.TrimSpace(v.InventoryNo)
+	v.Name = strings.TrimSpace(v.Name)
+	if v.InventoryNo == "" || v.Name == "" || v.CategoryID == "" || v.UnitID == "" {
+		fail(w, 422, "Nomor, nama, kategori, dan unit wajib diisi")
+		return
+	}
+	if v.Condition == "" {
+		v.Condition = "baik"
+	}
+	if v.UsageStatus == "" {
+		v.UsageStatus = "aktif"
+	}
+	if v.Residual == "" {
+		v.Residual = "0"
+	}
+	if !vehicleMoney.MatchString(v.Residual) || (v.PurchaseCost != nil && !vehicleMoney.MatchString(*v.PurchaseCost)) {
+		fail(w, 422, "Harga perolehan dan residu harus berupa nominal positif atau nol")
+		return
+	}
+	ctx := r.Context()
+	tx, err := a.db.Begin(ctx)
+	if err != nil {
+		fail(w, 500, "Transaksi gagal")
+		return
+	}
+	defer tx.Rollback(ctx)
+	var kind string
+	if err = tx.QueryRow(ctx, `SELECT kind FROM categories WHERE id::text=$1`, v.CategoryID).Scan(&kind); err != nil {
+		fail(w, 422, "Kategori tidak ditemukan")
+		return
+	}
+	var acquired *time.Time
+	if v.AcquiredOn != "" {
+		parsed, err := time.Parse("2006-01-02", v.AcquiredOn)
+		if err != nil || parsed.Year() < 1900 || v.PurchaseCost == nil {
+			fail(w, 422, "Tanggal dan biaya perolehan wajib diisi bersama")
+			return
+		}
+		acquired = &parsed
+		life := defaultWBLLife(kind)
+		if v.Life == nil {
+			v.Life = &life
+		}
+		residual, _ := cents(v.Residual)
+		cost, _ := cents(*v.PurchaseCost)
+		if *v.Life < 0 || *v.Life > 1200 || (kind == "land" && (*v.Life != 0 || residual != 0)) || (kind != "land" && *v.Life == 0) || residual > cost {
+			fail(w, 422, "Masa manfaat atau nilai residu tidak sesuai kategori dan biaya perolehan")
+			return
+		}
+	} else if v.Life != nil || v.Residual != "0" {
+		fail(w, 422, "Tanggal perolehan diperlukan untuk menetapkan profil penyusutan")
+		return
+	}
+	if v.BuildingID != "" {
+		var valid bool
+		if v.LocationID == nil || tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM locations f
+		  JOIN locations b ON b.id=f.parent_id WHERE f.id::text=$1 AND b.id::text=$2
+		  AND b.parent_id IS NULL AND f.unit_id::text=$3 AND b.unit_id=f.unit_id)`, *v.LocationID, v.BuildingID, v.UnitID).Scan(&valid) != nil || !valid {
+			fail(w, 422, "Pilih bangunan dan lantai atau area dari unit bisnis yang sama")
+			return
+		}
+	}
+	var id string
+	err = tx.QueryRow(ctx, `INSERT INTO assets(inventory_no,name,category_id,unit_id,location_id,condition,usage_status,purchase_cost,
+	 acquired_on,wbl_life_months,wbl_residual,location_detail,serial_number,custodian)
+	 VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14) RETURNING id`,
+		v.InventoryNo, v.Name, v.CategoryID, v.UnitID, v.LocationID, v.Condition, v.UsageStatus, v.PurchaseCost, acquired, v.Life,
+		v.Residual, strings.TrimSpace(v.LocationDetail), strings.TrimSpace(v.Serial), strings.TrimSpace(v.Custodian)).Scan(&id)
+	if err != nil {
+		fail(w, 409, "Aset gagal disimpan. Periksa nomor inventaris dan referensi")
+		return
+	}
+	if photo != nil {
+		if _, err = tx.Exec(ctx, `INSERT INTO asset_photos(asset_id,storage_key,mime_type) VALUES($1,$2,$3)`, id, photo.key, photo.mime); err != nil {
+			fail(w, 500, "Foto aset gagal dicatat")
+			return
+		}
+	}
+	_, err = tx.Exec(ctx, `INSERT INTO audit_log(actor_id,action,entity_type,entity_id) VALUES($1,'create','asset',$2)`, who(r).ID, id)
+	if err != nil || tx.Commit(ctx) != nil {
+		fail(w, 500, "Aset gagal disimpan")
+		return
+	}
+	committed = true
+	respond(w, 201, map[string]string{"id": id})
+}
+
+func (a app) assetRecord(w http.ResponseWriter, r *http.Request, id string) {
+	var data []byte
+	err := a.db.QueryRow(r.Context(), `SELECT json_build_object(
+	 'id',a.id,'inventory_no',a.inventory_no,'name',a.name,'category',c.name,'kind',c.kind,'unit',u.name,
+	 'condition',a.condition,'usage_status',a.usage_status,'serial_number',a.serial_number,'custodian',a.custodian,
+	 'building',coalesce(b.name,l.name),'area',CASE WHEN b.id IS NOT NULL THEN l.name END,
+	 'location_detail',a.location_detail,'has_photo',p.asset_id IS NOT NULL,
+     'purchase_cost',CASE WHEN $2='admin' THEN a.purchase_cost::text END)
+	 FROM assets a JOIN categories c ON c.id=a.category_id JOIN business_units u ON u.id=a.unit_id
+	 LEFT JOIN locations l ON l.id=a.location_id LEFT JOIN locations b ON b.id=l.parent_id
+	 LEFT JOIN asset_photos p ON p.asset_id=a.id WHERE a.id::text=$1 AND a.archived_at IS NULL`, id, who(r).Role).Scan(&data)
+	if err != nil {
+		fail(w, 404, "Aset tidak ditemukan")
+		return
+	}
+	respond(w, 200, json.RawMessage(data))
+}
+
+func (a app) assetPhoto(w http.ResponseWriter, r *http.Request) {
+	if !staff(w, r) {
+		return
+	}
+	var key, contentType string
+	err := a.db.QueryRow(r.Context(), `SELECT p.storage_key,p.mime_type FROM asset_photos p
+	 JOIN assets a ON a.id=p.asset_id WHERE p.asset_id::text=$1 AND a.archived_at IS NULL`, chi.URLParam(r, "id")).Scan(&key, &contentType)
+	if err != nil {
+		fail(w, 404, "Foto aset tidak ditemukan")
+		return
+	}
+	root := os.Getenv("FILE_STORAGE_DIR")
+	if root == "" {
+		root = "./private-files"
+	}
+	f, err := os.Open(filepath.Join(root, key))
+	if err != nil {
+		fail(w, 404, "Foto aset tidak tersedia")
+		return
+	}
+	defer f.Close()
+	w.Header().Set("Content-Type", contentType)
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	_, _ = io.Copy(w, f)
+}

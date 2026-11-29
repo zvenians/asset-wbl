@@ -325,6 +325,11 @@ func (a app) lockDepreciation(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer tx.Rollback(r.Context())
+	if _, err = tx.Exec(r.Context(), `SELECT pg_advisory_xact_lock(hashtext('wbl-depreciation-commercial'))`); err != nil {
+		fail(w, 500, "Kunci transaksi gagal")
+		return
+	}
+
 	tag, err := tx.Exec(r.Context(), `UPDATE depreciation_periods SET locked_at=now() WHERE id=$1 AND locked_at IS NULL AND EXISTS(SELECT 1 FROM depreciation_entries WHERE period_id=$1)`, chi.URLParam(r, "id"))
 	if err != nil || tag.RowsAffected() == 0 {
 		fail(w, 409, "Periode kosong atau sudah dikunci")
