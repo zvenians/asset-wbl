@@ -24,7 +24,11 @@ func (a app) updateAsset(w http.ResponseWriter, r *http.Request) {
 	if !staff(w, r) {
 		return
 	}
-	var q struct{ Name, Condition, UsageStatus string }
+	var q struct {
+		Name        string `json:"name"`
+		Condition   string `json:"condition"`
+		UsageStatus string `json:"usage_status"`
+	}
 	if json.NewDecoder(r.Body).Decode(&q) != nil || strings.TrimSpace(q.Name) == "" || q.Condition == "" || q.UsageStatus == "" {
 		fail(w, 422, "Nama, kondisi, dan status wajib diisi")
 		return

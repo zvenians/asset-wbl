@@ -1,17 +1,20 @@
 package main
 
 import (
+	"context"
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"io"
+	"mime"
 	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
 
 	"github.com/go-chi/chi/v5"
+	"github.com/jackc/pgx/v5"
 )
 
 func (a app) createDocument(w http.ResponseWriter, r *http.Request) {
@@ -26,7 +29,24 @@ func (a app) createDocument(w http.ResponseWriter, r *http.Request) {
 		ExpiresOn        *string `json:"expires_on"`
 		PhysicalLocation string  `json:"physical_location"`
 	}
-	if json.NewDecoder(io.LimitReader(r.Body, 64*1024)).Decode(&input) != nil || strings.TrimSpace(input.Title) == "" || strings.TrimSpace(input.Category) == "" {
+	var metadata io.Reader = io.LimitReader(r.Body, 64*1024)
+	var upload *documentFile
+	var saved bool
+	contentType, _, _ := mime.ParseMediaType(r.Header.Get("Content-Type"))
+	if contentType == "multipart/form-data" {
+		var ok bool
+		upload, ok = receiveDocument(w, r)
+		if !ok {
+			return
+		}
+		defer func() {
+			if !saved {
+				os.Remove(upload.path)
+			}
+		}()
+		metadata = strings.NewReader(r.FormValue("metadata"))
+	}
+	if json.NewDecoder(metadata).Decode(&input) != nil || strings.TrimSpace(input.Title) == "" || strings.TrimSpace(input.Category) == "" {
 		fail(w, 422, "Judul dan kategori wajib diisi")
 		return
 	}
@@ -41,45 +61,66 @@ func (a app) createDocument(w http.ResponseWriter, r *http.Request) {
 		fail(w, 403, "Izin dokumen sensitif diperlukan")
 		return
 	}
+	tx, err := a.db.Begin(r.Context())
+	if err != nil {
+		fail(w, 500, "Transaksi gagal")
+		return
+	}
+	defer tx.Rollback(r.Context())
 	var id string
-	err := a.db.QueryRow(r.Context(), `INSERT INTO documents(number,title,category,sensitivity,expires_on,physical_location,pic_id) VALUES($1,$2,$3,$4,$5,$6,$7) RETURNING id`, input.Number, input.Title, input.Category, input.Sensitivity, input.ExpiresOn, input.PhysicalLocation, who(r).ID).Scan(&id)
+	err = tx.QueryRow(r.Context(), `INSERT INTO documents(number,title,category,sensitivity,expires_on,physical_location,pic_id) VALUES($1,$2,$3,$4,$5,$6,$7) RETURNING id`, input.Number, input.Title, input.Category, input.Sensitivity, input.ExpiresOn, input.PhysicalLocation, who(r).ID).Scan(&id)
 	if err != nil {
 		fail(w, 422, "Dokumen gagal disimpan")
 		return
 	}
-	_, _ = a.db.Exec(r.Context(), `INSERT INTO audit_log(actor_id,action,entity_type,entity_id) VALUES($1,'create','document',$2)`, who(r).ID, id)
+	if upload != nil {
+		if _, err = insertDocumentVersion(r.Context(), tx, id, who(r).ID, 1, upload); err != nil {
+			fail(w, 500, "Gagal menyimpan versi dokumen")
+			return
+		}
+	}
+	if _, err = tx.Exec(r.Context(), `INSERT INTO audit_log(actor_id,action,entity_type,entity_id) VALUES($1,'create','document',$2)`, who(r).ID, id); err != nil || tx.Commit(r.Context()) != nil {
+		fail(w, 500, "Gagal menyimpan dokumen")
+		return
+	}
+	saved = true
 	respond(w, 201, map[string]string{"id": id})
 }
-func (a app) uploadDocument(w http.ResponseWriter, r *http.Request) {
-	if !staff(w, r) {
-		return
-	}
-	var sensitivity string
-	if a.db.QueryRow(r.Context(), `SELECT sensitivity FROM documents WHERE id=$1`, chi.URLParam(r, "id")).Scan(&sensitivity) != nil {
-		fail(w, 404, "Dokumen tidak ditemukan")
-		return
-	}
-	if sensitivity == "sensitive" && who(r).Role != "admin" {
-		fail(w, 403, "Izin dokumen sensitif diperlukan")
-		return
-	}
-	r.Body = http.MaxBytesReader(w, r.Body, 20<<20)
+
+type documentFile struct {
+	path, key, name, mime, sha256 string
+	size                          int64
+}
+
+func insertDocumentVersion(ctx context.Context, tx pgx.Tx, documentID, userID string, version int, file *documentFile) (string, error) {
+	var id string
+	err := tx.QueryRow(ctx, `INSERT INTO document_versions(document_id,version_no,storage_key,filename,mime_type,size_bytes,sha256,uploaded_by) VALUES($1,$2,$3,$4,$5,$6,$7,$8) RETURNING id`, documentID, version, file.key, file.name, file.mime, file.size, file.sha256, userID).Scan(&id)
+	return id, err
+}
+
+func receiveDocument(w http.ResponseWriter, r *http.Request) (*documentFile, bool) {
+	r.Body = http.MaxBytesReader(w, r.Body, 21<<20)
 	file, header, err := r.FormFile("file")
 	if err != nil {
 		fail(w, 422, "File PDF/JPEG/PNG maksimal 20 MB diperlukan")
-		return
+		return nil, false
 	}
 	defer file.Close()
+	defer r.MultipartForm.RemoveAll()
+	if header.Size > 20<<20 {
+		fail(w, 422, "File maksimal 20 MB")
+		return nil, false
+	}
 	head := make([]byte, 512)
 	n, _ := io.ReadFull(file, head)
 	mime := http.DetectContentType(head[:n])
 	if mime != "application/pdf" && mime != "image/jpeg" && mime != "image/png" {
 		fail(w, 422, "Tipe file tidak diizinkan")
-		return
+		return nil, false
 	}
 	if _, err = file.Seek(0, io.SeekStart); err != nil {
 		fail(w, 500, "Gagal membaca file")
-		return
+		return nil, false
 	}
 	root := os.Getenv("FILE_STORAGE_DIR")
 	if root == "" {
@@ -87,19 +128,19 @@ func (a app) uploadDocument(w http.ResponseWriter, r *http.Request) {
 	}
 	if err = os.MkdirAll(root, 0700); err != nil {
 		fail(w, 500, "Storage tidak tersedia")
-		return
+		return nil, false
 	}
 	random := make([]byte, 24)
 	if _, err = rand.Read(random); err != nil {
 		fail(w, 500, "Gagal membuat kunci file")
-		return
+		return nil, false
 	}
 	key := hex.EncodeToString(random)
 	target := filepath.Join(root, key)
 	dest, err := os.OpenFile(target, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
 	if err != nil {
 		fail(w, 500, "Gagal menyimpan file")
-		return
+		return nil, false
 	}
 	hash := sha256.New()
 	size, copyErr := io.Copy(io.MultiWriter(dest, hash), file)
@@ -107,48 +148,64 @@ func (a app) uploadDocument(w http.ResponseWriter, r *http.Request) {
 	if copyErr != nil || closeErr != nil {
 		os.Remove(target)
 		fail(w, 500, "Gagal menyimpan file")
+		return nil, false
+	}
+	return &documentFile{path: target, key: key, name: filepath.Base(header.Filename), mime: mime, size: size, sha256: hex.EncodeToString(hash.Sum(nil))}, true
+}
+
+func (a app) uploadDocument(w http.ResponseWriter, r *http.Request) {
+	if !staff(w, r) {
 		return
 	}
+	documentID := chi.URLParam(r, "id")
 	tx, err := a.db.Begin(r.Context())
 	if err != nil {
-		os.Remove(target)
 		fail(w, 500, "Transaksi gagal")
 		return
 	}
 	defer tx.Rollback(r.Context())
+	var sensitivity string
+	if tx.QueryRow(r.Context(), `SELECT sensitivity FROM documents WHERE id=$1 FOR UPDATE`, documentID).Scan(&sensitivity) != nil {
+		fail(w, 404, "Dokumen tidak ditemukan")
+		return
+	}
+	if sensitivity == "sensitive" && who(r).Role != "admin" {
+		fail(w, 403, "Izin dokumen sensitif diperlukan")
+		return
+	}
+	file, ok := receiveDocument(w, r)
+	if !ok {
+		return
+	}
+	var saved bool
+	defer func() {
+		if !saved {
+			os.Remove(file.path)
+		}
+	}()
 	var version int
-	err = tx.QueryRow(r.Context(), `SELECT coalesce(max(version_no),0)+1 FROM document_versions WHERE document_id=$1`, chi.URLParam(r, "id")).Scan(&version)
-	if err != nil {
-		os.Remove(target)
+	if err = tx.QueryRow(r.Context(), `SELECT coalesce(max(version_no),0)+1 FROM document_versions WHERE document_id=$1`, documentID).Scan(&version); err != nil {
 		fail(w, 500, "Versi gagal")
 		return
 	}
-	var id string
-	err = tx.QueryRow(r.Context(), `INSERT INTO document_versions(document_id,version_no,storage_key,filename,mime_type,size_bytes,sha256,uploaded_by) VALUES($1,$2,$3,$4,$5,$6,$7,$8) RETURNING id`, chi.URLParam(r, "id"), version, key, filepath.Base(header.Filename), mime, size, hex.EncodeToString(hash.Sum(nil)), who(r).ID).Scan(&id)
+	id, err := insertDocumentVersion(r.Context(), tx, documentID, who(r).ID, version, file)
 	if err != nil {
-		os.Remove(target)
-		fail(w, 422, "Dokumen tidak ditemukan atau versi gagal")
+		fail(w, 500, "Gagal menyimpan versi dokumen")
 		return
 	}
-	_, err = tx.Exec(r.Context(), `INSERT INTO audit_log(actor_id,action,entity_type,entity_id) VALUES($1,'upload','document',$2)`, who(r).ID, chi.URLParam(r, "id"))
-	if err != nil {
-		os.Remove(target)
-		fail(w, 500, "Audit gagal")
+	if _, err = tx.Exec(r.Context(), `INSERT INTO audit_log(actor_id,action,entity_type,entity_id) VALUES($1,'upload','document',$2)`, who(r).ID, documentID); err != nil || tx.Commit(r.Context()) != nil {
+		fail(w, 500, "Gagal menyimpan dokumen")
 		return
 	}
-	if err = tx.Commit(r.Context()); err != nil {
-		os.Remove(target)
-		fail(w, 500, "Transaksi gagal")
-		return
-	}
+	saved = true
 	respond(w, 201, map[string]any{"id": id, "version": version})
 }
 func (a app) downloadDocument(w http.ResponseWriter, r *http.Request) {
 	if !staff(w, r) {
 		return
 	}
-	var key, name, mime string
-	err := a.db.QueryRow(r.Context(), `SELECT v.storage_key,v.filename,v.mime_type FROM document_versions v JOIN documents d ON d.id=v.document_id WHERE v.document_id=$1 AND (d.sensitivity='internal' OR $2='admin') ORDER BY v.version_no DESC LIMIT 1`, chi.URLParam(r, "id"), who(r).Role).Scan(&key, &name, &mime)
+	var key, name, contentType string
+	err := a.db.QueryRow(r.Context(), `SELECT v.storage_key,v.filename,v.mime_type FROM document_versions v JOIN documents d ON d.id=v.document_id WHERE v.document_id=$1 AND (d.sensitivity='internal' OR $2='admin') ORDER BY v.version_no DESC LIMIT 1`, chi.URLParam(r, "id"), who(r).Role).Scan(&key, &name, &contentType)
 	if err != nil {
 		fail(w, 404, "File tidak ditemukan")
 		return
@@ -163,8 +220,8 @@ func (a app) downloadDocument(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer file.Close()
-	w.Header().Set("Content-Type", mime)
-	w.Header().Set("Content-Disposition", "inline; filename="+strings.ReplaceAll(filepath.Base(name), "\"", ""))
+	w.Header().Set("Content-Type", contentType)
+	w.Header().Set("Content-Disposition", mime.FormatMediaType("inline", map[string]string{"filename": filepath.Base(name)}))
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 	_, _ = io.Copy(w, file)
 }
