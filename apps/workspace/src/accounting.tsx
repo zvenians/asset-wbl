@@ -201,7 +201,7 @@ export function RevaluationPanel({api}:{api:Api}){
  }
  return <section className="asset-accounting">
   <form className="revaluation-form" onSubmit={save}>
-   <div><h2>Usulan penilaian KJPP</h2><p>Gunakan nilai penilaian per aset. Dasar baru berlaku mulai bulan berikutnya setelah tanggal penilaian.</p></div>
+   <div><h2>Usulan penilaian KJPP</h2><p>Buat usulan saat hasil penilaian tersedia. Admin menerapkan setiap usulan secara manual. Nilai baru berlaku mulai bulan berikutnya setelah tanggal penilaian.</p></div>
    <label>Cari aset<input value={search} onChange={e=>{setSearch(e.target.value);setSelected(null);setMatches([])}} placeholder="Nomor inventaris atau nama aset"/></label>
    {matches.length>0&&<div className="revaluation-matches">{matches.map(asset=><button type="button" key={asset.id} onClick={()=>{setSelected(asset);setSearch(asset.inventory_no+' · '+asset.name)}}>
     {asset.inventory_no} · {asset.name}</button>)}</div>}
@@ -215,10 +215,10 @@ export function RevaluationPanel({api}:{api:Api}){
    </div>
   </form>
   {error&&<p className="error" role="alert">{error}</p>}
-  <div className="table-scroll"><table><thead><tr><th>Aset</th><th>Laporan KJPP</th><th>Berlaku mulai</th><th>Nilai buku sebelum</th><th>Nilai wajar</th><th>Selisih</th><th>Sisa umur</th><th>Status</th></tr></thead>
-   <tbody>{items.map(row=><tr key={row.id}><td>{row.inventory_no} · {row.asset}</td><td>{row.reference_no}</td><td>{row.applies_from.slice(0,7)}</td>
+  <div className="table-scroll"><table><thead><tr><th>Aset</th><th>Laporan KJPP</th><th>Tanggal penilaian</th><th>Berlaku mulai</th><th>Nilai buku sebelum</th><th>Nilai wajar</th><th>Selisih</th><th>Sisa umur</th><th>Status</th></tr></thead>
+   <tbody>{items.map(row=><tr key={row.id}><td>{row.inventory_no} · {row.asset}</td><td>{row.reference_no}</td><td>{row.appraisal_on}</td><td>{row.applies_from.slice(0,7)}</td>
    <td>{rupiah(row.previous_value)}</td><td>{rupiah(row.proposed_value)}</td><td>{rupiah(row.adjustment)}</td><td>{row.remaining_months} bulan</td>
-   <td>{row.approved_at?'Diterapkan':<button disabled={busy||row.previous_value==null} onClick={()=>approve(row)}>Terapkan usulan</button>}</td></tr>)}</tbody></table>
+   <td>{row.approved_at?'Diterapkan':<>Draf <button disabled={busy||row.previous_value==null} onClick={()=>approve(row)}>Terapkan usulan</button></>}</td></tr>)}</tbody></table>
    {!items.length&&<p className="table-message">Belum ada usulan revaluasi.</p>}
   </div>
  </section>;
