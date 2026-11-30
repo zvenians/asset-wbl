@@ -28,3 +28,37 @@ jobs:
           cache-dependency-path: backend/go.sum
       - run: go test ./...
         working-directory: backend
+  migrations:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_DB: wbl
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: test-only
+        options: >-
+          --health-cmd "pg_isready -U postgres -d wbl"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Apply all forward migrations
+        env:
+          POSTGRES_CONTAINER: ${{ job.services.postgres.id }}
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import os, subprocess
+          for path in sorted(Path('backend/migrations').glob('*.sql')):
+              up = path.read_text().split('-- +goose Down', 1)[0]
+              result = subprocess.run(
+                  ['docker','exec','-i',os.environ['POSTGRES_CONTAINER'],'psql',
+                   '-v','ON_ERROR_STOP=1','-U','postgres','-d','wbl'],
+                  input=up, text=True, capture_output=True)
+              if result.returncode:
+                  print(f'{path}: {result.stderr}')
+                  raise SystemExit(result.returncode)
+              print(f'{path}: applied')
+          PY
