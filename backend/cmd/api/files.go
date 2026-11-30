@@ -26,6 +26,7 @@ func (a app) createDocument(w http.ResponseWriter, r *http.Request) {
 		Sensitivity      string  `json:"sensitivity"`
 		ExpiresOn        *string `json:"expires_on"`
 		PhysicalLocation string  `json:"physical_location"`
+		AssetID          string  `json:"asset_id"`
 	}
 	var metadata io.Reader = io.LimitReader(r.Body, 64*1024)
 	var upload *documentFile
@@ -70,6 +71,21 @@ func (a app) createDocument(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		fail(w, 422, "Dokumen gagal disimpan")
 		return
+	}
+	if input.AssetID != "" {
+		if !disposalUUID.MatchString(input.AssetID) {
+			fail(w, 422, "Aset tidak valid")
+			return
+		}
+		var active bool
+		if err = tx.QueryRow(r.Context(), "SELECT EXISTS(SELECT 1 FROM assets WHERE id=$1 AND archived_at IS NULL)", input.AssetID).Scan(&active); err != nil || !active {
+			fail(w, 422, "Aset aktif tidak ditemukan")
+			return
+		}
+		if _, err = tx.Exec(r.Context(), "INSERT INTO asset_documents(asset_id,document_id) VALUES($1,$2)", input.AssetID, id); err != nil {
+			fail(w, 500, "Dokumen gagal dihubungkan ke aset")
+			return
+		}
 	}
 	if upload != nil {
 		if _, err = insertDocumentVersion(r.Context(), tx, id, who(r).ID, 1, upload); err != nil {
