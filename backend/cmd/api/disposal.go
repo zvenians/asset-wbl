@@ -168,6 +168,9 @@ func (a app) transitionDisposal(w http.ResponseWriter,r *http.Request) {
   day,parseErr:=time.Parse("2006-01-02",q.EffectiveOn)
   today:=time.Now().In(time.FixedZone("WITA",8*3600)).Format("2006-01-02")
   if parseErr!=nil||q.EffectiveOn>today { fail(w,422,"Tanggal realisasi harus valid dan tidak boleh di masa depan");return }
+  var beforeAcquisition bool
+  err=tx.QueryRow(r.Context(),`SELECT acquired_on IS NOT NULL AND acquired_on > $2::date FROM assets WHERE id=$1`,assetID,q.EffectiveOn).Scan(&beforeAcquisition)
+  if err!=nil||beforeAcquisition { fail(w,422,"Tanggal realisasi tidak boleh mendahului perolehan aset");return }
   var locked bool
   err=tx.QueryRow(r.Context(),`SELECT EXISTS(SELECT 1 FROM depreciation_periods
    WHERE locked_at IS NOT NULL AND period_start>=date_trunc('month',$1::date)::date)`,q.EffectiveOn).Scan(&locked)
