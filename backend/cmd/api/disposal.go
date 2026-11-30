@@ -39,7 +39,7 @@ func (a app) listDisposals(w http.ResponseWriter, r *http.Request) {
  if err=a.db.QueryRow(r.Context(),"SELECT count(*)"+filter,query,status).Scan(&total);err!=nil { fail(w,503,"Jumlah pengajuan belum bisa dimuat");return }
  rows,err:=a.db.Query(r.Context(),`SELECT d.id,d.asset_id,a.inventory_no,a.name,d.reason,d.status,d.explanation,
   d.created_at,coalesce(d.review_note,''),d.effective_on,d.realized_on,d.report_id,
-  d.request_no,coalesce(d.recommendation,''),d.estimated_proceeds::text,d.disposal_method,d.actual_proceeds::text,
+  d.request_no,coalesce(d.recommendation,''),d.estimated_proceeds::text,d.disposal_method,d.actual_proceeds::text,d.requested_by,
   (SELECT count(*) FROM disposal_request_documents x WHERE x.request_id=d.id)`+filter+
   ` ORDER BY d.created_at DESC,d.id DESC LIMIT 25 OFFSET $3`,query,status,(page-1)*25)
  if err!=nil { fail(w,503,"Daftar disposal belum bisa dimuat"); return }
@@ -50,10 +50,10 @@ func (a app) listDisposals(w http.ResponseWriter, r *http.Request) {
   var created time.Time
   var effective,realized *time.Time
   var reportID,estimated,method,actual *string
-  var requestNo,recommendation string
+  var requestNo,recommendation,requestedBy string
   var evidence int
-  if err=rows.Scan(&id,&assetID,&no,&name,&reason,&status,&explanation,&created,&note,&effective,&realized,&reportID,&requestNo,&recommendation,&estimated,&method,&actual,&evidence);err!=nil { fail(w,503,"Data disposal belum bisa dibaca"); return }
-  items=append(items,map[string]any{"id":id,"asset_id":assetID,"inventory_no":no,"asset":name,"reason":reason,"status":status,"explanation":explanation,"created_at":created,"review_note":note,"effective_on":effective,"realized_on":realized,"report_id":reportID,"request_no":requestNo,"recommendation":recommendation,"estimated_proceeds":estimated,"disposal_method":method,"actual_proceeds":actual,"document_count":evidence})
+  if err=rows.Scan(&id,&assetID,&no,&name,&reason,&status,&explanation,&created,&note,&effective,&realized,&reportID,&requestNo,&recommendation,&estimated,&method,&actual,&requestedBy,&evidence);err!=nil { fail(w,503,"Data disposal belum bisa dibaca"); return }
+  items=append(items,map[string]any{"id":id,"asset_id":assetID,"requested_by":requestedBy,"inventory_no":no,"asset":name,"reason":reason,"status":status,"explanation":explanation,"created_at":created,"review_note":note,"effective_on":effective,"realized_on":realized,"report_id":reportID,"request_no":requestNo,"recommendation":recommendation,"estimated_proceeds":estimated,"disposal_method":method,"actual_proceeds":actual,"document_count":evidence})
  }
  if rows.Err()!=nil { fail(w,503,"Daftar disposal belum lengkap"); return }
  respond(w,200,map[string]any{"items":items,"page":page,"page_size":25,"total":total})
