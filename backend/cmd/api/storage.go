@@ -25,6 +25,9 @@ type storedFile struct {
 var storageClient = &http.Client{Timeout: 30 * time.Second}
 
 func persistFile(ctx context.Context, key, contentType string, source io.Reader) (storedFile, error) {
+	if os.Getenv("VERCEL") != "" && blobUploadEndpoint() == "" {
+		return storedFile{}, errors.New("private blob storage is not configured")
+	}
 	if endpoint := blobUploadEndpoint(); endpoint != "" {
 		body, err := io.ReadAll(source)
 		if err != nil || len(body) == 0 {
