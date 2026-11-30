@@ -6,6 +6,7 @@ import (
  "net/http"
  "os"
  "regexp"
+ "slices"
  "strconv"
  "strings"
  "time"
@@ -58,7 +59,7 @@ func (a app) listDisposals(w http.ResponseWriter, r *http.Request) {
   var requestNo,recommendation,requestedBy string
   var evidence int
   if err=rows.Scan(&id,&assetID,&no,&name,&reason,&status,&explanation,&created,&note,&effective,&realized,&reportID,&requestNo,&recommendation,&estimated,&method,&actual,&requestedBy,&evidence);err!=nil { fail(w,503,"Data disposal belum bisa dibaca"); return }
-  items=append(items,map[string]any{"id":id,"asset_id":assetID,"requested_by":requestedBy,"inventory_no":no,"asset":name,"reason":reason,"status":status,"explanation":explanation,"created_at":created,"review_note":note,"effective_on":effective,"realized_on":realized,"report_id":reportID,"request_no":requestNo,"recommendation":recommendation,"estimated_proceeds":estimated,"disposal_method":method,"actual_proceeds":actual,"document_count":evidence})
+  items=append(items,map[string]any{"id":id,"asset_id":assetID,"requested_by":requestedBy,"inventory_no":no,"asset":name,"reason":reason,"status":status,"explanation":explanation,"created_at":created,"review_note":note,"effective_on":effective,"realized_on":realized,"report_id":reportID,"request_no":requestNo,"recommendation":recommendation,"estimated_proceeds":estimated,"disposal_method":method,"actual_proceeds":actual,"document_count":evidence,"available_actions":disposalActions(requestedBy,status,who(r).ID,who(r).Role)})
  }
  if rows.Err()!=nil { fail(w,503,"Daftar disposal belum lengkap"); return }
  respond(w,200,map[string]any{"items":items,"page":page,"page_size":25,"total":total})
@@ -218,24 +219,12 @@ func (a app) transitionDisposal(w http.ResponseWriter,r *http.Request) {
  err=tx.QueryRow(r.Context(),`SELECT status,asset_id,requested_by FROM disposal_requests WHERE id=$1 FOR UPDATE`,id).Scan(&old,&assetID,&owner)
  if errors.Is(err,pgx.ErrNoRows) { fail(w,404,"Pengajuan tidak ditemukan");return }
  if err!=nil { fail(w,503,"Pengajuan belum bisa diperiksa");return }
- next:=""
- switch q.Action {
- case "request_revision":
-  if (old=="submitted" || old=="approved") && who(r).Role=="admin" && owner!=who(r).ID && len(q.Note)>=8 { next="revision" }
- case "reject":
-  if old=="submitted" && who(r).Role=="admin" && owner!=who(r).ID && len(q.Note)>=8 { next="rejected" }
- case "approve":
-  if old=="submitted" && who(r).Role=="admin" && owner!=who(r).ID { next="approved" }
- case "resubmit":
-  if old=="revision" && owner==who(r).ID && len(q.Note)>=8 { next="submitted" }
- case "cancel":
-  if (old=="draft"||old=="submitted"||old=="revision") && owner==who(r).ID && len(q.Note)>=8 { next="cancelled" }
- case "complete":
-  if old=="approved" && who(r).Role=="admin" && owner!=who(r).ID && len(q.Note)>=8 { next="completed" }
- default:
-  fail(w,422,"Tindakan tidak dikenal");return
+ destinations:=map[string]string{"approve":"approved","reject":"rejected","request_revision":"revision","resubmit":"submitted","cancel":"cancelled","complete":"completed"}
+ next,known:=destinations[q.Action]
+ if !known {fail(w,422,"Tindakan tidak dikenal");return}
+ if !slices.Contains(disposalActions(owner,old,who(r).ID,who(r).Role),q.Action) || (q.Action!="approve" && len([]rune(q.Note))<8) {
+  fail(w,409,"Peran, catatan, atau tahap pengajuan tidak sesuai");return
  }
- if next=="" { fail(w,409,"Peran, catatan, atau tahap pengajuan tidak sesuai");return }
  if next=="approved" || next=="completed" {
   if _,err=tx.Exec(r.Context(),`SELECT d.id FROM documents d JOIN disposal_request_documents x ON x.document_id=d.id WHERE x.request_id=$1 ORDER BY d.id FOR SHARE OF d`,id);err!=nil {fail(w,503,"Bukti belum bisa dikunci");return}
   var stale bool
