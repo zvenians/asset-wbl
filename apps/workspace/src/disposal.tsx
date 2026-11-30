@@ -3,7 +3,7 @@ import {Tabs,TabsList,TabsTab,TabsPanel} from './components/coss/tabs';
 import {EvidenceUpload} from './components/EvidenceUpload';
 import {useEffect,useState} from 'react';
 import type {FormEvent} from 'react';
-import {Archive,ArrowRight,FileText,Search,ShieldCheck} from 'lucide-react';
+import {ArrowRight,FileText,Search,ShieldCheck} from 'lucide-react';
 import type {Asset} from './inventory';
 import {Badge} from './components/coss/badge';
 import {Button} from './components/coss/button';
@@ -86,13 +86,12 @@ export function DisposalPanel({api,role,units,initialAsset,onPreview,onPhotos,on
   }catch(e){setError((e as Error).message)}finally{setBusy(false)}
  }
  return <div className="disposal-page">
-  <section className="disposal-intro"><div><p className="eyebrow">SIKLUS HIDUP ASET</p><h2>Disposal</h2><p>Ajukan, periksa, lalu catat realisasi. Aset tetap aktif sampai proses selesai.</p></div><Archive size={30} strokeWidth={1.7} aria-hidden="true"/></section>
   <Tabs defaultValue="requests"><TabsList aria-label="Tampilan disposal"><TabsTab value="requests">Pengajuan</TabsTab><TabsTab value="analytics">Analisis</TabsTab></TabsList>
   <TabsPanel value="analytics"><DisposalAnalytics read={api} units={units} reasons={reasons} statuses={statuses}/></TabsPanel>
   <TabsPanel value="requests">
   {error&&<p className="error" role="alert">{error}</p>}{notice&&<p className="disposal-success" role="status">{notice}</p>}
   <div className="disposal-layout"><form className="disposal-form" onSubmit={create}>
-   <div className="disposal-section-heading"><span>01 / PENGAJUAN</span><h3>Ajukan aset</h3></div>
+   <div className="disposal-section-heading"><h3>Ajukan aset</h3><p>Aset tetap aktif hingga realisasi selesai.</p></div>
    {asset?<div className="disposal-selected"><div><strong>{asset.name}</strong><small className="mono">{asset.inventory_no}</small></div><button type="button" onClick={()=>setAsset(null)}>Ganti</button></div>:
     <div className="disposal-asset-search"><label htmlFor="disposal-search">Cari nomor atau nama aset</label><div className="search"><Search size={17}/><input id="disposal-search" value={search} onChange={e=>setSearch(e.target.value)} placeholder="Minimal 2 karakter"/></div>{options.length>0&&<div className="disposal-options">{options.map(item=><button type="button" key={item.id} onClick={()=>{setAsset(item);setOptions([]);setSearch('')}}><strong>{item.name}</strong><span className="mono">{item.inventory_no}</span></button>)}</div>}</div>}
    <label>Alasan<select value={reason} onChange={e=>{setReason(e.target.value)}}>{Object.entries(reasons).map(([value,text])=><option value={value} key={value}>{text}</option>)}</select></label>
@@ -105,13 +104,13 @@ export function DisposalPanel({api,role,units,initialAsset,onPreview,onPhotos,on
    <Button type="button" variant="outline" disabled={busy||!asset} onClick={e=>create(e,true)}>Simpan draf</Button>
    <Button type="submit" className="primary" loading={busy} disabled={!asset||documents.length===0}>Kirim pengajuan <ArrowRight size={16}/></Button>
   </form>
-  <section className="disposal-register"><div className="disposal-section-heading"><span>02 / PEMERIKSAAN</span><h3>Riwayat pengajuan</h3><p>{total} pengajuan sesuai filter</p></div>
+  <section className="disposal-register"><div className="disposal-section-heading"><h3>Riwayat pengajuan</h3><p>{total} pengajuan sesuai filter</p></div>
    <div className="disposal-filters"><label>Cari pengajuan<input type="search" value={filterQuery} placeholder="Nomor, aset, atau inventaris" onChange={e=>{setFilterQuery(e.target.value);setPageNumber(1)}}/></label><label>Status<select value={filterStatus} onChange={e=>{setFilterStatus(e.target.value);setPageNumber(1)}}><option value="">Semua status</option>{Object.entries(statuses).map(([key,value])=><option value={key} key={key}>{value}</option>)}</select></label></div>
    {items.length===0&&<p className="disposal-hint">Belum ada pengajuan disposal.</p>}
    {items.map(item=><button type="button" className={'disposal-row'+(selected?.id===item.id?' selected':'')} key={item.id} onClick={()=>{setSelected(item);setAction('');setNote('')}}><span><strong>{item.asset}</strong><small className="mono">{item.request_no} · {item.inventory_no} · {reasons[item.reason]}</small></span><Badge variant={item.status==='completed'?'success':item.status==='rejected'?'error':'secondary'} className={'disposal-status status-'+item.status}>{statuses[item.status]??item.status}</Badge><ArrowRight size={16}/></button>)}
    {total>25&&<div className="disposal-pagination"><span>Halaman {pageNumber} dari {Math.ceil(total/25)}</span><div><button type="button" disabled={pageNumber===1} onClick={()=>setPageNumber(p=>p-1)}>Sebelumnya</button><button type="button" disabled={pageNumber*25>=total} onClick={()=>setPageNumber(p=>p+1)}>Berikutnya</button></div></div>}
   </section></div>
-  {selected&&<section className="disposal-review"><div className="disposal-section-heading"><span>03 / DETAIL</span><h3>{selected.asset}</h3></div><p className="mono">{selected.request_no} · {selected.inventory_no}</p><p>{selected.explanation}</p>{selected.recommendation&&<p><strong>Rekomendasi:</strong> {selected.recommendation}</p>}<p><strong>Status:</strong> {statuses[selected.status]??selected.status}</p>{selected.disposal_method&&<p><strong>Metode realisasi:</strong> {methods[selected.disposal_method]}{selected.actual_proceeds?' · Rp '+Number(selected.actual_proceeds).toLocaleString('id-ID'):''}</p>}{selected.review_note&&<p><strong>Catatan:</strong> {selected.review_note}</p>}
+  {selected&&<section className="disposal-review"><div className="disposal-section-heading"><h3>{selected.asset}</h3></div><p className="mono">{selected.request_no} · {selected.inventory_no}</p><p>{selected.explanation}</p>{selected.recommendation&&<p><strong>Rekomendasi:</strong> {selected.recommendation}</p>}<p><strong>Status:</strong> {statuses[selected.status]??selected.status}</p>{selected.disposal_method&&<p><strong>Metode realisasi:</strong> {methods[selected.disposal_method]}{selected.actual_proceeds?' · Rp '+Number(selected.actual_proceeds).toLocaleString('id-ID'):''}</p>}{selected.review_note&&<p><strong>Catatan:</strong> {selected.review_note}</p>}
    <div className="disposal-evidence"><h4>Bukti terhubung</h4>{detail?.documents.map(doc=>doc.version_id ? <button key={doc.id} type="button" onClick={()=>onPreview(doc.id,doc.version_id!)}><FileText size={16}/>{doc.title}</button> : <p key={doc.id}>{doc.title} · Versi perlu diverifikasi</p>)}</div>
    <div className="disposal-photos"><div><h4>Foto bukti</h4>{photos.length>0&&<button type="button" onClick={()=>onPhotos(selected.id)}>Lihat {photos.length} foto</button>}</div>{photos.length===0&&<p>Belum ada foto tambahan pada pengajuan ini.</p>}{photos.map(photo=><p key={photo.id}>{photo.caption||photo.filename}<small>{new Date(photo.created_at).toLocaleString('id-ID',{timeZone:'Asia/Makassar'})}</small></p>)}{((selected.requested_by===userID&&['draft','submitted','revision'].includes(selected.status))||(role==='admin'&&selected.requested_by!==userID&&selected.status==='approved'))&&<EvidenceUpload key={selected.id+'-'+selected.status} requestID={selected.id} assetID={selected.asset_id} api={api} categories={documentCategories} defaultCategory="" remaining={20-photos.length}
  onSaved={async(_,signal)=>{const list=await api('/disposals/'+selected.id+'/photos',{signal});if(!signal.aborted)setPhotos(list)}}/>}</div>
