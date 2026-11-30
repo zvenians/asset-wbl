@@ -45,8 +45,8 @@ export function DisposalPanel({api,role,initialAsset,onPreview,onDone}:{api:API;
  async function saveRevision(e:FormEvent){e.preventDefault();if(!selected||busy)return;
   setBusy(true);setError('');setNotice('');
   try{await api('/disposals/'+selected.id,{method:'PATCH',body:JSON.stringify({...revision,report_id:revision.report_id||null,document_ids:revisionDocs})});
-   setNotice('Perubahan tersimpan. Kirim ulang pengajuan saat sudah siap.');
-   await refresh();
+   setNotice('Perubahan tersimpan. Buka lagi pengajuan untuk mengirim ulang.');
+   setSelected(null);await refresh();
   }catch(e){setError((e as Error).message)}finally{setBusy(false)}
  }
  async function transition(e:FormEvent){e.preventDefault();if(!selected||!action||busy)return;
