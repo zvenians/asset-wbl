@@ -207,7 +207,7 @@ func (a app) downloadDocument(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var key, name, contentType string
-	err := a.db.QueryRow(r.Context(), `SELECT v.storage_key,v.filename,v.mime_type FROM document_versions v JOIN documents d ON d.id=v.document_id WHERE v.document_id=$1 AND (d.sensitivity='internal' OR $2='admin') ORDER BY v.version_no DESC LIMIT 1`, chi.URLParam(r, "id"), who(r).Role).Scan(&key, &name, &contentType)
+	err := a.db.QueryRow(r.Context(), `SELECT v.storage_key,v.filename,v.mime_type FROM document_versions v JOIN documents d ON d.id=v.document_id WHERE v.document_id=$1 AND (d.sensitivity='internal' OR $2='admin') AND ($3='' OR v.id::text=$3) ORDER BY v.version_no DESC LIMIT 1`, chi.URLParam(r, "id"), who(r).Role,r.URL.Query().Get("version")).Scan(&key, &name, &contentType)
 	if err != nil {
 		fail(w, 404, "File tidak ditemukan")
 		return

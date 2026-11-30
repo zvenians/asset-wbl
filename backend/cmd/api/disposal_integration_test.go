@@ -9,6 +9,7 @@ import (
  "encoding/hex"
  "encoding/json"
  "fmt"
+ "mime/multipart"
  "net/http"
  "net/http/httptest"
  "os"
@@ -28,7 +29,15 @@ func TestDisposalLifecycle(t *testing.T) {
  } {
   if err=db.QueryRow(context.Background(),"SELECT id FROM users WHERE role=$1 ORDER BY created_at LIMIT 1",u.role).Scan(u.id);err!=nil { t.Fatal(err) }
  }
- if err=db.QueryRow(context.Background(),"SELECT id FROM assets WHERE inventory_no='SIM-PRL-0001'").Scan(&asset);err!=nil { t.Fatal(err) }
+ newAsset:=func() string {
+  t.Helper()
+  var id string
+  if err:=db.QueryRow(context.Background(),`INSERT INTO assets(inventory_no,name,category_id,unit_id,acquired_on,purchase_cost)
+   SELECT 'TEST-'||gen_random_uuid()::text,'Aset pengujian disposal',category_id,unit_id,acquired_on,purchase_cost FROM assets WHERE inventory_no='SIM-PRL-0001' RETURNING id`).Scan(&id);err!=nil{t.Fatal(err)}
+  return id
+ }
+ asset=newAsset()
+ t.Setenv("FILE_STORAGE_DIR",t.TempDir())
  tokens:=make(map[string]string)
  for _,entry:=range []struct{role,id string}{{"admin",admin},{"staff",staff},{"reporter",reporter}} {
   raw:=make([]byte,32)
@@ -93,10 +102,44 @@ func TestDisposalLifecycle(t *testing.T) {
  status,_=call(tokens["admin"],"POST",route,map[string]any{"action":"complete","note":"Dokumen realisasi telah diverifikasi","effective_on":today})
  check(status,http.StatusUnprocessableEntity,"method required")
  status,_=call(tokens["admin"],"POST",route,map[string]any{"action":"complete","note":"Dokumen realisasi telah diverifikasi","effective_on":today,"method":"dihapuskan"})
+ check(status,http.StatusUnprocessableEntity,"realization evidence required")
+ var activeAfterFailure bool
+ if err=db.QueryRow(context.Background(),"SELECT archived_at IS NULL FROM assets WHERE id=$1",asset).Scan(&activeAfterFailure);err!=nil||!activeAfterFailure{t.Fatal("failed realization archived the asset",err)}
+ uploadDoc:=func(path string,metadata any,content []byte) map[string]any{
+  t.Helper()
+  var buffer bytes.Buffer
+  form:=multipart.NewWriter(&buffer)
+  if metadata!=nil{data,_:=json.Marshal(metadata);if err:=form.WriteField("metadata",string(data));err!=nil{t.Fatal(err)}}
+  part,err:=form.CreateFormFile("file","berita-acara.pdf");if err!=nil{t.Fatal(err)}
+  if _,err=part.Write(content);err!=nil{t.Fatal(err)}
+  if err=form.Close();err!=nil{t.Fatal(err)}
+  req:=httptest.NewRequest("POST",path,&buffer);req.Header.Set("Authorization","Bearer "+tokens["admin"]);req.Header.Set("Content-Type",form.FormDataContentType())
+  response:=httptest.NewRecorder();handler.ServeHTTP(response,req)
+  if response.Code!=201{t.Fatalf("upload: %d %s",response.Code,response.Body.String())}
+  var result map[string]any
+  if err=json.Unmarshal(response.Body.Bytes(),&result);err!=nil{t.Fatal(err)}
+  return result
+ }
+ content:=[]byte("%PDF-1.4\n1 0 obj << /Type /Catalog >> endobj\n%%EOF\n")
+ uploaded:=uploadDoc("/api/v1/documents",map[string]any{"asset_id":asset,"title":"Berita acara realisasi","category":"berita_acara_penghapusan"},content)
+ realDoc:=uploaded["id"].(string)
+ var realVersion string
+ if err=db.QueryRow(context.Background(),"SELECT id FROM document_versions WHERE document_id=$1",realDoc).Scan(&realVersion);err!=nil{t.Fatal(err)}
+ status,_=call(tokens["admin"],"POST",route,map[string]any{"action":"complete","note":"Bukti realisasi terlampir","effective_on":today,"method":"dihapuskan","realization_versions":[]string{realVersion}})
  check(status,http.StatusOK,"realization")
+ uploadDoc("/api/v1/documents/"+realDoc+"/versions",nil,append([]byte("%PDF-1.4\n% versi baru\n"),content...))
+ for _,role:=range []string{"admin","reporter"}{
+  req:=httptest.NewRequest("GET","/api/v1/documents/"+realDoc+"/file?version="+realVersion,nil)
+  req.Header.Set("Authorization","Bearer "+tokens[role])
+  response:=httptest.NewRecorder();handler.ServeHTTP(response,req)
+  if role=="reporter"{check(response.Code,403,"private download");continue}
+  check(response.Code,200,"version download")
+  if !bytes.Equal(response.Body.Bytes(),content){t.Fatal("historical version bytes changed")}
+ }
+
  if err=db.QueryRow(context.Background(),"SELECT archived_at IS NULL FROM assets WHERE id=$1",asset).Scan(&active);err!=nil||active { t.Fatal("realization must archive asset",err) }
  var missingAsset,lossReport string
- if err=db.QueryRow(context.Background(),"SELECT id FROM assets WHERE inventory_no='SIM-PRL-0002'").Scan(&missingAsset);err!=nil { t.Fatal(err) }
+ missingAsset=newAsset()
  var lossDocument string
  if err=db.QueryRow(context.Background(),`INSERT INTO documents(title,category,sensitivity) VALUES('Berita acara kehilangan uji','berita_acara_kehilangan','internal') RETURNING id`).Scan(&lossDocument);err!=nil { t.Fatal(err) }
  if _,err=db.Exec(context.Background(),`INSERT INTO document_versions(document_id,version_no,storage_key,filename,mime_type,size_bytes,sha256,uploaded_by)

@@ -130,16 +130,18 @@ func (a app) createDisposal(w http.ResponseWriter, r *http.Request) {
 func (a app) disposalDetail(w http.ResponseWriter,r *http.Request) {
  if !staff(w,r) { return }
  id:=chi.URLParam(r,"id");if !disposalUUID.MatchString(id) { fail(w,404,"Pengajuan tidak ditemukan");return }
- rows,err:=a.db.Query(r.Context(),`SELECT d.id,doc.id,doc.title,doc.sensitivity
+ rows,err:=a.db.Query(r.Context(),`SELECT d.id,doc.id,doc.title,doc.sensitivity,x.version_id,x.evidence_category,x.workflow_stage,v.sha256,v.uploaded_by,v.created_at
  FROM disposal_requests d JOIN disposal_request_documents x ON x.request_id=d.id
- JOIN documents doc ON doc.id=x.document_id
+ JOIN documents doc ON doc.id=x.document_id LEFT JOIN document_versions v ON v.id=x.version_id AND v.document_id=doc.id
  WHERE d.id=$1 AND (doc.sensitivity='internal' OR $2='admin')`,id,who(r).Role)
  if err!=nil { fail(w,503,"Bukti belum bisa dimuat");return }
  docs:=[]any{}
  for rows.Next() {
   var requestID,docID,title,sensitivity string
-  if err=rows.Scan(&requestID,&docID,&title,&sensitivity);err!=nil { rows.Close();fail(w,503,"Bukti belum bisa dibaca");return }
-  docs=append(docs,map[string]string{"id":docID,"title":title,"sensitivity":sensitivity})
+  var version,category,stage,checksum,uploader *string
+  var uploadedAt *time.Time
+  if err=rows.Scan(&requestID,&docID,&title,&sensitivity,&version,&category,&stage,&checksum,&uploader,&uploadedAt);err!=nil { rows.Close();fail(w,503,"Bukti belum bisa dibaca");return }
+  docs=append(docs,map[string]any{"id":docID,"title":title,"sensitivity":sensitivity,"version_id":version,"category":category,"stage":stage,"sha256":checksum,"uploaded_by":uploader,"uploaded_at":uploadedAt})
  }
  rows.Close()
  if err=rows.Err();err!=nil { fail(w,503,"Bukti belum lengkap");return }
@@ -154,13 +156,24 @@ func (a app) disposalDetail(w http.ResponseWriter,r *http.Request) {
   events=append(events,map[string]any{"from":from,"to":to,"note":note,"at":at,"actor":actor})
  }
  if history.Err()!=nil { fail(w,503,"Riwayat belum lengkap");return }
- respond(w,200,map[string]any{"documents":docs,"events":events})
+ approved,err:=a.db.Query(r.Context(),`SELECT d.id,d.title,x.version_id,e.created_at,v.version_no FROM disposal_approval_documents x
+ JOIN disposal_events e ON e.id=x.event_id JOIN documents d ON d.id=x.document_id JOIN document_versions v ON v.id=x.version_id
+ WHERE e.request_id=$1 AND (d.sensitivity='internal' OR $2='admin') ORDER BY e.created_at DESC,d.title`,id,who(r).Role)
+ if err!=nil {fail(w,503,"Bukti persetujuan belum bisa dimuat");return}
+ defer approved.Close()
+ snapshots:=[]any{}
+ for approved.Next(){var doc,title,version string;var at time.Time;var number int
+  if err=approved.Scan(&doc,&title,&version,&at,&number);err!=nil {fail(w,503,"Versi persetujuan belum bisa dibaca");return}
+  snapshots=append(snapshots,map[string]any{"id":doc,"title":title,"version_id":version,"at":at,"version_no":number})
+ }
+ if approved.Err()!=nil {fail(w,503,"Riwayat persetujuan belum lengkap");return}
+ respond(w,200,map[string]any{"documents":docs,"events":events,"approved_documents":snapshots})
 }
 
 func (a app) transitionDisposal(w http.ResponseWriter,r *http.Request) {
  if !staff(w,r) { return }
  id:=chi.URLParam(r,"id");if !disposalUUID.MatchString(id) { fail(w,404,"Pengajuan tidak ditemukan");return }
- var q struct{ Action string `json:"action"`; Note string `json:"note"`; EffectiveOn string `json:"effective_on"`; Method string `json:"method"`; ActualProceeds *string `json:"actual_proceeds"` }
+ var q struct{ VersionIDs []string `json:"realization_versions"`; Action string `json:"action"`; Note string `json:"note"`; EffectiveOn string `json:"effective_on"`; Method string `json:"method"`; ActualProceeds *string `json:"actual_proceeds"` }
  if json.NewDecoder(http.MaxBytesReader(w,r.Body,8192)).Decode(&q)!=nil { fail(w,422,"Keputusan tidak valid");return }
  q.Note=strings.TrimSpace(q.Note)
  if len(q.Note)>2000 { fail(w,422,"Catatan terlalu panjang");return }
@@ -173,9 +186,9 @@ func (a app) transitionDisposal(w http.ResponseWriter,r *http.Request) {
  next:=""
  switch q.Action {
  case "request_revision":
-  if old=="submitted" && who(r).Role=="admin" && len(q.Note)>=8 { next="revision" }
+  if (old=="submitted" || old=="approved") && who(r).Role=="admin" && owner!=who(r).ID && len(q.Note)>=8 { next="revision" }
  case "reject":
-  if old=="submitted" && who(r).Role=="admin" && len(q.Note)>=8 { next="rejected" }
+  if old=="submitted" && who(r).Role=="admin" && owner!=who(r).ID && len(q.Note)>=8 { next="rejected" }
  case "approve":
   if old=="submitted" && who(r).Role=="admin" && owner!=who(r).ID { next="approved" }
  case "resubmit":
@@ -188,6 +201,15 @@ func (a app) transitionDisposal(w http.ResponseWriter,r *http.Request) {
   fail(w,422,"Tindakan tidak dikenal");return
  }
  if next=="" { fail(w,409,"Peran, catatan, atau tahap pengajuan tidak sesuai");return }
+ if next=="approved" || next=="completed" {
+  if _,err=tx.Exec(r.Context(),`SELECT d.id FROM documents d JOIN disposal_request_documents x ON x.document_id=d.id WHERE x.request_id=$1 ORDER BY d.id FOR SHARE OF d`,id);err!=nil {fail(w,503,"Bukti belum bisa dikunci");return}
+  var stale bool
+  err=tx.QueryRow(r.Context(),`SELECT EXISTS(SELECT 1 FROM disposal_request_documents x
+   WHERE x.request_id=$1 AND (x.version_id IS NULL OR x.version_id IS DISTINCT FROM
+   (SELECT v.id FROM document_versions v WHERE v.document_id=x.document_id ORDER BY version_no DESC LIMIT 1)))`,id).Scan(&stale)
+  if err!=nil { fail(w,503,"Versi bukti belum bisa diperiksa");return }
+  if stale { fail(w,409,"Bukti berubah atau versi lama belum terverifikasi. Kembalikan pengajuan untuk revisi.");return }
+ }
  var effective any
  if next=="completed" {
   if !strings.Contains(disposalMethods,"|"+q.Method+"|") || (q.ActualProceeds!=nil && !vehicleMoney.MatchString(*q.ActualProceeds)) {
@@ -217,8 +239,18 @@ func (a app) transitionDisposal(w http.ResponseWriter,r *http.Request) {
   actual_proceeds=CASE WHEN $2='completed' THEN $7::numeric ELSE actual_proceeds END,updated_at=now()
   WHERE id=$1`,id,next,who(r).ID,q.Note,effective,q.Method,q.ActualProceeds)
  if err!=nil { fail(w,503,"Status belum bisa diperbarui");return }
- if _,err=tx.Exec(r.Context(),`INSERT INTO disposal_events(request_id,actor_id,from_status,to_status,note)
- VALUES($1,$2,$3,$4,$5)`,id,who(r).ID,old,next,q.Note);err!=nil { fail(w,503,"Riwayat belum bisa disimpan");return }
+ var eventID string
+ if err=tx.QueryRow(r.Context(),`INSERT INTO disposal_events(request_id,actor_id,from_status,to_status,note)
+ VALUES($1,$2,$3,$4,$5) RETURNING id`,id,who(r).ID,old,next,q.Note).Scan(&eventID);err!=nil { fail(w,503,"Riwayat belum bisa disimpan");return }
+ if next=="completed" {
+  err=pinRealizationEvidence(r.Context(),tx,id,assetID,eventID,q.Method,q.VersionIDs)
+  if errors.Is(err,errRealizationEvidence) {fail(w,422,err.Error());return}
+  if err!=nil {fail(w,503,"Bukti realisasi belum tersimpan");return}
+ }
+ if next=="approved" {
+  if _,err=tx.Exec(r.Context(),`INSERT INTO disposal_approval_documents(event_id,document_id,version_id,evidence_category)
+    SELECT $1,document_id,version_id,evidence_category FROM disposal_request_documents WHERE request_id=$2`,eventID,id);err!=nil {fail(w,503,"Versi persetujuan belum tersimpan");return}
+ }
  if _,err=tx.Exec(r.Context(),`INSERT INTO audit_log(actor_id,action,entity_type,entity_id,changes)
  VALUES($1,$2,'disposal',$3,jsonb_build_object('from',$4::text,'to',$5::text))`,who(r).ID,q.Action,id,old,next);err!=nil { fail(w,503,"Audit belum bisa disimpan");return }
  if tx.Commit(r.Context())!=nil { fail(w,503,"Keputusan belum tersimpan");return }
@@ -228,15 +260,16 @@ func (a app) transitionDisposal(w http.ResponseWriter,r *http.Request) {
 func (a app) disposalEvidence(w http.ResponseWriter,r *http.Request) {
  if !staff(w,r) { return }
  id:=chi.URLParam(r,"id");if !disposalUUID.MatchString(id) { fail(w,404,"Aset tidak ditemukan");return }
- rows,err:=a.db.Query(r.Context(),`SELECT d.id,d.title FROM asset_documents ad
+ rows,err:=a.db.Query(r.Context(),`SELECT d.id,d.title,v.id,d.category FROM asset_documents ad
  JOIN documents d ON d.id=ad.document_id
- WHERE ad.asset_id=$1 AND EXISTS(SELECT 1 FROM document_versions v WHERE v.document_id=d.id)
+ JOIN LATERAL (SELECT id FROM document_versions WHERE document_id=d.id ORDER BY version_no DESC LIMIT 1) v ON true
+ WHERE ad.asset_id=$1
  AND (d.sensitivity='internal' OR $2='admin') ORDER BY d.created_at DESC`,id,who(r).Role)
  if err!=nil { fail(w,503,"Dokumen aset belum bisa dimuat");return }
  docs:=[]any{}
- for rows.Next() { var docID,title string
-  if err=rows.Scan(&docID,&title);err!=nil { rows.Close();fail(w,503,"Dokumen aset belum bisa dibaca");return }
-  docs=append(docs,map[string]string{"id":docID,"title":title})
+ for rows.Next() { var docID,title,version,category string
+  if err=rows.Scan(&docID,&title,&version,&category);err!=nil { rows.Close();fail(w,503,"Dokumen aset belum bisa dibaca");return }
+  docs=append(docs,map[string]string{"id":docID,"title":title,"version_id":version,"category":category})
  }
  rows.Close();if rows.Err()!=nil { fail(w,503,"Dokumen belum lengkap");return }
  reports,err:=a.db.Query(r.Context(),`SELECT dr.id,dr.description,EXISTS(SELECT 1 FROM report_photos p WHERE p.report_id=dr.id) FROM damage_reports dr
