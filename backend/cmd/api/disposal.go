@@ -19,6 +19,7 @@ func registerDisposals(r chi.Router, a app) {
  r.Get("/api/v1/disposals", a.listDisposals)
  r.Post("/api/v1/disposals", a.createDisposal)
  r.Get("/api/v1/disposals/{id}", a.disposalDetail)
+ r.Patch("/api/v1/disposals/{id}", a.reviseDisposal)
  r.Post("/api/v1/disposals/{id}/transition", a.transitionDisposal)
 }
 
@@ -216,4 +217,58 @@ func (a app) disposalEvidence(w http.ResponseWriter,r *http.Request) {
  }
  if reports.Err()!=nil { fail(w,503,"Laporan bukti belum lengkap");return }
  respond(w,200,map[string]any{"documents":docs,"reports":items})
+}
+
+func (a app) reviseDisposal(w http.ResponseWriter,r *http.Request) {
+ if !staff(w,r) { return }
+ id:=chi.URLParam(r,"id");if !disposalUUID.MatchString(id) { fail(w,404,"Pengajuan tidak ditemukan");return }
+ var q struct{
+  Reason string `json:"reason"`
+  Explanation string `json:"explanation"`
+  ReportID *string `json:"report_id"`
+  DocumentIDs []string `json:"document_ids"`
+ }
+ if json.NewDecoder(http.MaxBytesReader(w,r.Body,32<<10)).Decode(&q)!=nil {
+  fail(w,422,"Perubahan tidak valid");return
+ }
+ q.Explanation=strings.TrimSpace(q.Explanation)
+ if !strings.Contains("|rusak|hilang|usang|dijual|hibah|lainnya|","|"+q.Reason+"|")||
+  len([]rune(q.Explanation))<12||len(q.Explanation)>4000||len(q.DocumentIDs)==0||len(q.DocumentIDs)>12 {
+  fail(w,422,"Alasan, uraian, dan dokumen pendukung wajib diisi");return
+ }
+ seen:=map[string]bool{}
+ for _,doc:=range q.DocumentIDs { if !disposalUUID.MatchString(doc)||seen[doc] { fail(w,422,"Daftar dokumen tidak valid");return };seen[doc]=true }
+ if q.ReportID!=nil && !disposalUUID.MatchString(*q.ReportID) { fail(w,422,"Laporan tidak valid");return }
+ tx,err:=a.db.Begin(r.Context());if err!=nil { fail(w,503,"Transaksi belum bisa dibuka");return }
+ defer tx.Rollback(r.Context())
+ var assetID,owner,status string
+ err=tx.QueryRow(r.Context(),`SELECT asset_id,requested_by,status FROM disposal_requests WHERE id=$1 FOR UPDATE`,id).Scan(&assetID,&owner,&status)
+ if errors.Is(err,pgx.ErrNoRows) { fail(w,404,"Pengajuan tidak ditemukan");return }
+ if err!=nil { fail(w,503,"Pengajuan belum bisa diperiksa");return }
+ if owner!=who(r).ID||status!="revision" { fail(w,403,"Hanya pemohon dapat memperbaiki pengajuan yang dikembalikan");return }
+ for _,doc:=range q.DocumentIDs {
+  var eligible bool
+  err=tx.QueryRow(r.Context(),`SELECT EXISTS(SELECT 1 FROM asset_documents ad
+   JOIN documents d ON d.id=ad.document_id JOIN document_versions v ON v.document_id=d.id
+   WHERE ad.asset_id=$1 AND ad.document_id=$2 AND (d.sensitivity='internal' OR $3='admin'))`,
+   assetID,doc,who(r).Role).Scan(&eligible)
+  if err!=nil||!eligible { fail(w,422,"Dokumen harus terhubung ke aset dan memiliki file");return }
+ }
+ if q.Reason=="rusak"||q.Reason=="hilang" {
+  if q.ReportID==nil { fail(w,422,"Laporan dan foto bukti wajib untuk aset rusak atau hilang");return }
+  var evidence bool
+  err=tx.QueryRow(r.Context(),`SELECT EXISTS(SELECT 1 FROM damage_reports dr
+   JOIN report_photos p ON p.report_id=dr.id WHERE dr.id=$1 AND dr.asset_id=$2)`,q.ReportID,assetID).Scan(&evidence)
+  if err!=nil||!evidence { fail(w,422,"Laporan tidak memiliki foto bukti aset");return }
+ }
+ if _,err=tx.Exec(r.Context(),`UPDATE disposal_requests SET reason=$2,explanation=$3,report_id=$4,updated_at=now() WHERE id=$1`,
+  id,q.Reason,q.Explanation,q.ReportID);err!=nil { fail(w,503,"Perubahan gagal disimpan");return }
+ if _,err=tx.Exec(r.Context(),`DELETE FROM disposal_request_documents WHERE request_id=$1`,id);err!=nil { fail(w,503,"Perubahan dokumen gagal");return }
+ for _,doc:=range q.DocumentIDs {
+  if _,err=tx.Exec(r.Context(),`INSERT INTO disposal_request_documents(request_id,document_id) VALUES($1,$2)`,id,doc);err!=nil { fail(w,503,"Dokumen gagal ditautkan");return }
+ }
+ if _,err=tx.Exec(r.Context(),`INSERT INTO audit_log(actor_id,action,entity_type,entity_id)
+ VALUES($1,'revise','disposal',$2)`,who(r).ID,id);err!=nil { fail(w,503,"Audit gagal disimpan");return }
+ if tx.Commit(r.Context())!=nil { fail(w,503,"Perubahan belum tersimpan");return }
+ respond(w,200,map[string]string{"id":id,"status":"revision"})
 }
