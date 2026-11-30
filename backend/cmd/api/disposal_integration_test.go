@@ -54,8 +54,8 @@ func TestDisposalLifecycle(t *testing.T) {
  if _,err=db.Exec(context.Background(),`INSERT INTO document_versions(document_id,version_no,storage_key,filename,mime_type,size_bytes,sha256,uploaded_by)
  VALUES($1,1,$2,'bukti.pdf','application/pdf',123,'test',$3)`,document,"disposal-test-"+document,staff);err!=nil { t.Fatal(err) }
  if _,err=db.Exec(context.Background(),"INSERT INTO asset_documents(asset_id,document_id) VALUES($1,$2)",asset,document);err!=nil { t.Fatal(err) }
- if err=db.QueryRow(context.Background(),`INSERT INTO damage_reports(reporter_id,asset_id,location_text,description,urgency)
- VALUES($1,$2,'Area uji','Kerusakan untuk uji disposal','tinggi') RETURNING id`,reporter,asset).Scan(&report);err!=nil { t.Fatal(err) }
+ if err=db.QueryRow(context.Background(),`INSERT INTO damage_reports(reporter_id,asset_id,location_text,description,urgency,incident_type)
+ VALUES($1,$2,'Area uji','Kerusakan untuk uji disposal','tinggi','damage') RETURNING id`,reporter,asset).Scan(&report);err!=nil { t.Fatal(err) }
  if _,err=db.Exec(context.Background(),`INSERT INTO report_photos(report_id,storage_key,filename,mime_type,size_bytes,uploaded_by)
  VALUES($1,$2,'bukti.png','image/png',12,$3)`,report,"disposal-photo-test-"+report,reporter);err!=nil { t.Fatal(err) }
  handler:=NewHandler(db)
@@ -145,8 +145,8 @@ func TestDisposalLifecycle(t *testing.T) {
  if _,err=db.Exec(context.Background(),`INSERT INTO document_versions(document_id,version_no,storage_key,filename,mime_type,size_bytes,sha256,uploaded_by)
  VALUES($1,1,$2,'kehilangan.pdf','application/pdf',123,'test',$3)`,lossDocument,"disposal-test-"+lossDocument,staff);err!=nil { t.Fatal(err) }
  if _,err=db.Exec(context.Background(),"INSERT INTO asset_documents(asset_id,document_id) VALUES($1,$2)",missingAsset,lossDocument);err!=nil { t.Fatal(err) }
- if err=db.QueryRow(context.Background(),`INSERT INTO damage_reports(reporter_id,asset_id,location_text,description,urgency)
- VALUES($1,$2,'Area uji','Laporan kehilangan aset uji','tinggi') RETURNING id`,reporter,missingAsset).Scan(&lossReport);err!=nil { t.Fatal(err) }
+ if err=db.QueryRow(context.Background(),`INSERT INTO damage_reports(reporter_id,asset_id,location_text,description,urgency,incident_type,status)
+ VALUES($1,$2,'Area uji','Laporan kehilangan aset uji','tinggi','loss','diterima') RETURNING id`,reporter,missingAsset).Scan(&lossReport);err!=nil { t.Fatal(err) }
  status,data=call(tokens["staff"],"POST","/api/v1/disposals",map[string]any{"asset_id":missingAsset,"reason":"hilang","explanation":"Aset tidak ditemukan setelah pemeriksaan","report_id":lossReport,"document_ids":[]string{lossDocument}})
  check(status,http.StatusCreated,"missing asset without photo")
  lossID:=data["id"].(string)

@@ -9,7 +9,7 @@ import (
 )
 
 func registerOperations(r chi.Router, a app) {
-	registerDisposals(r,a)
+	registerDisposals(r, a)
 	r.Put("/api/v1/assets/{id}", a.updateAsset)
 	r.Post("/api/v1/assets/{id}/transfer", a.transferAsset)
 	r.Get("/api/v1/assets/{id}/transfers", a.assetTransfers)
@@ -120,9 +120,10 @@ func (a app) reviewReport(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var input struct {
-		Accept  bool    `json:"accept"`
-		Reason  string  `json:"reason"`
-		AssetID *string `json:"asset_id"`
+		IncidentType string  `json:"incident_type"`
+		Accept       bool    `json:"accept"`
+		Reason       string  `json:"reason"`
+		AssetID      *string `json:"asset_id"`
 	}
 	if json.NewDecoder(r.Body).Decode(&input) != nil {
 		fail(w, 400, "Input tidak valid")
@@ -140,8 +141,8 @@ func (a app) reviewReport(w http.ResponseWriter, r *http.Request) {
 	defer tx.Rollback(r.Context())
 	var assetID *string
 	var reporterID string
-	var status string
-	err = tx.QueryRow(r.Context(), `SELECT asset_id,reporter_id,status FROM damage_reports WHERE id=$1 FOR UPDATE`, chi.URLParam(r, "id")).Scan(&assetID, &reporterID, &status)
+	var status, incidentType string
+	err = tx.QueryRow(r.Context(), `SELECT asset_id,reporter_id,status,incident_type FROM damage_reports WHERE id=$1 FOR UPDATE`, chi.URLParam(r, "id")).Scan(&assetID, &reporterID, &status, &incidentType)
 	if err != nil {
 		fail(w, 404, "Laporan tidak ditemukan")
 		return
@@ -153,6 +154,13 @@ func (a app) reviewReport(w http.ResponseWriter, r *http.Request) {
 	if input.AssetID != nil {
 		assetID = input.AssetID
 	}
+	if input.Accept && incidentType == "unclassified" {
+		if input.IncidentType != "damage" && input.IncidentType != "loss" && input.IncidentType != "other" {
+			fail(w, 422, "Pilih jenis insiden sebelum meninjau")
+			return
+		}
+		incidentType = input.IncidentType
+	}
 	next := "ditolak"
 	if input.Accept {
 		next = "diterima"
@@ -161,12 +169,12 @@ func (a app) reviewReport(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	_, err = tx.Exec(r.Context(), `UPDATE damage_reports SET status=$2,asset_id=$3 WHERE id=$1`, chi.URLParam(r, "id"), next, assetID)
+	_, err = tx.Exec(r.Context(), `UPDATE damage_reports SET status=$2,asset_id=$3,incident_type=$4 WHERE id=$1`, chi.URLParam(r, "id"), next, assetID, incidentType)
 	if err != nil {
 		fail(w, 422, "Pembaruan laporan gagal")
 		return
 	}
-	if input.Accept {
+	if input.Accept && incidentType == "damage" {
 		_, err = tx.Exec(r.Context(), `INSERT INTO work_orders(asset_id,report_id,status) VALUES($1,$2,'terjadwal')`, assetID, chi.URLParam(r, "id"))
 		if err != nil {
 			fail(w, 409, "Work order sudah ada")

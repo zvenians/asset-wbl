@@ -69,11 +69,18 @@ func (a app) addDisposalPhoto(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	purpose := r.FormValue("purpose")
- if purpose=="" { purpose="condition" }
- if status=="approved" { purpose="realization" } else if purpose!="damage" && purpose!="inspection" && purpose!="identification" && purpose!="condition" { fail(w,422,"Tujuan foto tidak valid");return }
- var photoID string
+	if purpose == "" {
+		purpose = "condition"
+	}
+	if status == "approved" {
+		purpose = "realization"
+	} else if purpose != "damage" && purpose != "inspection" && purpose != "identification" && purpose != "condition" {
+		fail(w, 422, "Tujuan foto tidak valid")
+		return
+	}
+	var photoID string
 	err = tx.QueryRow(r.Context(), `INSERT INTO disposal_photos(request_id,storage_key,filename,mime_type,size_bytes,sha256,caption,uploaded_by,purpose)
- VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING id`, id, file.key, file.name, file.mime, file.size, file.sha256, caption, who(r).ID,purpose).Scan(&photoID)
+ VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING id`, id, file.key, file.name, file.mime, file.size, file.sha256, caption, who(r).ID, purpose).Scan(&photoID)
 	if err != nil {
 		fail(w, 503, "Foto belum bisa dicatat")
 		return
@@ -147,6 +154,10 @@ func (a app) downloadDisposalPhoto(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer file.Close()
+	if r.URL.Query().Get("size") == "thumbnail" {
+		serveThumbnail(w, file)
+		return
+	}
 	w.Header().Set("Content-Type", contentType)
 	w.Header().Set("Content-Disposition", mime.FormatMediaType("inline", map[string]string{"filename": filepath.Base(name)}))
 	w.Header().Set("X-Content-Type-Options", "nosniff")

@@ -6,6 +6,7 @@ import (
 	"io"
 	"net/http"
 	"path/filepath"
+	"strings"
 
 	"github.com/go-chi/chi/v5"
 )
@@ -44,6 +45,16 @@ func (a app) uploadReportPhoto(w http.ResponseWriter, r *http.Request) {
 	if mime != "image/jpeg" && mime != "image/png" {
 		fail(w, 422, "Foto harus JPEG atau PNG")
 		return
+	}
+	if !attachmentNameMatches(header.Filename, mime) {
+		fail(w, 422, "Ekstensi tidak sesuai isi file")
+		return
+	}
+	if strings.HasPrefix(mime, "image/") {
+		if _, err = decodeEvidence(file); err != nil {
+			fail(w, 422, "Foto rusak atau dimensi terlalu besar")
+			return
+		}
 	}
 	if _, err = file.Seek(0, io.SeekStart); err != nil {
 		fail(w, 500, "Foto gagal dibaca")
@@ -103,6 +114,10 @@ func (a app) downloadReportPhoto(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer file.Close()
+	if r.URL.Query().Get("size") == "thumbnail" {
+		serveThumbnail(w, file)
+		return
+	}
 	w.Header().Set("Content-Type", mime)
 	w.Header().Set("Content-Disposition", "inline")
 	w.Header().Set("X-Content-Type-Options", "nosniff")

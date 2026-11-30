@@ -111,7 +111,7 @@ func (a app) createDisposal(w http.ResponseWriter, r *http.Request) {
   if q.ReportID==nil { fail(w,422,"Laporan terkait wajib dilampirkan");return }
   var evidence bool
   err=tx.QueryRow(r.Context(),`SELECT EXISTS(SELECT 1 FROM damage_reports dr
-   WHERE dr.id=$1 AND dr.asset_id=$2 AND ($3='hilang' OR EXISTS(SELECT 1 FROM report_photos p WHERE p.report_id=dr.id)))`,q.ReportID,q.AssetID,q.Reason).Scan(&evidence)
+   WHERE dr.id=$1 AND dr.asset_id=$2 AND (($3='hilang' AND dr.incident_type='loss' AND dr.status='diterima') OR ($3<>'hilang' AND dr.incident_type='damage' AND EXISTS(SELECT 1 FROM report_photos p WHERE p.report_id=dr.id))))`,q.ReportID,q.AssetID,q.Reason).Scan(&evidence)
   if err!=nil||!evidence { fail(w,422,"Laporan terkait atau foto bukti kerusakan tidak ditemukan");return }
  }
  var id string
@@ -272,15 +272,15 @@ func (a app) disposalEvidence(w http.ResponseWriter,r *http.Request) {
   docs=append(docs,map[string]string{"id":docID,"title":title,"version_id":version,"category":category})
  }
  rows.Close();if rows.Err()!=nil { fail(w,503,"Dokumen belum lengkap");return }
- reports,err:=a.db.Query(r.Context(),`SELECT dr.id,dr.description,EXISTS(SELECT 1 FROM report_photos p WHERE p.report_id=dr.id) FROM damage_reports dr
+ reports,err:=a.db.Query(r.Context(),`SELECT dr.id,dr.description,dr.incident_type,dr.status,EXISTS(SELECT 1 FROM report_photos p WHERE p.report_id=dr.id) FROM damage_reports dr
  WHERE dr.asset_id=$1
  ORDER BY dr.created_at DESC LIMIT 20`,id)
  if err!=nil { fail(w,503,"Laporan bukti belum bisa dimuat");return }
  defer reports.Close()
  items:=[]any{}
- for reports.Next() { var reportID,description string; var hasPhoto bool
-  if err=reports.Scan(&reportID,&description,&hasPhoto);err!=nil { fail(w,503,"Laporan bukti belum bisa dibaca");return }
-  items=append(items,map[string]any{"id":reportID,"description":description,"has_photo":hasPhoto})
+ for reports.Next() { var reportID,description,incidentType,status string; var hasPhoto bool
+  if err=reports.Scan(&reportID,&description,&incidentType,&status,&hasPhoto);err!=nil { fail(w,503,"Laporan bukti belum bisa dibaca");return }
+  items=append(items,map[string]any{"id":reportID,"description":description,"incident_type":incidentType,"status":status,"has_photo":hasPhoto})
  }
  if reports.Err()!=nil { fail(w,503,"Laporan bukti belum lengkap");return }
  respond(w,200,map[string]any{"documents":docs,"reports":items})
@@ -333,7 +333,7 @@ func (a app) reviseDisposal(w http.ResponseWriter,r *http.Request) {
   if q.ReportID==nil { fail(w,422,"Laporan terkait wajib dilampirkan");return }
   var evidence bool
   err=tx.QueryRow(r.Context(),`SELECT EXISTS(SELECT 1 FROM damage_reports dr
-   WHERE dr.id=$1 AND dr.asset_id=$2 AND ($3='hilang' OR EXISTS(SELECT 1 FROM report_photos p WHERE p.report_id=dr.id)))`,q.ReportID,assetID,q.Reason).Scan(&evidence)
+   WHERE dr.id=$1 AND dr.asset_id=$2 AND (($3='hilang' AND dr.incident_type='loss' AND dr.status='diterima') OR ($3<>'hilang' AND dr.incident_type='damage' AND EXISTS(SELECT 1 FROM report_photos p WHERE p.report_id=dr.id))))`,q.ReportID,assetID,q.Reason).Scan(&evidence)
   if err!=nil||!evidence { fail(w,422,"Laporan terkait atau foto bukti kerusakan tidak ditemukan");return }
  }
  if _,err=tx.Exec(r.Context(),`UPDATE disposal_requests SET reason=$2,explanation=$3,report_id=$4,recommendation=$5,estimated_proceeds=$6,updated_at=now() WHERE id=$1`,

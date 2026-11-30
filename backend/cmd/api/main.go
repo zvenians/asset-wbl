@@ -353,7 +353,7 @@ func (a app) master(w http.ResponseWriter, r *http.Request) {
 }
 func (a app) reports(w http.ResponseWriter, r *http.Request) {
 	id := who(r)
-	rows, err := a.db.Query(r.Context(), "SELECT id,asset_id,description,location_text,urgency,status,created_at,EXISTS(SELECT 1 FROM report_photos p WHERE p.report_id=r.id) FROM damage_reports r WHERE $1<>'reporter' OR reporter_id=$2 ORDER BY created_at DESC LIMIT 100", id.Role, id.ID)
+	rows, err := a.db.Query(r.Context(), "SELECT id,asset_id,description,location_text,urgency,status,created_at,incident_type,EXISTS(SELECT 1 FROM report_photos p WHERE p.report_id=r.id) FROM damage_reports r WHERE $1<>'reporter' OR reporter_id=$2 ORDER BY created_at DESC LIMIT 100", id.Role, id.ID)
 	if err != nil {
 		fail(w, 500, "Gagal memuat laporan")
 		return
@@ -361,25 +361,34 @@ func (a app) reports(w http.ResponseWriter, r *http.Request) {
 	defer rows.Close()
 	items := []any{}
 	for rows.Next() {
-		var reportID, description, location, urgency, status string
+		var reportID, description, location, urgency, status, incidentType string
 		var assetID *string
 		var created time.Time
 		var hasPhoto bool
-		if rows.Scan(&reportID, &assetID, &description, &location, &urgency, &status, &created, &hasPhoto) == nil {
-			items = append(items, map[string]any{"id": reportID, "asset_id": assetID, "description": description, "location": location, "urgency": urgency, "status": status, "created_at": created, "has_photo": hasPhoto})
+		if rows.Scan(&reportID, &assetID, &description, &location, &urgency, &status, &created, &incidentType, &hasPhoto) == nil {
+			items = append(items, map[string]any{"id": reportID, "asset_id": assetID, "description": description, "location": location, "urgency": urgency, "status": status, "created_at": created, "has_photo": hasPhoto, "incident_type": incidentType})
 		}
 	}
 	respond(w, 200, items)
 }
 func (a app) createReport(w http.ResponseWriter, r *http.Request) {
 	var q struct {
-		AssetID     *string `json:"asset_id"`
-		Location    string  `json:"location"`
-		Description string  `json:"description"`
-		Urgency     string  `json:"urgency"`
+		IncidentType string  `json:"incident_type"`
+		AssetID      *string `json:"asset_id"`
+		Location     string  `json:"location"`
+		Description  string  `json:"description"`
+		Urgency      string  `json:"urgency"`
 	}
 	if json.NewDecoder(http.MaxBytesReader(w, r.Body, 32<<10)).Decode(&q) != nil {
 		fail(w, 422, "Input laporan tidak valid")
+		return
+	}
+	// Older clients used the damage-only reporting form.
+	if q.IncidentType == "" {
+		q.IncidentType = "damage"
+	}
+	if q.IncidentType != "damage" && q.IncidentType != "loss" && q.IncidentType != "other" {
+		fail(w, 422, "Jenis insiden tidak valid")
 		return
 	}
 	q.Description = strings.TrimSpace(q.Description)
@@ -393,7 +402,7 @@ func (a app) createReport(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var id string
-	err := a.db.QueryRow(r.Context(), "INSERT INTO damage_reports(reporter_id,asset_id,location_text,description,urgency) VALUES($1,$2,$3,$4,$5) RETURNING id", who(r).ID, q.AssetID, q.Location, q.Description, q.Urgency).Scan(&id)
+	err := a.db.QueryRow(r.Context(), "INSERT INTO damage_reports(reporter_id,asset_id,location_text,description,urgency,incident_type) VALUES($1,$2,$3,$4,$5,$6) RETURNING id", who(r).ID, q.AssetID, q.Location, q.Description, q.Urgency, q.IncidentType).Scan(&id)
 	if err != nil {
 		fail(w, 422, "Laporan gagal disimpan")
 		return

@@ -137,6 +137,16 @@ func receiveAssetAttachment(w http.ResponseWriter, r *http.Request, maxMB int, a
 		fail(w, 422, "Tipe file tidak diizinkan")
 		return nil, false
 	}
+	if !attachmentNameMatches(header.Filename, mime) {
+		fail(w, 422, "Ekstensi tidak sesuai isi file")
+		return nil, false
+	}
+	if strings.HasPrefix(mime, "image/") {
+		if _, err = decodeEvidence(file); err != nil {
+			fail(w, 422, "Foto rusak atau dimensi terlalu besar")
+			return nil, false
+		}
+	}
 	if _, err = file.Seek(0, io.SeekStart); err != nil {
 		fail(w, 500, "Gagal membaca file")
 		return nil, false
@@ -207,7 +217,7 @@ func (a app) downloadDocument(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var key, name, contentType string
-	err := a.db.QueryRow(r.Context(), `SELECT v.storage_key,v.filename,v.mime_type FROM document_versions v JOIN documents d ON d.id=v.document_id WHERE v.document_id=$1 AND (d.sensitivity='internal' OR $2='admin') AND ($3='' OR v.id::text=$3) ORDER BY v.version_no DESC LIMIT 1`, chi.URLParam(r, "id"), who(r).Role,r.URL.Query().Get("version")).Scan(&key, &name, &contentType)
+	err := a.db.QueryRow(r.Context(), `SELECT v.storage_key,v.filename,v.mime_type FROM document_versions v JOIN documents d ON d.id=v.document_id WHERE v.document_id=$1 AND (d.sensitivity='internal' OR $2='admin') AND ($3='' OR v.id::text=$3) ORDER BY v.version_no DESC LIMIT 1`, chi.URLParam(r, "id"), who(r).Role, r.URL.Query().Get("version")).Scan(&key, &name, &contentType)
 	if err != nil {
 		fail(w, 404, "File tidak ditemukan")
 		return
