@@ -1,33 +1,70 @@
 import { timingSafeEqual } from 'node:crypto'
+import type { IncomingMessage, ServerResponse } from 'node:http'
 import { del, put } from '@vercel/blob'
 
-function authorized(request: Request): boolean {
+type FunctionRequest = IncomingMessage & { body?: unknown }
+
+function firstHeader(request: FunctionRequest, name: string): string {
+  const value = request.headers[name]
+  return Array.isArray(value) ? (value[0] ?? '') : (value ?? '')
+}
+
+function authorized(request: FunctionRequest): boolean {
   const expected = process.env.BLOB_INTERNAL_SECRET
-  const actual = request.headers.get('authorization')?.replace(/^Bearer\s+/i, '') ?? ''
+  const actual = firstHeader(request, 'authorization').replace(/^Bearer\s+/i, '')
   if (!expected || actual.length !== expected.length) return false
   return timingSafeEqual(Buffer.from(actual), Buffer.from(expected))
 }
 
-export default async function handler(request: Request): Promise<Response> {
-  if (!authorized(request)) return new Response('Unauthorized', { status: 401 })
+async function readBody(request: FunctionRequest): Promise<Buffer> {
+  if (Buffer.isBuffer(request.body)) return request.body
+  if (typeof request.body === 'string') return Buffer.from(request.body)
+  if (request.body && typeof request.body === 'object') {
+    return Buffer.from(JSON.stringify(request.body))
+  }
+  const chunks: Buffer[] = []
+  for await (const chunk of request) chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk))
+  return Buffer.concat(chunks)
+}
+
+function send(response: ServerResponse, status: number, body?: string): void {
+  response.statusCode = status
+  if (body !== undefined) response.setHeader('Content-Type', 'application/json')
+  response.end(body)
+}
+
+export default async function handler(request: FunctionRequest, response: ServerResponse): Promise<void> {
+  if (!authorized(request)) {
+    send(response, 401, JSON.stringify({ error: 'Unauthorized' }))
+    return
+  }
 
   if (request.method === 'POST') {
-    const pathname = request.headers.get('x-blob-path')
-    if (!pathname || !request.body) return new Response('Invalid upload', { status: 400 })
-    const blob = await put(pathname, request.body, {
+    const pathname = firstHeader(request, 'x-blob-path')
+    const body = await readBody(request)
+    if (!pathname || body.length === 0) {
+      send(response, 400, JSON.stringify({ error: 'Invalid upload' }))
+      return
+    }
+    const blob = await put(pathname, body, {
       access: 'private',
       addRandomSuffix: false,
-      contentType: request.headers.get('content-type') ?? 'application/octet-stream',
+      contentType: firstHeader(request, 'content-type') || 'application/octet-stream',
     })
-    return Response.json({ url: blob.url })
+    send(response, 200, JSON.stringify({ url: blob.url }))
+    return
   }
 
   if (request.method === 'DELETE') {
-    const body = (await request.json()) as { url?: string }
-    if (!body.url) return new Response('Invalid delete', { status: 400 })
+    const body = JSON.parse((await readBody(request)).toString('utf8')) as { url?: string }
+    if (!body.url) {
+      send(response, 400, JSON.stringify({ error: 'Invalid delete' }))
+      return
+    }
     await del(body.url)
-    return new Response(null, { status: 204 })
+    send(response, 204)
+    return
   }
 
-  return new Response('Method not allowed', { status: 405 })
+  send(response, 405, JSON.stringify({ error: 'Method not allowed' }))
 }
