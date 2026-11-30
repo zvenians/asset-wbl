@@ -1,7 +1,19 @@
-@import "@fontsource-variable/geist/wght.css";
-@import "@fontsource/ibm-plex-mono/400.css";
-@import "@fontsource/ibm-plex-mono/500.css";
 @import "tailwindcss";
+
+@font-face {
+  font-family: "Instrument Sans";
+  src: url("@fontsource-variable/instrument-sans/files/instrument-sans-latin-wght-normal.woff2") format("woff2");
+  font-style: normal;
+  font-display: swap;
+  font-weight: 400 700;
+}
+@font-face {
+  font-family: "Source Code Pro";
+  src: url("@fontsource-variable/source-code-pro/files/source-code-pro-latin-wght-normal.woff2") format("woff2");
+  font-style: normal;
+  font-display: swap;
+  font-weight: 200 900;
+}
 
 @theme {
   --color-canvas: #F6F7F9;
@@ -39,8 +51,8 @@
   --radius-lg: .625rem;
   --radius-md: .5rem;
   --radius-2xl: 1rem;
-  --font-sans: "Geist Variable", Arial, sans-serif;
-  --font-mono: "IBM Plex Mono", ui-monospace, monospace;
+  --font-sans: "Instrument Sans", Arial, sans-serif;
+  --font-mono: "Source Code Pro", ui-monospace, monospace;
 }
 
 :root {
