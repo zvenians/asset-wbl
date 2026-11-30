@@ -153,6 +153,10 @@ func TestDisposalLifecycle(t *testing.T) {
  }()
  status,_=call(tokens["admin"],"POST",route,map[string]any{"action":"complete","note":"Bukti realisasi terlampir","effective_on":today,"method":"dihapuskan","realization_versions":[]string{realVersion}})
  check(status,http.StatusOK,"realization")
+ var deliveries int
+ if err=db.QueryRow(context.Background(),`SELECT count(*) FROM notifications n
+ JOIN email_deliveries m ON m.notification_id=n.id JOIN disposal_events e ON n.event_key='disposal:'||e.id::text
+ WHERE e.request_id=$1 AND e.to_status='completed' AND n.recipient_id=$2 AND m.status='pending'`,id,staff).Scan(&deliveries);err!=nil||deliveries!=1{t.Fatal("realization notice and queued email",deliveries,err)}
  var balanced bool
  if err=db.QueryRow(context.Background(),`SELECT book_value=basis-accumulated AND policy_version='demo-opening-v1' FROM disposal_financial_snapshots WHERE request_id=$1`,id).Scan(&balanced);err!=nil || !balanced{t.Fatal("unbalanced snapshot",err)}
  if _,err=db.Exec(context.Background(),`UPDATE disposal_financial_snapshots SET residual=0 WHERE request_id=$1`,id);err==nil{t.Fatal("snapshot allowed modification")}
