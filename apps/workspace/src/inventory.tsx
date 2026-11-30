@@ -102,9 +102,9 @@ export function Inventory({assets,units,unit,query,page,total,loading,failed,can
  </section>;
 }
 
-export function AssetDetail({asset,record,photo,qr,busy,error,onClose,onEdit,onMove,onArchive,getHistory,vehicle}:{
+export function AssetDetail({asset,record,photo,qr,busy,error,onClose,onEdit,onMove,onArchive,onDocument,getHistory,vehicle}:{
  asset:Asset;record:Registration|null;photo:string;qr:string;busy:boolean;error:string;onClose:()=>void;
- onEdit:()=>void;onMove:()=>void;onArchive:()=>void;getHistory:(id:string,signal:AbortSignal)=>Promise<Transfer[]>;vehicle?:ReactNode;
+ onEdit:()=>void;onMove:()=>void;onArchive:()=>void;onDocument:()=>void;getHistory:(id:string,signal:AbortSignal)=>Promise<Transfer[]>;vehicle?:ReactNode;
 }){
  const[historyOpen,setHistoryOpen]=useState(false);
  const[history,setHistory]=useState<Transfer[]|null>(null);
@@ -155,7 +155,7 @@ export function AssetDetail({asset,record,photo,qr,busy,error,onClose,onEdit,onM
      <img src={qr} alt={'QR aset '+asset.inventory_no}/><a href={qr} download={asset.inventory_no+'-qr.png'}>Unduh label QR</a>
     </div></details>}
    </>}
-   <footer className="asset-detail-actions row-actions"><button onClick={onEdit}>Ubah data</button><button onClick={onMove}>Pindahkan aset</button><button className="danger" onClick={onArchive}>Arsipkan aset</button></footer>
+   <footer className="asset-detail-actions row-actions"><button onClick={onEdit}>Ubah data</button><button onClick={onMove}>Pindahkan aset</button><button onClick={onDocument}>Unggah dokumen</button><button className="danger" onClick={onArchive}>Ajukan disposal</button></footer>
   </aside>
  </div>;
 }
