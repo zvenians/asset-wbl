@@ -106,3 +106,47 @@ jobs:
         env:
           DISPOSAL_TEST_DATABASE_URL: postgres://postgres:test-only@localhost:5432/wbl?sslmode=disable
         run: go test ./cmd/api -run '^TestDisposalLifecycle$' -count=1
+      - name: Check draft isolation, file validation and concurrent requests
+        working-directory: backend
+        env:
+          DISPOSAL_TEST_DATABASE_URL: postgres://postgres:test-only@localhost:5432/wbl?sslmode=disable
+        run: go test ./cmd/api -run '^(TestPrivateDraftAndEvidence|TestAccountRevocation)$' -count=1
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10.28.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: pnpm
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Prepare browser tests
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm build
+          pip install playwright==1.62.0
+          python -m playwright install --with-deps chromium
+      - name: Exercise both portals and private disposal evidence
+        env:
+          DATABASE_URL: postgres://postgres:test-only@localhost:5432/wbl?sslmode=disable
+          WEB_DIST_DIR: ../apps/workspace/dist
+          PORTAL_DIST_DIR: ../apps/reporting-portal/dist
+          WBL_DISPOSAL_POLICY: demo-opening-v1
+          API_ADDR: 127.0.0.1:17443
+          WBL_LOCAL_TEST_URL: http://127.0.0.1:17443
+        run: |
+          cd backend
+          go build -o "$RUNNER_TEMP/wbl-server" ./cmd/server
+          "$RUNNER_TEMP/wbl-server" >"$RUNNER_TEMP/wbl-server.log" 2>&1 &
+          server_pid=$!
+          trap 'kill "$server_pid"' EXIT
+          curl --retry 10 --retry-connrefused --retry-delay 1 -fsS "$WBL_LOCAL_TEST_URL/health"
+          cd ..
+          python verification/login_browser.py
+          python verification/disposal_browser.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: wbl-browser-screenshots
+          path: verification/screenshots/

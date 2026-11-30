@@ -1,0 +1,134 @@
+from pathlib import Path
+from playwright.sync_api import sync_playwright, expect
+import os
+import re
+from zipfile import ZipFile
+from xml.etree import ElementTree
+
+out = Path(__file__).resolve().parent / "screenshots"
+from urllib.parse import urlparse
+
+if urlparse(os.environ["WBL_LOCAL_TEST_URL"]).hostname not in (
+    "localhost",
+    "127.0.0.1",
+):
+    raise ValueError("Use the local seeded test database and server.")
+with sync_playwright() as pw:
+    browser = pw.chromium.launch(
+        executable_path=os.getenv("CHROMIUM_PATH"), args=["--no-sandbox"]
+    )
+    for mobile in (False, True):
+        for portal in (False, True):
+            name = "portal" if portal else "workspace"
+            page = browser.new_page(
+                viewport={
+                    "width": 390 if mobile else 1366,
+                    "height": 844 if mobile else 768,
+                },
+                reduced_motion="reduce",
+            )
+            page.goto(
+                os.environ["WBL_LOCAL_TEST_URL"] + ("/pelaporan/" if portal else "/")
+            )
+            page.get_by_label("Email", exact=True).wait_for()
+            page.evaluate("document.fonts.ready")
+            for width in [390, 768, 1024] if mobile else [1920, 1440, 1366]:
+                page.set_viewport_size(
+                    {"width": width, "height": 844 if mobile else 768}
+                )
+                assert page.evaluate(
+                    "document.documentElement.scrollWidth <= innerWidth"
+                ), (name, width)
+            page.set_viewport_size(
+                {"width": 390 if mobile else 1366, "height": 844 if mobile else 768}
+            )
+            page.screenshot(
+                path=out / (name + ("-mobile" if mobile else "-desktop") + ".png")
+            )
+            assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+            user = "reporter" if portal else "admin"
+            page.get_by_label("Email", exact=True).fill(user + "@demo.wbl.test")
+            password = page.get_by_label("Kata sandi", exact=True)
+            password.fill("DemoReport!2026" if portal else "DemoAdmin!2026")
+            page.get_by_role("button", name=re.compile("Tampilkan")).click()
+            expect(password).to_have_attribute("type", "text")
+            page.get_by_role("button", name=re.compile("Sembunyikan")).click()
+            expect(password).to_have_attribute("type", "password")
+            with page.expect_response(lambda r: "/api/v1/auth/login" in r.url) as auth:
+                page.get_by_role(
+                    "button", name="Masuk ke portal" if portal else "Masuk", exact=True
+                ).click()
+            assert auth.value.status == 200
+            expect(
+                page.get_by_role(
+                    "heading",
+                    name="Laporan baru" if portal else "Ringkasan aset",
+                    exact=True,
+                ).first
+            ).to_be_visible()
+            print(name, "mobile" if mobile else "desktop", "login passed", flush=True)
+            if not mobile and not portal:
+                chart = page.locator(".activity-analysis")
+                expect(chart.locator(".activity-plot button").first).to_be_visible()
+                chart.get_by_label("Unit bisnis", exact=True).click()
+                with page.expect_response(
+                    lambda r: "/dashboard/activity?" in r.url
+                ) as filtered:
+                    page.get_by_role("option", name="Developer", exact=True).click()
+                assert filtered.value.ok and filtered.value.json()
+                expect(chart.get_by_label("Unit bisnis", exact=True)).to_contain_text(
+                    "Developer"
+                )
+                page.screenshot(path=out / "dashboard.png")
+                chart.get_by_label("Dari tanggal", exact=True).fill("2099-01-01")
+                expect(
+                    chart.get_by_text(
+                        "Tidak ada perolehan atau disposal pada pilihan ini."
+                    )
+                ).to_be_visible()
+                page.get_by_role("button", name="Inventaris", exact=True).click()
+                grid = page.get_by_role("region", name="Daftar inventaris")
+                with page.expect_response(
+                    lambda r: "/api/v1/assets?" in r.url and "sort=name" in r.url
+                ):
+                    grid.get_by_role("button", name="Aset", exact=True).click()
+                expect(
+                    grid.get_by_role("columnheader", name=re.compile("^Aset"))
+                ).to_have_attribute("aria-sort", "ascending")
+                grid.get_by_role("switch", name="Rapat").click()
+                grid.locator("tbody").get_by_role("checkbox").first.check()
+                with page.expect_download() as downloaded:
+                    grid.get_by_role("button", name="Ekspor 1 aset terpilih").click()
+                with ZipFile(downloaded.value.path()) as workbook:
+                    sheet = ElementTree.fromstring(
+                        workbook.read("xl/worksheets/sheet1.xml")
+                    )
+                    assert len(sheet.findall(".//{*}row")) == 2
+                asset = page.locator(".inventory-asset").first
+                expect(asset).to_be_visible()
+                page.screenshot(path=out / "inventaris.png")
+                asset.click()
+                page.get_by_role("button", name="Ubah data").wait_for()
+                page.screenshot(path=out / "detail-aset.png")
+                page.get_by_role("button", name="Ubah data").click()
+                page.get_by_label("Nama aset", exact=True).fill("  ")
+                page.get_by_role("button", name="Simpan perubahan").click()
+                expect(page.get_by_text("Isi nama aset.")).to_be_visible()
+                expect(page.get_by_label("Nama aset", exact=True)).to_be_focused()
+                page.get_by_role("combobox", name="Kondisi", exact=True).click()
+                page.get_by_role("option", name="Rusak", exact=True).click()
+                page.get_by_role("button", name="Batal", exact=True).click()
+                page.get_by_role("button", name="Pindahkan aset", exact=True).click()
+                page.get_by_role("combobox", name="Lokasi tujuan", exact=True).fill(
+                    "lantai"
+                )
+                expect(page.get_by_role("option").first).to_be_visible()
+                page.get_by_role("option").first.click()
+                page.get_by_label("Alasan pemindahan").fill("Uji pembatalan mutasi")
+                page.get_by_role("button", name="Batal", exact=True).click()
+                print(
+                    "Filter, validasi edit aset, dan pencarian lokasi lulus.",
+                    flush=True,
+                )
+            page.close()
+    browser.close()
