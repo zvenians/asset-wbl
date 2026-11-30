@@ -1,0 +1,151 @@
+package apiapp
+
+import (
+	"io"
+	"mime"
+	"net/http"
+	"path/filepath"
+	"strings"
+	"time"
+
+	"github.com/go-chi/chi/v5"
+)
+
+func (a app) addDisposalPhoto(w http.ResponseWriter, r *http.Request) {
+	if !staff(w, r) {
+		return
+	}
+	id := chi.URLParam(r, "id")
+	if !disposalUUID.MatchString(id) {
+		fail(w, 404, "Pengajuan tidak ditemukan")
+		return
+	}
+	var owner, status string
+	if a.db.QueryRow(r.Context(), `SELECT requested_by,status FROM disposal_requests WHERE id=$1`, id).Scan(&owner, &status) != nil {
+		fail(w, 404, "Pengajuan tidak ditemukan")
+		return
+	}
+	if !canUploadDisposalPhoto(owner, status, who(r).ID, who(r).Role) {
+		fail(w, 403, "Foto tidak dapat ditambahkan pada tahap ini")
+		return
+	}
+	file, ok := receiveAssetAttachment(w, r, 8, false)
+	if !ok {
+		return
+	}
+	saved := false
+	defer func() {
+		if !saved {
+			removeStoredFile(r.Context(), file.storedFile)
+		}
+	}()
+	ext := strings.ToLower(filepath.Ext(file.name))
+	if (file.mime == "image/jpeg" && ext != ".jpg" && ext != ".jpeg") || (file.mime == "image/png" && ext != ".png") {
+		fail(w, 422, "Ekstensi foto tidak sesuai isi file")
+		return
+	}
+	caption := strings.TrimSpace(r.FormValue("caption"))
+	if len([]rune(caption)) > 300 {
+		fail(w, 422, "Keterangan foto terlalu panjang")
+		return
+	}
+	tx, err := a.db.Begin(r.Context())
+	if err != nil {
+		fail(w, 503, "Foto belum bisa disimpan")
+		return
+	}
+	defer tx.Rollback(r.Context())
+	if tx.QueryRow(r.Context(), `SELECT requested_by,status FROM disposal_requests WHERE id=$1 FOR UPDATE`, id).Scan(&owner, &status) != nil || !canUploadDisposalPhoto(owner, status, who(r).ID, who(r).Role) {
+		fail(w, 409, "Status pengajuan telah berubah")
+		return
+	}
+	var count int
+	if tx.QueryRow(r.Context(), `SELECT count(*) FROM disposal_photos WHERE request_id=$1`, id).Scan(&count) != nil {
+		fail(w, 503, "Foto belum bisa dihitung")
+		return
+	}
+	if count >= 20 {
+		fail(w, 422, "Maksimal 20 foto per pengajuan")
+		return
+	}
+	var photoID string
+	err = tx.QueryRow(r.Context(), `INSERT INTO disposal_photos(request_id,storage_key,filename,mime_type,size_bytes,sha256,caption,uploaded_by)
+ VALUES($1,$2,$3,$4,$5,$6,$7,$8) RETURNING id`, id, file.key, file.name, file.mime, file.size, file.sha256, caption, who(r).ID).Scan(&photoID)
+	if err != nil {
+		fail(w, 503, "Foto belum bisa dicatat")
+		return
+	}
+	if _, err = tx.Exec(r.Context(), `INSERT INTO audit_log(actor_id,action,entity_type,entity_id,changes) VALUES($1,'upload','disposal',$2,jsonb_build_object('photo_id',$3::text))`, who(r).ID, id, photoID); err != nil || tx.Commit(r.Context()) != nil {
+		fail(w, 503, "Foto belum bisa dicatat")
+		return
+	}
+	saved = true
+	respond(w, 201, map[string]string{"id": photoID})
+}
+
+func canUploadDisposalPhoto(owner, status, userID, role string) bool {
+	return (owner == userID && (status == "submitted" || status == "revision")) || (role == "admin" && owner != userID && status == "approved")
+}
+
+func (a app) listDisposalPhotos(w http.ResponseWriter, r *http.Request) {
+	if !staff(w, r) {
+		return
+	}
+	id := chi.URLParam(r, "id")
+	if !disposalUUID.MatchString(id) {
+		fail(w, 404, "Pengajuan tidak ditemukan")
+		return
+	}
+	var exists bool
+	if a.db.QueryRow(r.Context(), `SELECT EXISTS(SELECT 1 FROM disposal_requests WHERE id=$1)`, id).Scan(&exists) != nil || !exists {
+		fail(w, 404, "Pengajuan tidak ditemukan")
+		return
+	}
+	rows, err := a.db.Query(r.Context(), `SELECT id,caption,filename,created_at FROM disposal_photos WHERE request_id=$1 ORDER BY created_at,id`, id)
+	if err != nil {
+		fail(w, 503, "Foto belum bisa dimuat")
+		return
+	}
+	defer rows.Close()
+	photos := []any{}
+	for rows.Next() {
+		var photoID, caption, name string
+		var created time.Time
+		if rows.Scan(&photoID, &caption, &name, &created) != nil {
+			fail(w, 503, "Foto belum bisa dibaca")
+			return
+		}
+		photos = append(photos, map[string]any{"id": photoID, "caption": caption, "filename": name, "created_at": created})
+	}
+	if rows.Err() != nil {
+		fail(w, 503, "Foto belum bisa dibaca")
+		return
+	}
+	respond(w, 200, photos)
+}
+
+func (a app) downloadDisposalPhoto(w http.ResponseWriter, r *http.Request) {
+	if !staff(w, r) {
+		return
+	}
+	id, photoID := chi.URLParam(r, "id"), chi.URLParam(r, "photoId")
+	if !disposalUUID.MatchString(id) || !disposalUUID.MatchString(photoID) {
+		fail(w, 404, "Foto tidak ditemukan")
+		return
+	}
+	var key, contentType, name string
+	if a.db.QueryRow(r.Context(), `SELECT storage_key,mime_type,filename FROM disposal_photos WHERE id=$1 AND request_id=$2`, photoID, id).Scan(&key, &contentType, &name) != nil {
+		fail(w, 404, "Foto tidak ditemukan")
+		return
+	}
+	file, err := openStoredFile(r.Context(), key)
+	if err != nil {
+		fail(w, 404, "Foto tidak tersedia")
+		return
+	}
+	defer file.Close()
+	w.Header().Set("Content-Type", contentType)
+	w.Header().Set("Content-Disposition", mime.FormatMediaType("inline", map[string]string{"filename": filepath.Base(name)}))
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	_, _ = io.Copy(w, file)
+}

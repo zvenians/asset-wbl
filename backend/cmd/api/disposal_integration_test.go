@@ -70,6 +70,10 @@ func TestDisposalLifecycle(t *testing.T) {
  status,data:=call(tokens["staff"],"POST","/api/v1/disposals",body)
  check(status,http.StatusCreated,"create")
  id,ok:=data["id"].(string);if !ok { t.Fatal(data) }
+ status,_=call(tokens["reporter"],"GET","/api/v1/disposals/"+id+"/photos",nil)
+ check(status,http.StatusForbidden,"reporter cannot list disposal photos")
+ status,_=call(tokens["reporter"],"POST","/api/v1/disposals/"+id+"/photos",nil)
+ check(status,http.StatusForbidden,"reporter cannot upload disposal photos")
  status,_=call(tokens["staff"],"POST","/api/v1/disposals",body)
  check(status,http.StatusConflict,"duplicate")
  route:=fmt.Sprintf("/api/v1/disposals/%s/transition",id)

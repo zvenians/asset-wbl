@@ -24,6 +24,9 @@ func registerDisposals(r chi.Router, a app) {
  r.Get("/api/v1/disposals/{id}", a.disposalDetail)
  r.Patch("/api/v1/disposals/{id}", a.reviseDisposal)
  r.Post("/api/v1/disposals/{id}/transition", a.transitionDisposal)
+ r.Post("/api/v1/disposals/{id}/photos", a.addDisposalPhoto)
+ r.Get("/api/v1/disposals/{id}/photos", a.listDisposalPhotos)
+ r.Get("/api/v1/disposals/{id}/photos/{photoId}", a.downloadDisposalPhoto)
 }
 
 func (a app) listDisposals(w http.ResponseWriter, r *http.Request) {
