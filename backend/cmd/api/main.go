@@ -287,26 +287,7 @@ func (a app) asset(w http.ResponseWriter, r *http.Request) {
 	case "GET":
 		a.assetRecord(w, r, id)
 	case "DELETE":
-		tx, err := a.db.Begin(r.Context())
-		if err != nil {
-			fail(w, 500, "Transaksi gagal")
-			return
-		}
-		defer tx.Rollback(r.Context())
-		tag, err := tx.Exec(r.Context(), "UPDATE assets SET archived_at=now(),updated_at=now() WHERE id=$1 AND archived_at IS NULL", id)
-		if err != nil || tag.RowsAffected() == 0 {
-			fail(w, 404, "Aset tidak ditemukan")
-			return
-		}
-		if _, err = tx.Exec(r.Context(), "INSERT INTO audit_log(actor_id,action,entity_type,entity_id) VALUES($1,'archive','asset',$2)", who(r).ID, id); err != nil {
-			fail(w, 500, "Audit gagal")
-			return
-		}
-		if err = tx.Commit(r.Context()); err != nil {
-			fail(w, 500, "Transaksi gagal")
-			return
-		}
-		respond(w, 200, map[string]string{"status": "archived"})
+		fail(w, 409, "Gunakan alur disposal untuk mengeluarkan aset dari daftar aktif")
 	default:
 		w.WriteHeader(405)
 	}
