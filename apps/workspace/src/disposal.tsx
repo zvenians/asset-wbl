@@ -5,7 +5,7 @@ import type {Asset} from './inventory';
 
 type API=(path:string,options?:RequestInit)=>Promise<any>;
 type Evidence={documents:{id:string;title:string}[];reports:{id:string;description:string}[]};
-type Request={id:string;asset_id:string;inventory_no:string;asset:string;reason:string;status:string;explanation:string;created_at:string;review_note:string;document_count:number;effective_on:string|null;realized_on:string|null};
+type Request={id:string;asset_id:string;inventory_no:string;asset:string;reason:string;status:string;explanation:string;created_at:string;review_note:string;document_count:number;report_id:string|null;effective_on:string|null;realized_on:string|null};
 type Detail={documents:{id:string;title:string}[];events:{from:string|null;to:string;note:string;at:string;actor:string}[]};
 const statuses:Record<string,string>={submitted:'Menunggu pemeriksaan',revision:'Perlu revisi',rejected:'Ditolak',approved:'Disetujui, belum direalisasi',completed:'Selesai'};
 const reasons:Record<string,string>={rusak:'Rusak',hilang:'Hilang',usang:'Usang',dijual:'Dijual',hibah:'Hibah',lainnya:'Lainnya'};
@@ -17,6 +17,7 @@ export function DisposalPanel({api,role,initialAsset,onPreview,onDone}:{api:API;
  const [documents,setDocuments]=useState<string[]>([]),[report,setReport]=useState('');
  const [selected,setSelected]=useState<Request|null>(null),[detail,setDetail]=useState<Detail|null>(null);
  const [action,setAction]=useState(''),[note,setNote]=useState(''),[effective,setEffective]=useState('');
+ const [revision,setRevision]=useState({reason:'rusak',explanation:'',report_id:''}),[revisionDocs,setRevisionDocs]=useState<string[]>([]),[revisionEvidence,setRevisionEvidence]=useState<Evidence>({documents:[],reports:[]});
  async function refresh(){try{setItems(await api('/disposals'))}catch(e){setError((e as Error).message)}}
  useEffect(()=>{void refresh()},[]);
  useEffect(()=>{if(initialAsset)setAsset(initialAsset)},[initialAsset]);
@@ -28,12 +29,24 @@ export function DisposalPanel({api,role,initialAsset,onPreview,onDone}:{api:API;
   let active=true;const timer=window.setTimeout(()=>api('/assets?q='+encodeURIComponent(search.trim())).then((result:{items:Asset[]})=>{if(active)setOptions(result.items)}).catch((e:Error)=>{if(active)setError(e.message)}),250);
   return()=>{active=false;clearTimeout(timer)};
  },[search]);
- useEffect(()=>{setDetail(null);if(!selected)return;let active=true;api('/disposals/'+selected.id).then((data:Detail)=>{if(active)setDetail(data)}).catch((e:Error)=>{if(active)setError(e.message)});return()=>{active=false}},[selected?.id,selected?.status]);
+ useEffect(()=>{setDetail(null);if(!selected)return;let active=true;
+  setRevision({reason:selected.reason,explanation:selected.explanation,report_id:selected.report_id||''});
+  api('/disposals/'+selected.id).then((data:Detail)=>{if(active){setDetail(data);setRevisionDocs(data.documents.map(doc=>doc.id))}}).catch((e:Error)=>{if(active)setError(e.message)});
+  api('/assets/'+selected.asset_id+'/disposal-evidence').then((data:Evidence)=>{if(active)setRevisionEvidence(data)}).catch((e:Error)=>{if(active)setError(e.message)});
+  return()=>{active=false};
+ },[selected?.id,selected?.status]);
  async function create(e:FormEvent){e.preventDefault();if(!asset||busy)return;setBusy(true);setError('');setNotice('');
   try{
    await api('/disposals',{method:'POST',body:JSON.stringify({asset_id:asset.id,reason,explanation,document_ids:documents,report_id:report||null})});
    setNotice('Pengajuan tersimpan. Aset masih aktif sampai realisasi diselesaikan.');
    setAsset(null);setExplanation('');setSearch('');await refresh();
+  }catch(e){setError((e as Error).message)}finally{setBusy(false)}
+ }
+ async function saveRevision(e:FormEvent){e.preventDefault();if(!selected||busy)return;
+  setBusy(true);setError('');setNotice('');
+  try{await api('/disposals/'+selected.id,{method:'PATCH',body:JSON.stringify({...revision,report_id:revision.report_id||null,document_ids:revisionDocs})});
+   setNotice('Perubahan tersimpan. Kirim ulang pengajuan saat sudah siap.');
+   await refresh();
   }catch(e){setError((e as Error).message)}finally{setBusy(false)}
  }
  async function transition(e:FormEvent){e.preventDefault();if(!selected||!action||busy)return;
@@ -66,6 +79,12 @@ export function DisposalPanel({api,role,initialAsset,onPreview,onDone}:{api:API;
   {selected&&<section className="disposal-review"><div className="disposal-section-heading"><span>03 / DETAIL</span><h3>{selected.asset}</h3></div><p className="mono">{selected.inventory_no}</p><p>{selected.explanation}</p><p><strong>Status:</strong> {statuses[selected.status]??selected.status}</p>{selected.review_note&&<p><strong>Catatan:</strong> {selected.review_note}</p>}
    <div className="disposal-evidence"><h4>Bukti terhubung</h4>{detail?.documents.map(doc=><button key={doc.id} type="button" onClick={()=>onPreview(doc.id)}><FileText size={16}/>{doc.title}</button>)}</div>
    <div className="disposal-timeline"><h4>Riwayat keputusan</h4>{detail?.events.map((event,index)=><p key={index}><ShieldCheck size={16}/><span><strong>{statuses[event.to]??event.to}</strong> · {event.actor}<small>{new Date(event.at).toLocaleString('id-ID',{timeZone:'Asia/Makassar'})}{event.note?' · '+event.note:''}</small></span></p>)}</div>
+   {selected.status==='revision'&&role!=='admin'&&<form className="disposal-revision" onSubmit={saveRevision}><h4>Perbaiki pengajuan</h4>
+    <label>Alasan<select value={revision.reason} onChange={e=>setRevision({...revision,reason:e.target.value})}>{Object.entries(reasons).map(([value,title])=><option value={value} key={value}>{title}</option>)}</select></label>
+    <label>Uraian<textarea required minLength={12} maxLength={4000} value={revision.explanation} onChange={e=>setRevision({...revision,explanation:e.target.value})}/></label>
+    <fieldset><legend>Dokumen aset</legend>{revisionEvidence.documents.map(doc=><label className="disposal-check" key={doc.id}><input type="checkbox" checked={revisionDocs.includes(doc.id)} onChange={e=>setRevisionDocs(prev=>e.target.checked?[...prev,doc.id]:prev.filter(id=>id!==doc.id))}/>{doc.title}</label>)}</fieldset>
+    {['rusak','hilang'].includes(revision.reason)&&<label>Laporan dengan foto<select required value={revision.report_id} onChange={e=>setRevision({...revision,report_id:e.target.value})}><option value="">Pilih laporan</option>{revisionEvidence.reports.map(report=><option key={report.id} value={report.id}>{report.description.slice(0,80)}</option>)}</select></label>}
+    <button className="primary" disabled={busy||revisionDocs.length===0}>Simpan perbaikan</button></form>}
    {possible(selected).length>0&&<form onSubmit={transition} className="disposal-decision"><label>Tindakan<select required value={action} onChange={e=>setAction(e.target.value)}><option value="">Pilih tindakan</option>{possible(selected).map(value=><option key={value} value={value}>{actions[value]}</option>)}</select></label>{action&&<label>Catatan<textarea required={action!=='approve'} minLength={action==='approve'?0:8} maxLength={2000} value={note} onChange={e=>setNote(e.target.value)} placeholder="Tulis alasan keputusan atau hasil realisasi"/></label>}{action==='complete'&&<label>Tanggal efektif<input type="date" required max={new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Makassar',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date())} value={effective} onChange={e=>setEffective(e.target.value)}/></label>}<button className="primary" disabled={busy||!action}>{busy?'Menyimpan…':actions[action]||'Simpan'}</button></form>}
   </section>}
  </div>;
