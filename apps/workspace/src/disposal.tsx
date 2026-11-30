@@ -1,3 +1,5 @@
+import {DisposalAnalytics} from './components/DisposalAnalytics';
+import {Tabs,TabsList,TabsTab,TabsPanel} from './components/coss/tabs';
 import {EvidenceUpload} from './components/EvidenceUpload';
 import {useEffect,useState} from 'react';
 import type {FormEvent} from 'react';
@@ -16,7 +18,7 @@ const reasons:Record<string,string>={rusak_berat:'Rusak berat',hilang:'Hilang',t
 const methods:Record<string,string>={dijual:'Dijual',dimusnahkan:'Dimusnahkan',hibah:'Hibah',dihapuskan:'Dihapuskan',lainnya:'Lainnya'};
 const actions:Record<string,string>={approve:'Setujui',request_revision:'Minta revisi',reject:'Tolak',resubmit:'Kirim ulang',complete:'Realisasikan',cancel:'Batalkan'};
 const documentCategories:Record<string,string>={berita_acara_kerusakan:'Berita acara kerusakan',berita_acara_kehilangan:'Berita acara kehilangan',hasil_pemeriksaan_teknis:'Hasil pemeriksaan teknis',berita_acara_penghapusan:'Berita acara penghapusan',dokumen_persetujuan:'Dokumen persetujuan',berita_acara_pemusnahan:'Berita acara pemusnahan',dokumen_penjualan:'Dokumen penjualan',dokumen_serah_terima:'Dokumen serah terima',dokumen_lainnya:'Dokumen lainnya'};
-export function DisposalPanel({api,role,initialAsset,onPreview,onPhotos,onDone}:{api:API;role:string;initialAsset:Asset|null;onPreview:(id:string,version:string)=>void;onPhotos:(id:string)=>void;onDone:()=>void}) {
+export function DisposalPanel({api,role,units,initialAsset,onPreview,onPhotos,onDone}:{api:API;role:string;units:{id:string;name:string}[];initialAsset:Asset|null;onPreview:(id:string,version:string)=>void;onPhotos:(id:string)=>void;onDone:()=>void}) {
  const [items,setItems]=useState<Request[]>([]),[total,setTotal]=useState(0),[pageNumber,setPageNumber]=useState(1),[filterStatus,setFilterStatus]=useState(''),[filterQuery,setFilterQuery]=useState('');
  const [userID,setUserID]=useState('');
  const [busy,setBusy]=useState(false),[error,setError]=useState(''),[notice,setNotice]=useState('');
@@ -85,6 +87,9 @@ export function DisposalPanel({api,role,initialAsset,onPreview,onPhotos,onDone}:
  }
  return <div className="disposal-page">
   <section className="disposal-intro"><div><p className="eyebrow">SIKLUS HIDUP ASET</p><h2>Disposal</h2><p>Ajukan, periksa, lalu catat realisasi. Aset tetap aktif sampai proses selesai.</p></div><Archive size={30} strokeWidth={1.7} aria-hidden="true"/></section>
+  <Tabs defaultValue="requests"><TabsList aria-label="Tampilan disposal"><TabsTab value="requests">Pengajuan</TabsTab><TabsTab value="analytics">Analisis</TabsTab></TabsList>
+  <TabsPanel value="analytics"><DisposalAnalytics read={api} units={units} reasons={reasons} statuses={statuses}/></TabsPanel>
+  <TabsPanel value="requests">
   {error&&<p className="error" role="alert">{error}</p>}{notice&&<p className="disposal-success" role="status">{notice}</p>}
   <div className="disposal-layout"><form className="disposal-form" onSubmit={create}>
    <div className="disposal-section-heading"><span>01 / PENGAJUAN</span><h3>Ajukan aset</h3></div>
@@ -125,5 +130,5 @@ export function DisposalPanel({api,role,initialAsset,onPreview,onPhotos,onDone}:
     <button className="primary" disabled={busy||revisionDocs.length===0}>{selected.status==='draft'?'Kirim draf':'Simpan perbaikan'}</button></form>}
    {selected.available_actions.length>0&&<form onSubmit={transition} className="disposal-decision"><label>Tindakan<select required value={action} onChange={e=>setAction(e.target.value)}><option value="">Pilih tindakan</option>{selected.available_actions.map(value=><option key={value} value={value}>{actions[value]}</option>)}</select></label>{action&&<label>Catatan<textarea required={action!=='approve'} minLength={action==='approve'?0:8} maxLength={2000} value={note} onChange={e=>setNote(e.target.value)} placeholder="Tulis alasan keputusan atau hasil realisasi"/></label>}{action==='complete'&&<><fieldset><legend>Bukti realisasi</legend>{documentUpload(selected.asset_id,'realization')}{revisionEvidence.documents.map(doc=><label className="disposal-check" key={doc.version_id}><input type="checkbox" checked={realizationVersions.includes(doc.version_id)} onChange={e=>setRealizationVersions(current=>e.target.checked?[...current,doc.version_id]:current.filter(id=>id!==doc.version_id))}/>{doc.title} · {documentCategories[doc.category]??doc.category}</label>)}</fieldset><label>Tanggal efektif<input type="date" required max={new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Makassar',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date())} value={effective} onChange={e=>setEffective(e.target.value)}/></label><label>Metode disposal<select required value={method} onChange={e=>setMethod(e.target.value)}><option value="">Pilih metode</option>{Object.entries(methods).map(([key,value])=><option key={key} value={key}>{value}</option>)}</select></label><label>Biaya disposal (Rp)<input inputMode="decimal" value={costs} onChange={e=>setCosts(e.target.value)}/></label><label>Hasil aktual (Rp)<input required={method==='dijual'} inputMode="decimal" pattern="[0-9]+(\.[0-9]{1,2})?" value={actual} onChange={e=>setActual(e.target.value)}/></label></>}<button className="primary" disabled={busy||!action}>{busy?'Menyimpan…':actions[action]||'Simpan'}</button></form>}
   </section>}
- </div>;
+ </TabsPanel></Tabs></div>;
 }

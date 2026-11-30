@@ -202,5 +202,23 @@ with sync_playwright() as pw:
     print(
         "Draf, bukti, galeri, pengajuan, persetujuan, realisasi, nilai simulasi, dan arsip aset lulus."
     )
+    admin.get_by_role("tab", name="Analisis").click()
+    analytics = admin.get_by_role("region", name="Analisis disposal")
+    expect(analytics.get_by_text("Total pengajuan")).to_be_visible()
+    admin.screenshot(path=out / "dashboard-disposal.png")
+    analytics.get_by_label("Status", exact=True).click()
+    with admin.expect_response(
+        lambda r: "/disposals/analytics?" in r.url and "status=completed" in r.url
+    ) as filtered:
+        admin.get_by_role("option", name="Selesai", exact=True).click()
+    totals = filtered.value.json()
+    assert totals["total"] >= 1 and totals["total"] == totals["statuses"]["completed"]
+    assert totals["finance"]["snapshots"] >= 1
+    staff_summary = api.get("disposals/analytics").json()
+    assert staff_summary["finance"] is None
+    analytics.get_by_label("Dari tanggal").fill("2099-01-01")
+    expect(
+        analytics.get_by_text("Tidak ada pengajuan pada pilihan ini.")
+    ).to_be_visible()
     api.dispose()
     browser.close()

@@ -11,3 +11,7 @@
 .activity-period{justify-content:space-between;font-variant-numeric:tabular-nums}.activity-analysis p{margin:8px 0 0}
 .dashboard-v2 .metric-assets,.dashboard-v2 .metric-work{grid-column:span 6}
 @media(max-width:720px){.activity-analysis{padding:14px}.activity-controls{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.disposal-analytics{margin-top:12px}.disposal-analytics .activity-controls{grid-template-columns:repeat(auto-fit,minmax(min(150px,100%),1fr))}
+.disposal-kpis,.disposal-breakdowns{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(156px,100%),1fr));gap:12px;margin:16px 0}
+.disposal-kpis div,.disposal-breakdown{border:1px solid var(--color-line);border-radius:8px;padding:12px}.disposal-kpis dt{font-size:12px;color:var(--color-muted)}.disposal-kpis dd{margin:4px 0 0;font-size:20px;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.disposal-analytics h3{font-size:14px;font-weight:600}.disposal-breakdown ul{list-style:none;padding:0;max-height:240px;overflow:auto}.disposal-breakdown li{display:grid;grid-template-columns:1fr auto;gap:5px;padding:6px 0;font-size:12px}.disposal-breakdown i{display:block;grid-column:1/-1;height:4px;border-radius:2px;background:var(--color-primary)}

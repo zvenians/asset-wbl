@@ -22,6 +22,7 @@ const disposalMethods = "|dijual|dimusnahkan|hibah|dihapuskan|lainnya|"
 func registerDisposals(r chi.Router, a app) {
  r.Get("/api/v1/assets/{id}/disposal-evidence", a.disposalEvidence)
  r.Get("/api/v1/disposals", a.listDisposals)
+ r.Get("/api/v1/disposals/analytics", a.disposalAnalytics)
  r.Post("/api/v1/disposals", a.createDisposal)
  r.Put("/api/v1/disposals/{id}/draft", a.createDisposal)
  r.Get("/api/v1/disposals/{id}", a.disposalDetail)
