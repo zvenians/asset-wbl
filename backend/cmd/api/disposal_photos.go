@@ -59,6 +59,10 @@ func (a app) addDisposalPhoto(w http.ResponseWriter, r *http.Request) {
 		fail(w, 409, "Status pengajuan telah berubah")
 		return
 	}
+ // The request row lock serializes retries and enforces the batch capacity.
+ var duplicate *string
+ if err=tx.QueryRow(r.Context(),`SELECT min(id::text) FROM disposal_photos WHERE request_id=$1 AND sha256=$2`,id,file.sha256).Scan(&duplicate);err!=nil {fail(w,503,"Foto belum dapat diperiksa");return}
+ if duplicate!=nil {respond(w,200,map[string]string{"id":*duplicate});return}
 	var count int
 	if tx.QueryRow(r.Context(), `SELECT count(*) FROM disposal_photos WHERE request_id=$1`, id).Scan(&count) != nil {
 		fail(w, 503, "Foto belum bisa dihitung")
@@ -94,7 +98,7 @@ func (a app) addDisposalPhoto(w http.ResponseWriter, r *http.Request) {
 }
 
 func canUploadDisposalPhoto(owner, status, userID, role string) bool {
-	return (owner == userID && (status == "submitted" || status == "revision")) || (role == "admin" && owner != userID && status == "approved")
+	return (owner == userID && (status == "draft" || status == "submitted" || status == "revision")) || (role == "admin" && owner != userID && status == "approved")
 }
 
 func (a app) listDisposalPhotos(w http.ResponseWriter, r *http.Request) {
@@ -106,11 +110,7 @@ func (a app) listDisposalPhotos(w http.ResponseWriter, r *http.Request) {
 		fail(w, 404, "Pengajuan tidak ditemukan")
 		return
 	}
-	var exists bool
-	if a.db.QueryRow(r.Context(), `SELECT EXISTS(SELECT 1 FROM disposal_requests WHERE id=$1)`, id).Scan(&exists) != nil || !exists {
-		fail(w, 404, "Pengajuan tidak ditemukan")
-		return
-	}
+ if !a.canReadDisposal(w,r,id){return}
 	rows, err := a.db.Query(r.Context(), `SELECT id,caption,filename,created_at FROM disposal_photos WHERE request_id=$1 ORDER BY created_at,id`, id)
 	if err != nil {
 		fail(w, 503, "Foto belum bisa dimuat")
@@ -143,6 +143,7 @@ func (a app) downloadDisposalPhoto(w http.ResponseWriter, r *http.Request) {
 		fail(w, 404, "Foto tidak ditemukan")
 		return
 	}
+ if !a.canReadDisposal(w,r,id){return}
 	var key, contentType, name string
 	if a.db.QueryRow(r.Context(), `SELECT storage_key,mime_type,filename FROM disposal_photos WHERE id=$1 AND request_id=$2`, photoID, id).Scan(&key, &contentType, &name) != nil {
 		fail(w, 404, "Foto tidak ditemukan")
