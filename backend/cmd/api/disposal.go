@@ -91,15 +91,19 @@ func (a app) createDisposal(w http.ResponseWriter, r *http.Request) {
  err=tx.QueryRow(r.Context(),`SELECT archived_at IS NULL FROM assets WHERE id=$1 FOR UPDATE`,q.AssetID).Scan(&active)
  if errors.Is(err,pgx.ErrNoRows)||!active { fail(w,404,"Aset aktif tidak ditemukan");return }
  if err!=nil { fail(w,503,"Aset belum bisa diperiksa");return }
+ requiredCategory:=""
+ if q.Reason=="rusak"||q.Reason=="rusak_berat" { requiredCategory="berita_acara_kerusakan" }
+ if q.Reason=="hilang" { requiredCategory="berita_acara_kehilangan" }
+ hasRequiredDocument:=false
  for _,doc:=range q.DocumentIDs {
-  var eligible bool
-  err=tx.QueryRow(r.Context(),`SELECT EXISTS(
-   SELECT 1 FROM asset_documents ad JOIN documents d ON d.id=ad.document_id
-   JOIN document_versions v ON v.document_id=d.id
+  var category string
+  err=tx.QueryRow(r.Context(),`SELECT d.category FROM asset_documents ad JOIN documents d ON d.id=ad.document_id
    WHERE ad.asset_id=$1 AND ad.document_id=$2 AND (d.sensitivity='internal' OR $3='admin')
-  )`,q.AssetID,doc,who(r).Role).Scan(&eligible)
-  if err!=nil||!eligible { fail(w,422,"Dokumen harus terhubung ke aset dan memiliki file yang bisa diakses");return }
+   AND EXISTS(SELECT 1 FROM document_versions v WHERE v.document_id=d.id)`,q.AssetID,doc,who(r).Role).Scan(&category)
+  if err!=nil { fail(w,422,"Dokumen harus terhubung ke aset dan memiliki file yang bisa diakses");return }
+  if category==requiredCategory { hasRequiredDocument=true }
  }
+ if requiredCategory!=""&&!hasRequiredDocument { fail(w,422,"Berita acara dengan kategori yang sesuai wajib dilampirkan");return }
  if q.Reason=="rusak"||q.Reason=="rusak_berat"||q.Reason=="hilang" {
   if q.ReportID==nil { fail(w,422,"Laporan terkait wajib dilampirkan");return }
   var evidence bool
@@ -276,14 +280,19 @@ func (a app) reviseDisposal(w http.ResponseWriter,r *http.Request) {
  if errors.Is(err,pgx.ErrNoRows) { fail(w,404,"Pengajuan tidak ditemukan");return }
  if err!=nil { fail(w,503,"Pengajuan belum bisa diperiksa");return }
  if owner!=who(r).ID||status!="revision" { fail(w,403,"Hanya pemohon dapat memperbaiki pengajuan yang dikembalikan");return }
+ requiredCategory:=""
+ if q.Reason=="rusak"||q.Reason=="rusak_berat" { requiredCategory="berita_acara_kerusakan" }
+ if q.Reason=="hilang" { requiredCategory="berita_acara_kehilangan" }
+ hasRequiredDocument:=false
  for _,doc:=range q.DocumentIDs {
-  var eligible bool
-  err=tx.QueryRow(r.Context(),`SELECT EXISTS(SELECT 1 FROM asset_documents ad
-   JOIN documents d ON d.id=ad.document_id JOIN document_versions v ON v.document_id=d.id
-   WHERE ad.asset_id=$1 AND ad.document_id=$2 AND (d.sensitivity='internal' OR $3='admin'))`,
-   assetID,doc,who(r).Role).Scan(&eligible)
-  if err!=nil||!eligible { fail(w,422,"Dokumen harus terhubung ke aset dan memiliki file");return }
+  var category string
+  err=tx.QueryRow(r.Context(),`SELECT d.category FROM asset_documents ad JOIN documents d ON d.id=ad.document_id
+   WHERE ad.asset_id=$1 AND ad.document_id=$2 AND (d.sensitivity='internal' OR $3='admin')
+   AND EXISTS(SELECT 1 FROM document_versions v WHERE v.document_id=d.id)`,assetID,doc,who(r).Role).Scan(&category)
+  if err!=nil { fail(w,422,"Dokumen harus terhubung ke aset dan memiliki file");return }
+  if category==requiredCategory { hasRequiredDocument=true }
  }
+ if requiredCategory!=""&&!hasRequiredDocument { fail(w,422,"Berita acara dengan kategori yang sesuai wajib dilampirkan");return }
  if q.Reason=="rusak"||q.Reason=="rusak_berat"||q.Reason=="hilang" {
   if q.ReportID==nil { fail(w,422,"Laporan terkait wajib dilampirkan");return }
   var evidence bool
