@@ -138,6 +138,46 @@ with sync_playwright() as pw:
                 page.get_by_role("option").first.click()
                 page.get_by_label("Alasan pemindahan").fill("Uji pembatalan mutasi")
                 page.get_by_role("button", name="Batal", exact=True).click()
+                page.get_by_role("button", name="Tutup detail", exact=True).click()
+                page.get_by_role("navigation", name="Navigasi utama").get_by_role(
+                    "button", name="Kendaraan", exact=True
+                ).click()
+                page.locator(".inventory-asset").first.click()
+                archive = page.get_by_role("region", name="Arsip dokumen kendaraan")
+                pdf = b"%PDF-1.4\n1 0 obj << /Type /Catalog >> endobj\n%%EOF\n"
+                saved = []
+                for category in ("stnk", "stnk", "bpkb"):
+                    filename = category + "-uji.pdf"
+                    with page.expect_response(
+                        lambda r: (
+                            r.request.method == "POST"
+                            and r.url.endswith("/documents/" + category)
+                        )
+                    ) as response:
+                        archive.get_by_label(
+                            "Unggah " + category.upper()
+                        ).set_input_files(
+                            {
+                                "name": filename,
+                                "mimeType": "application/pdf",
+                                "buffer": pdf,
+                            }
+                        )
+                    assert response.value.ok, response.value.text()
+                    saved.append(response.value.json())
+                assert (
+                    saved[0]["document"] == saved[1]["document"]
+                    and saved[0]["number"] + 1 == saved[1]["number"]
+                )
+                assert saved[0]["document"] != saved[2]["document"]
+                archive.get_by_role(
+                    "button",
+                    name="STNK v" + str(saved[0]["number"]) + " · stnk-uji.pdf",
+                    exact=True,
+                ).click()
+                with page.expect_download() as actual:
+                    archive.get_by_role("link", name="Unduh versi ini").click()
+                assert actual.value.path().read_bytes() == pdf
                 print(
                     "Filter, validasi edit aset, dan pencarian lokasi lulus.",
                     flush=True,

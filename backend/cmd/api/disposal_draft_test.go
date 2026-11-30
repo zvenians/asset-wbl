@@ -172,6 +172,34 @@ func TestPrivateDraftAndEvidence(t *testing.T) {
 	if err = json.Unmarshal(response.Body.Bytes(), &document); err != nil {
 		t.Fatal(err)
 	}
+	t.Run("vehicle document permissions", func(t *testing.T) {
+		var vehicle string
+		err := db.QueryRow(ctx, `INSERT INTO assets(inventory_no,name,category_id,unit_id)
+    SELECT gen_random_uuid()::text,'Kendaraan pengujian',c.id,u.id FROM categories c CROSS JOIN business_units u
+    WHERE c.kind='vehicle' LIMIT 1 RETURNING id`).Scan(&vehicle)
+		if err != nil {
+			t.Fatal(err)
+		}
+		route := "/api/v1/vehicles/" + vehicle + "/documents"
+		check(call("GET", route, staff, "", nil), 403)
+		check(upload(route+"/stnk", staff, "rahasia.png", picture.Bytes(), ""), 403)
+		response := upload(route+"/bpkb", admin, "rahasia.png", picture.Bytes(), "")
+		check(response, 201)
+		var saved struct {
+			Document string
+			Version  string
+		}
+		if err = json.Unmarshal(response.Body.Bytes(), &saved); err != nil {
+			t.Fatal(err)
+		}
+		file := "/api/v1/documents/" + saved.Document + "/file?version=" + saved.Version
+		check(call("GET", file, staff, "", nil), 404)
+		original := call("GET", file, admin, "", nil)
+		check(original, 200)
+		if !bytes.Equal(original.Body.Bytes(), picture.Bytes()) {
+			t.Fatal("vehicle document changed")
+		}
+	})
 	draft["document_ids"] = []string{document.ID}
 	check(post("PUT", path+"/draft", staff, draft), 200)
 	check(post("PUT", path+"/draft", staff, draft), 409)
