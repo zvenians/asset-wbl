@@ -13,7 +13,7 @@ Basis cabang PR #3 adalah `4f4a160`. Verifikasi lokal menggunakan PostgreSQL 17 
 | C | Grafik perolehan/disposal memakai catatan bulanan aktual. Register aset, properti dan kendaraan mendukung sortir server, lebar kolom, pemilihan baris, kepadatan dan XLSX pilihan. | Hubungkan filter ke KPI dashboard utama, tambahkan verifikasi aset dan perluas pola register sesuai modul. |
 | D–E | Draf per aset, bukti berversi, pemisahan pemohon/pemeriksa, persetujuan ulang saat dokumen berubah, dan snapshot final. Halaman Analisis menghitung menurut status, unit, alasan dan bulan pengajuan. | Pengajuan multi-aset, pemisahan pemeriksa aset/akuntansi/pejabat realisasi, cakupan organisasi, ekspor PDF dan XLSX disposal. |
 | F | Realisasi mengambil nilai awal bulan dari fungsi pergerakan aset. PostgreSQL melindungi snapshot, versi dokumen, keputusan dan lampiran persetujuan dari perubahan. Pengujian mencakup periode terkunci. | Rekonsiliasi laporan historis dan ekspor, keputusan WBL tentang penyusutan bulan disposal, biaya, laba/rugi dan jurnal. |
-| G | Klasifikasi insiden membedakan kehilangan dan kerusakan. Administrator dapat menonaktifkan akun, mengatur ulang kata sandi dan mencabut sesi. | Lengkapi inspeksi dan perawatan, dokumen legal properti/kendaraan, hierarki sampai ruangan, pengingat, peran granular dan laporan. |
+| G | STNK dan BPKB memakai versi dan pratinjau privat per kendaraan. Klasifikasi insiden membedakan kehilangan dan kerusakan. Administrator dapat menonaktifkan akun, mengatur ulang kata sandi dan mencabut sesi. | Lengkapi inspeksi dan perawatan, dokumen legal properti, hierarki sampai ruangan, pengingat, peran granular dan laporan. |
 | H–I | Transaksi keputusan disposal menghasilkan notifikasi dan antrean email. API ukuran unggah menyesuaikan transport. File privat diuji dengan data nyata simulasi. | Preferensi, cakupan semua pemicu, uji penyedia eksternal, distribusi worker, kebijakan karantina dan latihan pemulihan. |
 | J–K | Modul register, disposal dan akuntansi dimuat saat dibuka. Chromium memeriksa dua login di enam lebar, pencarian, filter, ekspor, pergantian pengajuan saat upload dan alur sampai aset diarsipkan. | Jalankan sisa matriks peran, browser, aksesibilitas, kinerja, pemulihan upload dan konkurensi sebagaimana tercantum di bawah. |
 | L | Cabang tujuan pekerjaan adalah `feat/wbl-asset-intelligence-disposal` pada PR #3. | Konfirmasi CI dan preview aktual, target merge dan otorisasi. Migrasi perusahaan, kredensial provider, dan produksi belum diverifikasi. |
@@ -606,13 +606,13 @@ Include:
 ### G3. Vehicles
 
 Implement direct vehicle-linked:
-- [ ] STNK upload.
-- [ ] BPKB upload.
-- [ ] Private preview.
-- [ ] Document versioning.
-- [ ] Renewal dates.
-- [ ] Renewal history.
-- [ ] Reminders.
+- [x] STNK upload.
+- [x] BPKB upload.
+- [x] Private preview.
+- [x] Document versioning.
+- [x] Renewal dates.
+- [x] Renewal history.
+- [x] Reminders.
 
 ### G4. Asset mapping
 
@@ -644,16 +644,16 @@ RFID remains a future development item if the project is approved. Do not introd
 ## WORKSTREAM H — NOTIFICATIONS AND EXTERNAL PROVIDERS
 
 Implement notifications for:
-- [ ] Expiring documents.
-- [ ] Vehicle renewals.
+- [x] Expiring documents.
+- [x] Vehicle renewals.
 - [ ] Preventive maintenance.
 - [ ] Damage reports.
 - [ ] Work order assignments.
 - [ ] Disposal verification.
 - [ ] Accounting review.
 - [ ] Pending approval.
-- [ ] Revision requests.
-- [ ] Disposal realization.
+- [x] Revision requests.
+- [x] Disposal realization.
 Support:
 - [ ] In-app notifications.
 - [ ] Email.
