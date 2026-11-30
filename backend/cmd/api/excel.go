@@ -75,13 +75,19 @@ func (a app) importAssets(w http.ResponseWriter, r *http.Request) {
 	if !staff(w, r) {
 		return
 	}
-	r.Body = http.MaxBytesReader(w, r.Body, 6<<20)
-	file, _, err := r.FormFile("file")
+	limit := attachmentLimit(6)
+	r.Body = http.MaxBytesReader(w, r.Body, limit+(128<<10))
+	file, header, err := r.FormFile("file")
 	if err != nil {
-		fail(w, 422, "Pilih file XLSX maksimal 6 MB")
+		fail(w, 422, "File XLSX tidak tersedia atau terlalu besar")
 		return
 	}
 	defer file.Close()
+	defer r.MultipartForm.RemoveAll()
+	if header.Size > limit {
+		fail(w, 422, "File XLSX melebihi batas ukuran")
+		return
+	}
 	f, err := excelize.OpenReader(file)
 	if err != nil {
 		fail(w, 422, "File XLSX tidak valid")

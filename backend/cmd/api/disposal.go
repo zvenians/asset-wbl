@@ -251,7 +251,7 @@ func (a app) transitionDisposal(w http.ResponseWriter,r *http.Request) {
   err=tx.QueryRow(r.Context(),`SELECT EXISTS(SELECT 1 FROM depreciation_periods
    WHERE locked_at IS NOT NULL AND period_start>=date_trunc('month',$1::date)::date)`,q.EffectiveOn).Scan(&locked)
   if err!=nil||locked { fail(w,409,"Periksa periode penyusutan yang terkunci sebelum realisasi");return }
-  if os.Getenv("WBL_DISPOSAL_POLICY")!="demo-opening-v1" {fail(w,409,"Kebijakan akuntansi disposal belum diaktifkan untuk lingkungan ini.");return}
+  if os.Getenv("WBL_DISPOSAL_POLICY")!="demo-opening-v1" || os.Getenv("VERCEL_ENV")=="production" {fail(w,409,"Kebijakan akuntansi disposal belum diaktifkan untuk lingkungan ini.");return}
   if q.Costs!=nil && !vehicleMoney.MatchString(*q.Costs){fail(w,422,"Biaya disposal tidak valid");return}
   if q.Method=="dijual" && q.ActualProceeds==nil{fail(w,422,"Isi nilai realisasi penjualan");return}
   if _,err=tx.Exec(r.Context(),`SELECT id FROM assets WHERE id=$1 FOR UPDATE`,assetID);err!=nil{fail(w,503,"Aset belum dapat dikunci");return}

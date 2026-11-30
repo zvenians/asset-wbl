@@ -24,6 +24,18 @@ type storedFile struct {
 
 var storageClient = &http.Client{Timeout: 30 * time.Second}
 
+// Reserve space for multipart metadata below the Vercel Functions payload ceiling.
+func attachmentLimit(localMiB int) int64 {
+	if os.Getenv("VERCEL") != "" || blobUploadEndpoint() != "" {
+		return int64(min(localMiB, 4)) << 20
+	}
+	return int64(localMiB) << 20
+}
+
+func uploadLimits(w http.ResponseWriter, r *http.Request) {
+	respond(w, 200, map[string]int64{"photo": attachmentLimit(8), "document": attachmentLimit(20), "spreadsheet": attachmentLimit(6)})
+}
+
 func persistFile(ctx context.Context, key, contentType string, source io.Reader) (storedFile, error) {
 	if os.Getenv("VERCEL") != "" && blobUploadEndpoint() == "" {
 		return storedFile{}, errors.New("private blob storage is not configured")

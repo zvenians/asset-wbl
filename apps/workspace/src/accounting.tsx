@@ -81,7 +81,7 @@ export function AssetRegistration({api,units,onClose,onSaved}:{api:Api;units:Opt
     <label>Kondisi<select value={form.condition} onChange={e=>field('condition',e.target.value)}>
      <option value="baik">Baik</option><option value="perlu_perbaikan">Perlu perbaikan</option><option value="rusak">Rusak</option>
     </select></label>
-    <label>Foto aset (JPEG atau PNG, maksimal 8 MB)<input type="file" accept="image/jpeg,image/png" onChange={e=>setPhoto(e.target.files?.[0]??null)}/></label>
+    <label>Foto aset (JPEG atau PNG)<input type="file" accept="image/jpeg,image/png" onChange={e=>setPhoto(e.target.files?.[0]??null)}/></label>
    </fieldset>
    <fieldset disabled={busy}><legend>Lokasi aset</legend>
     <label>Unit bisnis<select value={form.unit_id} required onChange={e=>setForm({...form,unit_id:e.target.value,building_id:'',location_id:''})}>

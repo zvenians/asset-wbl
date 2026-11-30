@@ -86,6 +86,18 @@ with sync_playwright() as pw:
                         "Tidak ada perolehan atau disposal pada pilihan ini."
                     )
                 ).to_be_visible()
+                page.keyboard.press("Control+k")
+                palette = page.get_by_role("dialog", name="Cari halaman atau aset")
+                palette.get_by_label("Cari aset atau buka modul").fill("SIM-PRL-0001")
+                result = palette.get_by_role(
+                    "button", name=re.compile(r" · SIM-PRL-0001$")
+                )
+                expect(result).to_be_visible()
+                result.click()
+                expect(page.get_by_role("button", name="Ubah data")).to_be_visible()
+                page.get_by_role(
+                    "button", name="Tutup detail", exact=False
+                ).first.click()
                 page.get_by_role("button", name="Inventaris", exact=True).click()
                 grid = page.get_by_role("region", name="Daftar inventaris")
                 with page.expect_response(

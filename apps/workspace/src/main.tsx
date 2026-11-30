@@ -2,15 +2,19 @@ import {EvidenceGallery} from './components/EvidenceGallery';
 import {AssetActivity} from './components/AssetActivity';
 import {WorkspaceLogin} from './components/WorkspaceLogin';
 import React,{useEffect,useRef,useState} from 'react';
-import QRCode from 'qrcode';
+
 import{createRoot}from'react-dom/client';
 import{LayoutDashboard,Package,Building2,CarFront,ChartNoAxesCombined,Wrench,Files,Search,Plus,LogOut,Bell,PanelLeftClose,PanelLeftOpen,Command,ChevronRight,Menu,ScanLine,MapPinned,ArrowLeftRight,X,Fingerprint,UsersRound,Archive}from'lucide-react';
 import '@wbl/design-tokens/style.css';
 import './style.css';
-import {AssetRegistration,LocationRegistration,MovementPanel,RevaluationPanel} from './accounting';
-import {AssetDetail,Inventory} from './inventory';
+const AssetRegistration=React.lazy(()=>import('./accounting').then(module=>({default:module.AssetRegistration})));
+const LocationRegistration=React.lazy(()=>import('./accounting').then(module=>({default:module.LocationRegistration})));
+const MovementPanel=React.lazy(()=>import('./accounting').then(module=>({default:module.MovementPanel})));
+const RevaluationPanel=React.lazy(()=>import('./accounting').then(module=>({default:module.RevaluationPanel})));
+const AssetDetail=React.lazy(()=>import('./inventory').then(module=>({default:module.AssetDetail})));
+const Inventory=React.lazy(()=>import('./inventory').then(module=>({default:module.Inventory})));
 import type {Asset} from './inventory';
-import {DisposalPanel} from './disposal';
+const DisposalPanel=React.lazy(()=>import('./disposal').then(module=>({default:module.DisposalPanel})));
 import {ActionDialog} from './components/ActionDialog';
 import type {ActionConfig} from './components/ActionDialog';
 import {AnimateIcon} from '@animate-ui/react/icons';
@@ -26,11 +30,20 @@ type Period={id:string;period:string;locked:boolean;entries:number;charge:string
 type Policy={id:string;category:string;version:number;method:string;life_months:number|null;residual:string;effective_on:string;simulation:boolean};
 type LocationNode={id:string;name:string;parent_id:string|null;unit_id:string;unit:string;asset_count:number};
 const apiBase=(import.meta.env.VITE_WBL_API_ORIGIN??'').replace(/\/$/, '')+'/api/v1';
+type UploadKind='document'|'photo'|'spreadsheet';
+async function checkUpload(file:File,kind:UploadKind,signal?:AbortSignal|null) {
+ const limits:Record<UploadKind,number>=await api('/storage/limits',{signal});
+ if(file.size>limits[kind])throw Error('Ukuran maksimum per file '+limits[kind]/1048576+' MiB.');
+}
 async function api(path:string,options:RequestInit={}){
  const token=sessionStorage.getItem('wbl_token');
  const headers=new Headers(options.headers);
  if(token)headers.set('Authorization','Bearer '+token);
  if(typeof options.body==='string')headers.set('Content-Type','application/json');
+ if(options.body instanceof FormData){
+  const file=options.body.get('file');
+  if(file instanceof File)await checkUpload(file,path.startsWith('/documents')?'document':'photo',options.signal);
+ }
  const response=await fetch(apiBase+path,{...options,headers});
  if(response.status===401&&path!=='/auth/login'&&token===sessionStorage.getItem('wbl_token')){
   window.dispatchEvent(new Event('wbl:session-expired'));
@@ -155,10 +168,28 @@ function App(){
  const sessionLoad=useRef(0);
  const[documentBusy,setDocumentBusy]=useState(false);
  const[commandOpen,setCommandOpen]=useState(false),[commandQuery,setCommandQuery]=useState(''),[mobileMenu,setMobileMenu]=useState(false);
+ const [commandAssets,setCommandAssets]=useState<Asset[]>([]);
+ const [commandFeedback,setCommandFeedback]=useState('');
+ const [assetSearch,setAssetSearch]=useState('');
+ useEffect(()=>{
+  const timer=setTimeout(()=>setAssetSearch(query.trim()),220);
+  return()=>clearTimeout(timer);
+ },[query]);
+ useEffect(()=>{
+  const term=commandQuery.trim();
+  setCommandAssets([]);setCommandFeedback('');
+  if(!commandOpen||!token||term.length<2)return;
+  const request=new AbortController();
+  setCommandFeedback('Mencari aset…');
+  const timer=setTimeout(()=>api('/assets?q='+encodeURIComponent(term),{signal:request.signal})
+   .then(data=>{if(!request.signal.aborted){setCommandAssets(data.items.slice(0,6));setCommandFeedback(data.total?'':'Aset tidak ditemukan.')}})
+   .catch(err=>{if(!request.signal.aborted)setCommandFeedback(err.message)}),220);
+  return()=>{clearTimeout(timer);request.abort()};
+ },[token,commandOpen,commandQuery]);
  async function load(){if(!token)return;const loadId=++sessionLoad.current;setLoading(true);setError('');try{
   const kind=page==='Kendaraan'?'vehicle':page==='Tanah dan bangunan'?'property':'';
   const locationFilter=page==='Lokasi aset'?'&location_id='+selectedLocation:'';
-  const assetQuery=page==='Lokasi aset'?'':query;
+  const assetQuery=page==='Lokasi aset'?'':assetSearch;
   const [a,s,c,u,l,rep,wo,pl,doc,nt]=await Promise.allSettled([api('/assets?q='+encodeURIComponent(assetQuery)+'&page='+assetPageNumber+'&kind='+kind+locationFilter+'&unit='+encodeURIComponent(['Inventaris','Kendaraan','Tanah dan bangunan'].includes(page)?unitFilter:'')+'&sort='+encodeURIComponent(['Inventaris','Kendaraan','Tanah dan bangunan'].includes(page)?assetSort:'')),api('/dashboard'),api('/master/categories'),api('/master/units'),api('/master/locations'),api('/reports'),api('/maintenance/work-orders'),api('/maintenance/plans'),api('/documents'),api('/notifications')]);
   if(loadId!==sessionLoad.current)return;
   if(a.status==='fulfilled'){setAssets(a.value.items);setAssetTotal(a.value.total)}else{setAssets([]);setAssetTotal(0)}
@@ -174,12 +205,17 @@ function App(){
   const failed=[a,s,c,u,l,rep,wo,pl,doc,nt].find(result=>result.status==='rejected');
   if(failed)setError(String(failed.reason?.message??'Sebagian data belum bisa dibuka. Coba muat ulang.'));
  }catch(e){if(loadId===sessionLoad.current)setError((e as Error).message)}finally{if(loadId===sessionLoad.current)setLoading(false)}}
- useEffect(()=>{load();return()=>{sessionLoad.current++}},[token,query,page,assetPageNumber,selectedLocation,unitFilter,assetSort]);
+ useEffect(()=>{load();return()=>{sessionLoad.current++}},[token,assetSearch,page,assetPageNumber,selectedLocation,unitFilter,assetSort]);
  useEffect(()=>{const expired=()=>{clearSession();setError('Sesi Anda habis. Silakan masuk lagi.')};window.addEventListener('wbl:session-expired',expired);return()=>window.removeEventListener('wbl:session-expired',expired)},[]);
  useEffect(()=>{if(token&&page==='Lokasi aset')api('/locations/tree').then((v:LocationNode[])=>{setLocationNodes(v);if(!selectedLocation){const root=v.find(x=>!x.parent_id);if(root)setSelectedLocation(root.id)}}).catch(e=>setError((e as Error).message))},[token,page]);
  useEffect(()=>{if(token&&!role)api('/auth/me').then(v=>{setRole(v.Role);sessionStorage.setItem('wbl_role',v.Role)}).catch(()=>{})},[token,role]);
  useEffect(()=>{if(token&&page==='Penyusutan'&&role==='admin')loadDepreciation()},[token,page,role]);
- useEffect(()=>{if(!detail){setQrData('');return}QRCode.toDataURL('WBL-ASSET:'+detail.inventory_no,{width:220,margin:2,color:{dark:'#171B24',light:'#FFFFFF'}}).then(setQrData).catch(()=>setQrData(''))},[detail]);
+ useEffect(()=>{
+  let active=true;setQrData('');
+  if(detail)import('qrcode').then(({default:qr})=>qr.toDataURL('WBL-ASSET:'+detail.inventory_no,{width:220,margin:2,color:{dark:'#171B24',light:'#FFFFFF'}}))
+    .then(url=>{if(active)setQrData(url)}).catch(()=>{});
+  return()=>{active=false};
+ },[detail]);
  useEffect(()=>{const onKey=(e:KeyboardEvent)=>{if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='k'){e.preventDefault();setCommandOpen(v=>!v)}if(e.key==='Escape'){setCommandOpen(false);setMobileMenu(false)}};window.addEventListener('keydown',onKey);return()=>window.removeEventListener('keydown',onKey)},[]);
  async function login(e:React.FormEvent){
   e.preventDefault();
@@ -196,7 +232,7 @@ function App(){
   sessionStorage.removeItem('wbl_token');sessionStorage.removeItem('wbl_role');
   setToken(null);setRole('');setSummary(null);setPage('Dashboard');setPassword('');setDetail(null);
   setAssetPageNumber(1);setQuery('');setUnitFilter('');setOpen(false);setDocOpen(false);setDocAsset(null);setPolicyOpen(false);
-  setAssets([]);setReports([]);setOrders([]);setDocuments([]);setNotices([]);setCommandOpen(false);setMobileMenu(false);
+  setCommandQuery('');setAssetSearch('');setAssets([]);setReports([]);setOrders([]);setDocuments([]);setNotices([]);setCommandOpen(false);setMobileMenu(false);
   setPreview(value=>{if(value)URL.revokeObjectURL(value);return ''});
   setGallery('');
  }
@@ -219,7 +255,7 @@ function App(){
    onSubmit:async values=>{await api('/assets/'+id+'/transfer',{method:'POST',body:JSON.stringify(values)});setDetail(null);await load()}});
  }
  async function exportAssets(ids:string[]=[]){try{const response=await fetch(apiBase+'/assets/export.xlsx?'+new URLSearchParams(ids.map(id=>['id',id])),{headers:{Authorization:'Bearer '+token}});if(!response.ok)throw Error('Ekspor gagal');const url=URL.createObjectURL(await response.blob());const a=document.createElement('a');a.href=url;a.download='wbl-aset-simulasi.xlsx';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)}catch(e){setError((e as Error).message)}}
- async function importAssets(commit:boolean){if(!importFile)return;setError('');const body=new FormData();body.append('file',importFile);try{const response=await fetch(apiBase+'/assets/import.xlsx'+(commit?'?commit=1':''),{method:'POST',headers:{Authorization:'Bearer '+token},body});const v=await response.json();if(v.rows)setImportReview(v);if(!response.ok)throw Error(v.error||'Import gagal');if(commit){setImportFile(null);setImportReview(null);await load()}}catch(e){setError((e as Error).message)}}
+ async function importAssets(commit:boolean){if(!importFile)return;setError('');const body=new FormData();body.append('file',importFile);try{await checkUpload(importFile,'spreadsheet');const response=await fetch(apiBase+'/assets/import.xlsx'+(commit?'?commit=1':''),{method:'POST',headers:{Authorization:'Bearer '+token},body});const v=await response.json();if(v.rows)setImportReview(v);if(!response.ok)throw Error(v.error||'Import gagal');if(commit){setImportFile(null);setImportReview(null);await load()}}catch(e){setError((e as Error).message)}}
  function review(report:Report,accept:boolean){setAction({destructive:!accept,title:accept?'Terima laporan insiden':'Tolak laporan insiden',description:report.description,confirm:accept?'Terima laporan':'Tolak laporan',fields:accept?[...(report.incident_type==='unclassified'?[{name:'incident_type',label:'Jenis insiden',kind:'select' as const,required:true,options:[{value:'damage',label:'Kerusakan'},{value:'loss',label:'Kehilangan'},{value:'other',label:'Lainnya'}]}]:[]),...(report.asset_id?[]:[{name:'inventory_no',label:'Nomor inventaris aset',required:true}])]:[{name:'reason',label:'Alasan penolakan',kind:'textarea',required:true}],onSubmit:async values=>{let assetId=report.asset_id;if(accept&&!assetId){const number=values.inventory_no.trim();const found=await api('/reporting/assets?q='+encodeURIComponent(number));assetId=found.find((a:{id:string;inventory_no:string})=>a.inventory_no===number)?.id||null;if(!assetId)throw Error('Nomor inventaris ini belum terdaftar')}await api('/reports/'+report.id+'/review',{method:'POST',body:JSON.stringify({accept,incident_type:values.incident_type,reason:values.reason||'',asset_id:accept?assetId:null})});await load()}})}
  function changeOrder(order:Order,status:string){setAction({title:status==='verifikasi'?'Ajukan verifikasi pekerjaan':'Ubah status pekerjaan',description:order.asset,confirm:status==='verifikasi'?'Ajukan verifikasi':'Ubah status',fields:status==='verifikasi'?[{name:'diagnosis',label:'Diagnosis pekerjaan',kind:'textarea',required:true},{name:'action_taken',label:'Tindakan perbaikan',kind:'textarea',required:true}]:[],onSubmit:async values=>{await api('/maintenance/work-orders/'+order.id,{method:'PATCH',body:JSON.stringify({status,...values})});await load()}})}
  async function readNotice(id:string){try{await api('/notifications/'+id+'/read',{method:'PATCH'});await load()}catch(e){setError((e as Error).message)}}
@@ -254,7 +290,7 @@ function App(){
   </aside>
   <main className="main">
    <header className="topbar"><div className="topbar-left"><button className="mobile-menu" aria-label="Buka navigasi" aria-expanded={mobileMenu} onClick={()=>setMobileMenu(true)}><Menu size={22}/></button><span className="breadcrumb"><strong>{page}</strong></span></div><div className="topbar-right"><button className="global-search" aria-label="Cari aset atau halaman" onClick={()=>setCommandOpen(true)}><Search size={18}/><span>Cari aset atau halaman</span><kbd>⌘ K</kbd></button><button className="icon-button" aria-label="Notifikasi" title="Notifikasi" onClick={()=>navigate('Notifikasi')}><Bell size={20}/>{notices.some(n=>!n.read_at)&&<i/>}</button></div></header>
-   <section className="content"><div className="heading"><div><h1>{page==='Dashboard'?'Ringkasan aset':page}</h1>{page==='Dashboard'&&<p>Data demo Balikpapan Superblock</p>}</div>{assetPage&&<button className="primary" onClick={()=>setOpen(true)}><Plus size={18}/> Tambah aset</button>}</div>{error&&<p className="error" role="alert">{error}</p>}
+   <React.Suspense fallback={<p role="status">Memuat halaman…</p>}><section className="content"><div className="heading"><div><h1>{page==='Dashboard'?'Ringkasan aset':page}</h1>{page==='Dashboard'&&<p>Data demo Balikpapan Superblock</p>}</div>{assetPage&&<button className="primary" onClick={()=>setOpen(true)}><Plus size={18}/> Tambah aset</button>}</div>{error&&<p className="error" role="alert">{error}</p>}
  {page==='Dashboard'&&<Dashboard unitsMaster={units} categories={categories} summary={summary} go={navigate} role={role}/>}
  {(page==='Pengguna'||page==='Riwayat aktivitas')&&role==='admin'&&<AdminPanel mode={page}/>}
  {page==='Tanah dan bangunan'&&<section className="property-showcase"><div><h2>Aset properti</h2><p>{summary?.kinds?.find((x:{name:string})=>x.name==='land')?.count??'—'} bidang tanah · {summary?.kinds?.find((x:{name:string})=>x.name==='building')?.count??'—'} bangunan tercatat</p><small>PAM Tower, foto WBL</small></div><img src="/images/pam-tower.jpg" alt="Eksterior PAM Tower di Balikpapan Superblock, sumber WBL"/></section>}
@@ -274,10 +310,11 @@ function App(){
  {page==='Perawatan'&&<><div className="list-head"><h2>Tugas perbaikan</h2></div><div className="work-list">{orders.map(o=><article key={o.id}><div><p className="eyebrow">{label(o.status)}</p><h2>{o.asset}</h2><p>{o.diagnosis||'Belum ada diagnosis'}</p><small>{date(o.created_at)}</small></div><div className="row-actions">{o.status==='terjadwal'&&<button onClick={()=>changeOrder(o,'dikerjakan')}>Mulai</button>}{o.status==='dikerjakan'&&<button onClick={()=>changeOrder(o,'verifikasi')}>Ajukan verifikasi</button>}{o.status==='verifikasi'&&<><button onClick={()=>changeOrder(o,'selesai')}>Selesaikan</button><button onClick={()=>changeOrder(o,'dikerjakan')}>Kembalikan</button></>}{o.status==='menunggu_material'&&<button onClick={()=>changeOrder(o,'dikerjakan')}>Lanjutkan</button>}</div></article>)}{!loading&&orders.length===0&&<p>Belum ada work order.</p>}</div><div className="list-head"><h2>Rencana preventive</h2></div><div className="work-list">{plans.map(p=><article key={p.id}><div><p className="eyebrow">{p.active?'AKTIF':'NONAKTIF'}</p><h2>{p.title}</h2><p>{p.asset}</p></div><time>{p.next_due}</time></article>)}</div></>}
  {page==='Dokumen'&&<><div className="list-head"><h2>Arsip dokumen</h2><button className="primary" onClick={()=>setDocOpen(true)}>Tambah dokumen</button></div><div className="document-grid"><div className="work-list">{documents.map(d=><article key={d.id}><div><p className="eyebrow">{label(d.category)}</p><h2>{d.title}</h2><p>{d.number||'Tanpa nomor'} · {d.expires_on||'Tanpa masa berlaku'}</p></div><button onClick={()=>previewDocument(d.id)}>Pratinjau</button></article>)}{!loading&&documents.length===0&&<p>Belum ada dokumen yang dapat ditampilkan.</p>}</div><div className="document-preview">{preview?<iframe title="Pratinjau dokumen" src={preview}/>:<p>Pilih dokumen untuk melihat file privat.</p>}</div></div></>}
  {page==='Notifikasi'&&<div className="work-list">{notices.map(n=><article key={n.id}><div><p className="eyebrow">{n.read_at?'DIBACA':'BARU'}</p><h2>{n.title}</h2><p>{n.body}</p></div>{!n.read_at&&<button onClick={()=>readNotice(n.id)}>Tandai sudah dibaca</button>}</article>)}{!loading&&notices.length===0&&<p>Belum ada notifikasi.</p>}</div>}
- </section></main>
+ </section></React.Suspense></main>
+ <React.Suspense fallback={<p role="status">Memuat detail…</p>}>
  <ActionDialog config={action} onClose={()=>setAction(null)}/>
  {page==='Disposal'&&preview&&<div className="overlay document-modal" onMouseDown={closePreview}><div className="document-modal-content" role="dialog" aria-modal="true" aria-label="Pratinjau dokumen disposal" onMouseDown={event=>event.stopPropagation()}><div><strong>Dokumen pendukung</strong><div><a href={preview} download={'bukti-disposal'+(previewMime==='application/pdf'?'.pdf':previewMime==='image/png'?'.png':'.jpg')}>Unduh</a><button onClick={closePreview}>Tutup</button></div></div><iframe title="Pratinjau dokumen disposal" src={preview}/></div></div>}
-  <Dialog.Root open={commandOpen} onOpenChange={setCommandOpen}><Dialog.Portal><Dialog.Backdrop className="command-backdrop"/><div className="command-viewport"><Dialog.Popup className="command-dialog" aria-label="Cari halaman atau aset"><div className="command-input"><Search size={21}/><input autoFocus placeholder="Cari aset atau buka modul…" value={commandQuery} onChange={e=>setCommandQuery(e.target.value)}/><button aria-label="Tutup pencarian" onClick={()=>setCommandOpen(false)}><X size={18}/></button></div>{commandQuery.length>1&&<button className="command-result" onClick={()=>{navigate('Inventaris');setQuery(commandQuery);setCommandOpen(false)}}><Search size={18}/> Cari “{commandQuery}” di inventaris <ChevronRight size={16}/></button>}<div className="command-section">HALAMAN</div>{visibleNav.filter(([label])=>label.toLowerCase().includes(commandQuery.toLowerCase())).map(([label,Icon])=><button key={label} className="command-result" onClick={()=>{navigate(label);setCommandOpen(false);setCommandQuery('')}}><Icon size={18}/>{label}<ChevronRight size={16}/></button>)}<div className="command-footer"><Command size={14}/> Ctrl/Cmd + K untuk membuka · Esc untuk menutup</div></Dialog.Popup></div></Dialog.Portal></Dialog.Root>
+  <Dialog.Root open={commandOpen} onOpenChange={setCommandOpen}><Dialog.Portal><Dialog.Backdrop className="command-backdrop"/><div className="command-viewport"><Dialog.Popup className="command-dialog" aria-label="Cari halaman atau aset"><div className="command-input"><Search size={21}/><input autoFocus aria-label="Cari aset atau buka modul" placeholder="Cari aset atau buka modul…" value={commandQuery} onChange={e=>setCommandQuery(e.target.value)}/><button aria-label="Tutup pencarian" onClick={()=>setCommandOpen(false)}><X size={18}/></button></div>{commandQuery.length>1&&<button className="command-result" onClick={()=>{navigate('Inventaris');setQuery(commandQuery);setCommandOpen(false)}}><Search size={18}/> Cari “{commandQuery}” di inventaris <ChevronRight size={16}/></button>}{commandAssets.map(asset=><button className="command-result" key={asset.id} onClick={()=>{navigate('Inventaris');setDetail(asset);setCommandOpen(false);setCommandQuery('')}}><Package size={18}/><span>{asset.name} · {asset.inventory_no}</span><ChevronRight size={16}/></button>)}{commandFeedback&&<p role="status">{commandFeedback}</p>}<div className="command-section">Halaman</div>{visibleNav.filter(([label])=>label.toLowerCase().includes(commandQuery.toLowerCase())).map(([label,Icon])=><button key={label} className="command-result" onClick={()=>{navigate(label);setCommandOpen(false);setCommandQuery('')}}><Icon size={18}/>{label}<ChevronRight size={16}/></button>)}<div className="command-footer"><Command size={14}/> Ctrl/Cmd + K untuk membuka · Esc untuk menutup</div></Dialog.Popup></div></Dialog.Portal></Dialog.Root>
  {gallery && <EvidenceGallery key={gallery} path={gallery} read={api} getFile={evidenceFile} onClose={()=>setGallery('')}/>}
  {detail&&<AssetDetail key={detail.id} asset={detail} record={registration} photo={assetImage} qr={qrData}
   busy={recordBusy} error={recordError||error} onClose={()=>setDetail(null)} onEdit={editAsset}
@@ -286,6 +323,6 @@ function App(){
  {open&&<AssetRegistration api={api} units={units} onClose={()=>setOpen(false)} onSaved={()=>{setOpen(false);if(page==='Inventaris'&&!query&&!unitFilter&&assetPageNumber===1){void load()}else navigate('Inventaris')}}/>}
  {docOpen&&<div className="overlay" onMouseDown={()=>{setDocOpen(false);setDocAsset(null)}}><form className="drawer" onMouseDown={e=>e.stopPropagation()} onSubmit={saveDocument}><button type="button" className="close" onClick={()=>{setDocOpen(false);setDocAsset(null)}} aria-label="Tutup form">×</button><h2>Tambah dokumen</h2>{docAsset&&<p>Untuk aset <strong>{docAsset.name}</strong> · {docAsset.inventory_no}</p>}<label>Nomor dokumen<input value={docForm.number} onChange={e=>setDocForm({...docForm,number:e.target.value})}/></label><label>Judul<input required value={docForm.title} onChange={e=>setDocForm({...docForm,title:e.target.value})}/></label><label>Kategori<select value={docForm.category} onChange={e=>setDocForm({...docForm,category:e.target.value})}><option value="surat_masuk">Surat masuk</option><option value="surat_keluar">Surat keluar</option><option value="kontrak">Kontrak</option><option value="legalitas">Legalitas</option><option value="berita_acara">Berita acara</option></select></label><label>Klasifikasi<select value={docForm.sensitivity} onChange={e=>setDocForm({...docForm,sensitivity:e.target.value})}><option value="internal">Internal</option>{role==='admin'&&<option value="sensitive">Sensitif</option>}</select></label><label>Berlaku sampai<input type="date" value={docForm.expires_on} onChange={e=>setDocForm({...docForm,expires_on:e.target.value})}/></label><label>File PDF, JPEG, atau PNG<input required type="file" accept=".pdf,.jpg,.jpeg,.png" onChange={e=>setDocFile(e.target.files?.[0]||null)}/></label>{error&&<p role="alert" className="error">{error}</p>}<button className="primary" disabled={documentBusy}>{documentBusy?'Menyimpan…':'Simpan dokumen'}</button></form></div>}
  {policyOpen&&<div className="overlay" onMouseDown={()=>setPolicyOpen(false)}><form className="drawer" onMouseDown={e=>e.stopPropagation()} onSubmit={savePolicy}><button type="button" className="close" onClick={()=>setPolicyOpen(false)} aria-label="Tutup kebijakan">×</button><p className="eyebrow">PENYUSUTAN / SIMULASI</p><h2>Versi kebijakan baru</h2><p>Kebijakan ini hanya untuk simulasi dan berlaku setelah periode yang telah dikunci.</p><label>Kategori<select required value={policyForm.category_id} onChange={e=>setPolicyForm({...policyForm,category_id:e.target.value})}><option value="">Pilih kategori</option>{categories.map(c=><option key={c.id} value={c.id}>{c.name}</option>)}</select></label><label>Metode<select value={policyForm.method} onChange={e=>setPolicyForm({...policyForm,method:e.target.value})}><option value="straight_line">Garis lurus</option><option value="declining">Saldo menurun</option><option value="double_declining">Saldo menurun ganda</option><option value="none">Tanpa penyusutan</option></select></label>{policyForm.method!=='none'&&<label>Umur manfaat (bulan)<input required type="number" min="1" value={policyForm.life_months} onChange={e=>setPolicyForm({...policyForm,life_months:e.target.value})}/></label>}<label>Nilai residu (Rp)<input required inputMode="decimal" value={policyForm.residual} onChange={e=>setPolicyForm({...policyForm,residual:e.target.value})}/></label><label>Berlaku mulai<input required type="date" value={policyForm.effective_on} onChange={e=>setPolicyForm({...policyForm,effective_on:e.target.value})}/></label>{error&&<p className="error" role="alert">{error}</p>}<button className="primary">Simpan versi simulasi</button></form></div>}
- </div>;
+ </React.Suspense></div>;
 }
 createRoot(document.getElementById('root')!).render(<App/>);

@@ -118,7 +118,8 @@ func receiveDocument(w http.ResponseWriter, r *http.Request) (*documentFile, boo
 }
 
 func receiveAssetAttachment(w http.ResponseWriter, r *http.Request, maxMB int, allowPDF bool) (*documentFile, bool) {
-	r.Body = http.MaxBytesReader(w, r.Body, int64(maxMB+1)<<20)
+	limit := attachmentLimit(maxMB)
+	r.Body = http.MaxBytesReader(w, r.Body, limit+(128<<10))
 	file, header, err := r.FormFile("file")
 	if err != nil {
 		fail(w, 422, "File tidak ditemukan atau ukurannya terlalu besar")
@@ -126,7 +127,7 @@ func receiveAssetAttachment(w http.ResponseWriter, r *http.Request, maxMB int, a
 	}
 	defer file.Close()
 	defer r.MultipartForm.RemoveAll()
-	if header.Size > int64(maxMB)<<20 {
+	if header.Size > limit {
 		fail(w, 422, "File melebihi batas ukuran")
 		return nil, false
 	}

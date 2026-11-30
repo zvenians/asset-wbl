@@ -130,6 +130,21 @@ func TestPrivateDraftAndEvidence(t *testing.T) {
 	check(upload(path+"/photos", admin, "one.png", picture.Bytes(), ""), 403)
 	check(upload(path+"/photos", staff, "one.pdf", picture.Bytes(), ""), 422)
 	check(upload(path+"/photos", staff, "one.png", picture.Bytes()[:36], ""), 422)
+	t.Run("hosting limit", func(t *testing.T) {
+		t.Setenv("VERCEL", "1")
+		response := call("GET", "/api/v1/storage/limits", staff, "", nil)
+		check(response, 200)
+		var limits map[string]int
+		if err := json.Unmarshal(response.Body.Bytes(), &limits); err != nil || limits["photo"] != 4<<20 {
+			t.Fatal("hosting limit", limits, err)
+		}
+		check(upload(path+"/photos", staff, "oversized.png", make([]byte, (4<<20)+1), ""), 422)
+	})
+	check(upload("/api/v1/documents", staff, "temporary.png", picture.Bytes(), `{"title":"Uji","category":"dokumen_lainnya","asset_id":"00000000-0000-0000-0000-000000000000"}`), 422)
+	files, err := os.ReadDir(os.Getenv("FILE_STORAGE_DIR"))
+	if err != nil || len(files) != 0 {
+		t.Fatal("file remained after failed document transaction", files, err)
+	}
 	response := upload(path+"/photos", staff, "one.png", picture.Bytes(), "")
 	check(response, 201)
 	var photo struct{ ID string }
