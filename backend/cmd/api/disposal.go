@@ -142,8 +142,7 @@ func (a app) transitionDisposal(w http.ResponseWriter,r *http.Request) {
  tx,err:=a.db.Begin(r.Context());if err!=nil { fail(w,503,"Transaksi belum bisa dibuka");return }
  defer tx.Rollback(r.Context())
  var old,assetID,owner string
- var reportID *string
- err=tx.QueryRow(r.Context(),`SELECT status,asset_id,requested_by,report_id FROM disposal_requests WHERE id=$1 FOR UPDATE`,id).Scan(&old,&assetID,&owner,&reportID)
+ err=tx.QueryRow(r.Context(),`SELECT status,asset_id,requested_by FROM disposal_requests WHERE id=$1 FOR UPDATE`,id).Scan(&old,&assetID,&owner)
  if errors.Is(err,pgx.ErrNoRows) { fail(w,404,"Pengajuan tidak ditemukan");return }
  if err!=nil { fail(w,503,"Pengajuan belum bisa diperiksa");return }
  next:=""
