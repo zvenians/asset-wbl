@@ -154,7 +154,7 @@ with sync_playwright() as pw:
     expect(review.get_by_role("heading", name="Riwayat keputusan")).to_be_visible()
     review.locator(".disposal-timeline").scroll_into_view_if_needed()
     page.screenshot(path=out / "riwayat-keputusan.png")
-    admin = browser.new_page(viewport={"width": 1366, "height": 768})
+    admin = browser.new_page(viewport={"width": 1366, "height": 768}, reduced_motion="reduce")
     admin.goto(base)
     admin.get_by_label("Email", exact=True).fill("admin@demo.wbl.test")
     admin.get_by_label("Kata sandi", exact=True).fill("DemoAdmin!2026")
@@ -205,7 +205,7 @@ with sync_playwright() as pw:
     admin.get_by_role("tab", name="Analisis").click()
     analytics = admin.get_by_role("region", name="Analisis disposal")
     expect(analytics.get_by_text("Total pengajuan")).to_be_visible()
-    admin.screenshot(path=out / "dashboard-disposal.png")
+    admin.screenshot(path=out / "dashboard-disposal.png", animations="disabled")
     analytics.get_by_label("Status", exact=True).click()
     with admin.expect_response(
         lambda r: "/disposals/analytics?" in r.url and "status=completed" in r.url
