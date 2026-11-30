@@ -294,7 +294,24 @@ func (a app) assets(w http.ResponseWriter, r *http.Request) {
 			fail(w, 500, "Gagal menghitung aset")
 			return
 		}
-		rows, err := a.db.Query(r.Context(), "SELECT a.id,a.inventory_no,a.name,c.name,c.kind,b.name,a.condition,a.usage_status,coalesce(parent.name,l.name),CASE WHEN parent.id IS NOT NULL THEN l.name END,a.location_detail,a.custodian,CASE WHEN $6='admin' THEN a.purchase_cost::text END"+filter+" ORDER BY a.created_at DESC,a.id LIMIT 25 OFFSET $5", q, kind, locationID, unit, (page-1)*25, who(r).Role)
+		order := "a.created_at DESC"
+		if requested := r.URL.Query().Get("sort"); requested != "" {
+			fields := map[string]string{"name": "a.name", "category": "c.name", "unit": "b.name", "location": "coalesce(parent.name,l.name)", "condition": "a.condition", "usage_status": "a.usage_status", "custodian": "a.custodian"}
+			if who(r).Role == "admin" {
+				fields["purchase_cost"] = "a.purchase_cost"
+			}
+			key := strings.TrimPrefix(requested, "-")
+			column, ok := fields[key]
+			if !ok {
+				fail(w, 422, "Kolom pengurutan tidak tersedia")
+				return
+			}
+			order = column + " ASC"
+			if key != requested {
+				order = column + " DESC"
+			}
+		}
+		rows, err := a.db.Query(r.Context(), "SELECT a.id,a.inventory_no,a.name,c.name,c.kind,b.name,a.condition,a.usage_status,coalesce(parent.name,l.name),CASE WHEN parent.id IS NOT NULL THEN l.name END,a.location_detail,a.custodian,CASE WHEN $6='admin' THEN a.purchase_cost::text END"+filter+" ORDER BY "+order+" NULLS LAST,a.id LIMIT 25 OFFSET $5", q, kind, locationID, unit, (page-1)*25, who(r).Role)
 		if err != nil {
 			fail(w, 500, "Gagal memuat aset")
 			return

@@ -1,4 +1,9 @@
 import {useEffect,useRef,useState} from 'react';
+import {getCoreRowModel, useReactTable, type ColumnDef} from '@tanstack/react-table';
+import {Checkbox} from './components/coss/checkbox';
+import {Switch} from './components/coss/switch';
+import {Table,TableHeader,TableHead,TableBody,TableRow,TableCell} from './components/coss/table';
+import {Skeleton} from './components/coss/skeleton';
 import type {ReactNode} from 'react';
 import {ChevronRight,Columns3,Image as ImageIcon,Search,X} from 'lucide-react';
 
@@ -38,10 +43,10 @@ function storedColumns(){
  return defaults;
 }
 
-export function Inventory({assets,units,unit,query,page,total,loading,failed,canSeeCost,onUnit,onQuery,onPage,onOpen,excel}:{
+export function Inventory({assets,units,unit,query,page,total,loading,failed,canSeeCost,onUnit,onQuery,onPage,onOpen,excel,sort,onSort,onExport}:{
  assets:Asset[];units:{id:string;name:string}[];unit:string;query:string;page:number;total:number;loading:boolean;
  failed:boolean;canSeeCost:boolean;onUnit:(value:string)=>void;onQuery:(value:string)=>void;onPage:(value:number)=>void;
- onOpen:(asset:Asset)=>void;excel:ReactNode;
+ sort:string;onSort:(value:string)=>void;onExport:(ids:string[])=>void;onOpen:(asset:Asset)=>void;excel:ReactNode;
 }){
  const[visible,setVisible]=useState(storedColumns);
  const available=columns.filter(col=>canSeeCost||col.key!=='purchase_cost');
@@ -54,7 +59,15 @@ export function Inventory({assets,units,unit,query,page,total,loading,failed,can
   if(key==='condition'||key==='usage_status')return label(asset[key]);
   return asset[key]||'—';
  }
- return <section className="inventory-register" aria-label="Daftar inventaris">
+ const [compact,setCompact]=useState(false);
+ const [selection,setSelection]=useState<Record<string,boolean>>({});
+ const definitions:ColumnDef<Asset>[]=[{id:'name',header:'Aset',size:245,minSize:160},
+   ...selected.map(col=>({id:col.key,header:col.title,size:col.key==='location'?230:150,minSize:105}))];
+ const table=useReactTable({data:assets,columns:definitions,getCoreRowModel:getCoreRowModel(),getRowId:row=>row.id,
+  columnResizeMode:'onChange',state:{rowSelection:selection},onRowSelectionChange:setSelection,manualSorting:true});
+ const selectedIds=table.getSelectedRowModel().rows.map(row=>row.id);
+ useEffect(()=>setSelection({}),[page,unit,query,sort]);
+ return <section className={compact?"inventory-register compact":"inventory-register"} aria-label="Daftar inventaris">
   <div className="inventory-toolbar">
    <label className="search"><Search size={17} aria-hidden="true"/><span className="sr-only">Cari aset</span>
     <input placeholder="Cari nomor atau nama aset" value={query} onChange={e=>onQuery(e.target.value)}/>
@@ -75,6 +88,7 @@ export function Inventory({assets,units,unit,query,page,total,loading,failed,can
       <button type="button" onClick={()=>setVisible(defaults)}>Atur ulang</button>
      </fieldset>
     </details>
+    <label className="register-density"><Switch checked={compact} onCheckedChange={setCompact}/> Rapat</label>
     <details className="inventory-excel"><summary>Excel</summary>{excel}</details>
    </div>
   </div>
@@ -83,16 +97,27 @@ export function Inventory({assets,units,unit,query,page,total,loading,failed,can
    {(unit||query)&&<button onClick={()=>{onUnit('');onQuery('')}}>Hapus filter</button>}
   </div>
   <div className="table-scroll inventory-scroll" tabIndex={0} aria-label="Tabel inventaris" aria-busy={loading}>
-   <table>
-    <thead><tr><th scope="col">Aset</th>{selected.map(col=><th key={col.key} scope="col" className={col.key==='purchase_cost'?'numeric':''}>{col.title}</th>)}<th scope="col"><span className="sr-only">Detail</span></th></tr></thead>
-    <tbody>{assets.map(asset=><tr key={asset.id} onClick={()=>onOpen(asset)}>
-     <th scope="row"><button type="button" className="inventory-asset" onClick={e=>{e.stopPropagation();onOpen(asset)}}>
-      <strong>{asset.name}</strong><span className="tabular">{asset.inventory_no}</span>
-     </button></th>
-     {selected.map(col=><td key={col.key} className={col.key==='purchase_cost'?'numeric tabular':undefined}>{value(asset,col.key)}</td>)}
-     <td><ChevronRight size={16} aria-hidden="true"/></td>
-    </tr>)}</tbody>
-   </table>
+   {selectedIds.length>0&&<button className="register-bulk" onClick={()=>onExport(selectedIds)}>Ekspor {selectedIds.length} aset terpilih</button>}
+   <Table style={{width:table.getTotalSize()+46,tableLayout:'fixed'}}>
+    <TableHeader>{table.getHeaderGroups().map(group=><TableRow key={group.id}>
+      <TableHead style={{width:46}}><Checkbox aria-label="Pilih semua aset pada halaman ini" checked={table.getIsAllRowsSelected()} indeterminate={table.getIsSomeRowsSelected()} onCheckedChange={checked=>table.toggleAllRowsSelected(checked)}/></TableHead>
+      {group.headers.map(header=><TableHead key={header.id} style={{width:header.getSize(),position:'relative'}} aria-sort={sort===header.id?'ascending':sort==='-'+header.id?'descending':'none'}>
+        <button onClick={()=>onSort(sort===header.id?'-'+header.id:header.id)}>{String(header.column.columnDef.header)} {sort===header.id?'↑':sort==='-'+header.id?'↓':''}</button>
+        <span className="register-resizer" role="separator" aria-label={'Lebar '+header.column.columnDef.header} aria-orientation="vertical" aria-valuenow={header.getSize()} tabIndex={0}
+          onMouseDown={header.getResizeHandler()} onTouchStart={header.getResizeHandler()} onKeyDown={e=>{
+            if(e.key!=='ArrowLeft'&&e.key!=='ArrowRight')return;e.preventDefault();
+            table.setColumnSizing(old=>({...old,[header.id]:Math.max(header.column.columnDef.minSize??100,header.getSize()+(e.key==='ArrowLeft'?-12:12))}));
+          }}/>
+      </TableHead>)}
+    </TableRow>)}</TableHeader>
+    <TableBody>{table.getRowModel().rows.map(row=><TableRow key={row.id} onClick={()=>onOpen(row.original)}>
+      <TableCell onClick={event=>event.stopPropagation()}><Checkbox aria-label={'Pilih '+row.original.inventory_no} checked={row.getIsSelected()} onCheckedChange={checked=>row.toggleSelected(checked)}/></TableCell>
+      <th scope="row" className="register-pinned"><button type="button" className="inventory-asset" onClick={e=>{e.stopPropagation();onOpen(row.original)}}>
+        <strong>{row.original.name}</strong><span className="tabular">{row.original.inventory_no}</span></button></th>
+      {selected.map(col=><TableCell key={col.key} className={col.key==='purchase_cost'?'numeric tabular':''}>{value(row.original,col.key)}</TableCell>)}
+    </TableRow>)}</TableBody>
+   </Table>
+   {loading && assets.length===0 && <Skeleton className="h-12 w-full" aria-label="Memuat aset"/>}
    {!loading&&!assets.length&&<p className="table-message">{failed?'Coba muat ulang halaman.':'Tidak ada aset yang cocok dengan filter ini.'}</p>}
   </div>
   <div className="pagination"><span>Halaman {Math.min(page,lastPage)} dari {lastPage}</span><div className="row-actions">

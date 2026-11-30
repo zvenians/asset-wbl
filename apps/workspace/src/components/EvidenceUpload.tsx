@@ -1,5 +1,6 @@
 import {useEffect, useRef, useState} from 'react';
 import {Button} from './coss/button';
+import {Progress,ProgressTrack,ProgressIndicator} from './coss/progress';
 import {Input} from './coss/input';
 
 type API = (path: string, options?: RequestInit) => Promise<any>;
@@ -66,7 +67,7 @@ export function EvidenceUpload({api,assetID,requestID,categories,defaultCategory
     <label>{requestID?'Pilih foto JPEG atau PNG':'Pilih PDF, JPEG, atau PNG'}<input multiple type="file" disabled={running} accept={requestID?'image/jpeg,image/png':'.pdf,.jpg,.jpeg,.png'} onChange={e=>{select(e.target.files);e.target.value=''}}/></label>
     {requestID && <label>Ambil foto<input type="file" accept="image/*" capture="environment" disabled={running} onChange={e=>{select(e.target.files);e.target.value=''}}/></label>}
     {entries.map((entry,index)=><div key={index}><label>{requestID?'Keterangan':'Judul'} · {entry.file.name}<Input nativeInput maxLength={requestID?300:180} value={entry.caption} disabled={running||entry.state==='done'} onChange={e=>change(index,{caption:e.target.value})}/></label><small>{stateLabel[entry.state]}{entry.error?' · '+entry.error:''}</small></div>)}
-    {entries.length>0 && <><p role="status">{done} dari {entries.length} tersimpan · {failed} gagal · {entries.length-done-failed} tersisa</p>
+    {entries.length>0 && <><Progress value={done} max={entries.length} aria-label="File tersimpan"><ProgressTrack><ProgressIndicator/></ProgressTrack></Progress><p role="status">{done} dari {entries.length} tersimpan · {failed} gagal · {entries.length-done-failed} tersisa</p>
       {overLimit && <p role="alert">Jumlah file melebihi sisa kapasitas pengajuan.</p>}
       <Button type="button" variant="outline" disabled={running||overLimit||done===entries.length||(!requestID&&entries.some(e=>!e.caption.trim()))} loading={running} onClick={upload}>{failed?'Coba lagi file gagal':'Unggah file'}</Button></>}
     {refreshError && <p role="alert">{refreshError}</p>}
