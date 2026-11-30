@@ -215,8 +215,29 @@ func (a app) dashboard(w http.ResponseWriter, r *http.Request) {
 		rows.Close()
 	}
 	result := map[string]any{"total_assets": total, "vehicles": vehicles, "open_work_orders": openWO, "open_reports": openReports, "due_plans": duePlans, "due_vehicles": dueVehicles, "due_documents": dueDocuments, "kinds": kinds, "units": units, "conditions": conditions, "activity": activity, "simulation": true}
+	var pendingDisposals, approvedDisposals, completedDisposals int
+	if err := a.db.QueryRow(r.Context(), `SELECT count(*) FILTER(WHERE status IN ('submitted','revision')),
+	 count(*) FILTER(WHERE status='approved'),count(*) FILTER(WHERE status='completed') FROM disposal_requests`).Scan(&pendingDisposals, &approvedDisposals, &completedDisposals); err != nil {
+		fail(w, 503, "Status disposal belum bisa dimuat")
+		return
+	}
+	result["pending_disposals"] = pendingDisposals
+	result["approved_disposals"] = approvedDisposals
+	result["completed_disposals"] = completedDisposals
 	if who(r).Role == "admin" {
 		result["purchase_cost"] = cost
+		var bookValue, accumulated string
+		var covered int
+		period := time.Now().In(time.FixedZone("WITA", 8*3600)).Format("2006-01") + "-01"
+		if err := a.db.QueryRow(r.Context(), `SELECT coalesce(sum(closing_value),0)::text,
+		 coalesce(sum(accumulated),0)::text,count(*) FROM wbl_asset_movement($1::date)`, period).Scan(&bookValue, &accumulated, &covered); err != nil {
+			fail(w, 503, "Nilai buku belum bisa dimuat")
+			return
+		}
+		result["book_value"] = bookValue
+		result["accumulated_depreciation"] = accumulated
+		result["financial_coverage"] = covered
+		result["financial_period"] = period[:7]
 	}
 	respond(w, 200, result)
 }
