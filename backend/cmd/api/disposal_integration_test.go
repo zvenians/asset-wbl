@@ -1,0 +1,82 @@
+package apiapp
+
+import (
+ "bytes"
+ "context"
+ "crypto/sha256"
+ "encoding/hex"
+ "encoding/json"
+ "fmt"
+ "net/http"
+ "net/http/httptest"
+ "os"
+ "testing"
+ "time"
+
+ "github.com/jackc/pgx/v5/pgxpool"
+)
+
+func TestDisposalLifecycle(t *testing.T) {
+ dsn:=os.Getenv("DISPOSAL_TEST_DATABASE_URL")
+ if dsn=="" { t.Skip("set DISPOSAL_TEST_DATABASE_URL to run PostgreSQL integration test") }
+ db,err:=pgxpool.New(context.Background(),dsn);if err!=nil { t.Fatal(err) };defer db.Close()
+ var admin,staff,reporter,asset string
+ for _,u:=range []struct{email string;id *string}{
+  {"admin@demo.wbl.test",&admin},{"staff@demo.wbl.test",&staff},{"reporter@demo.wbl.test",&reporter},
+ } {
+  if err=db.QueryRow(context.Background(),"SELECT id FROM users WHERE email=$1",u.email).Scan(u.id);err!=nil { t.Fatal(err) }
+ }
+ if err=db.QueryRow(context.Background(),"SELECT id FROM assets WHERE inventory_no='SIM-PRL-0001'").Scan(&asset);err!=nil { t.Fatal(err) }
+ for _,entry:=range []struct{id string;token string}{{admin,"admin-disposal-test"},{staff,"staff-disposal-test"},{reporter,"reporter-disposal-test"}} {
+  sum:=sha256.Sum256([]byte(entry.token))
+  _,err=db.Exec(context.Background(),`INSERT INTO sessions(token_hash,user_id,expires_at) VALUES($1,$2,now()+interval '1 hour')
+   ON CONFLICT(token_hash) DO UPDATE SET expires_at=excluded.expires_at`,hex.EncodeToString(sum[:]),entry.id)
+  if err!=nil { t.Fatal(err) }
+ }
+ var document,report string
+ if err=db.QueryRow(context.Background(),`INSERT INTO documents(title,category,sensitivity) VALUES('Berita acara uji','berita_acara','internal') RETURNING id`).Scan(&document);err!=nil { t.Fatal(err) }
+ if _,err=db.Exec(context.Background(),`INSERT INTO document_versions(document_id,version_no,storage_key,filename,mime_type,size_bytes,sha256,uploaded_by)
+ VALUES($1,1,$2,'bukti.pdf','application/pdf',123,'test',$3)`,document,"disposal-test-"+document,staff);err!=nil { t.Fatal(err) }
+ if _,err=db.Exec(context.Background(),"INSERT INTO asset_documents(asset_id,document_id) VALUES($1,$2)",asset,document);err!=nil { t.Fatal(err) }
+ if err=db.QueryRow(context.Background(),`INSERT INTO damage_reports(reporter_id,asset_id,location_text,description,urgency)
+ VALUES($1,$2,'Area uji','Kerusakan untuk uji disposal','tinggi') RETURNING id`,reporter,asset).Scan(&report);err!=nil { t.Fatal(err) }
+ if _,err=db.Exec(context.Background(),`INSERT INTO report_photos(report_id,storage_key,filename,mime_type,size_bytes,uploaded_by)
+ VALUES($1,$2,'bukti.png','image/png',12,$3)`,report,"disposal-photo-test-"+report,reporter);err!=nil { t.Fatal(err) }
+ handler:=NewHandler(db)
+ call:=func(token,method,path string,body any)(int,map[string]any){
+  t.Helper()
+  payload,_:=json.Marshal(body)
+  req:=httptest.NewRequest(method,path,bytes.NewReader(payload))
+  req.Header.Set("Authorization","Bearer "+token);req.Header.Set("Content-Type","application/json")
+  res:=httptest.NewRecorder();handler.ServeHTTP(res,req)
+  data:=map[string]any{};if err:=json.Unmarshal(res.Body.Bytes(),&data);err!=nil { t.Fatalf("%s %s: %v: %s",method,path,err,res.Body.String()) }
+  return res.Code,data
+ }
+ check:=func(got,want int,msg string){t.Helper();if got!=want { t.Fatalf("%s: got %d want %d",msg,got,want) }}
+ body:=map[string]any{"asset_id":asset,"reason":"rusak","explanation":"Aset rusak dan tidak dapat dipakai lagi","report_id":report,"document_ids":[]string{document}}
+ missing:=map[string]any{"asset_id":asset,"reason":"rusak","explanation":"Aset rusak dan tidak dapat dipakai lagi","document_ids":[]string{document}}
+ status,_:=call("staff-disposal-test","POST","/api/v1/disposals",missing)
+ check(status,http.StatusUnprocessableEntity,"missing report")
+ status,data:=call("staff-disposal-test","POST","/api/v1/disposals",body)
+ check(status,http.StatusCreated,"create")
+ id,ok:=data["id"].(string);if !ok { t.Fatal(data) }
+ status,_=call("staff-disposal-test","POST","/api/v1/disposals",body)
+ check(status,http.StatusConflict,"duplicate")
+ route:=fmt.Sprintf("/api/v1/disposals/%s/transition",id)
+ status,_=call("staff-disposal-test","POST",route,map[string]any{"action":"approve"})
+ check(status,http.StatusConflict,"staff approval")
+ status,_=call("admin-disposal-test","POST",route,map[string]any{"action":"request_revision","note":"Lengkapi uraian"})
+ check(status,http.StatusOK,"request revision")
+ status,_=call("staff-disposal-test","PATCH","/api/v1/disposals/"+id,body)
+ check(status,http.StatusOK,"revise evidence")
+ status,_=call("staff-disposal-test","POST",route,map[string]any{"action":"resubmit","note":"Rincian bukti sudah dicek ulang"})
+ check(status,http.StatusOK,"resubmit")
+ status,_=call("admin-disposal-test","POST",route,map[string]any{"action":"approve"})
+ check(status,http.StatusOK,"approval")
+ var active bool
+ if err=db.QueryRow(context.Background(),"SELECT archived_at IS NULL FROM assets WHERE id=$1",asset).Scan(&active);err!=nil||!active { t.Fatal("approval must not archive asset",err) }
+ today:=time.Now().In(time.FixedZone("WITA",8*3600)).Format("2006-01-02")
+ status,_=call("admin-disposal-test","POST",route,map[string]any{"action":"complete","note":"Dokumen realisasi telah diverifikasi","effective_on":today})
+ check(status,http.StatusOK,"realization")
+ if err=db.QueryRow(context.Background(),"SELECT archived_at IS NULL FROM assets WHERE id=$1",asset).Scan(&active);err!=nil||active { t.Fatal("realization must archive asset",err) }
+}
