@@ -15,6 +15,7 @@ import (
 var disposalUUID = regexp.MustCompile(`^[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$`)
 
 func registerDisposals(r chi.Router, a app) {
+ r.Get("/api/v1/assets/{id}/disposal-evidence", a.disposalEvidence)
  r.Get("/api/v1/disposals", a.listDisposals)
  r.Post("/api/v1/disposals", a.createDisposal)
  r.Get("/api/v1/disposals/{id}", a.disposalDetail)
@@ -188,4 +189,32 @@ func (a app) transitionDisposal(w http.ResponseWriter,r *http.Request) {
  VALUES($1,$2,'disposal',$3,jsonb_build_object('from',$4::text,'to',$5::text))`,who(r).ID,q.Action,id,old,next);err!=nil { fail(w,503,"Audit belum bisa disimpan");return }
  if tx.Commit(r.Context())!=nil { fail(w,503,"Keputusan belum tersimpan");return }
  respond(w,200,map[string]string{"id":id,"status":next})
+}
+
+func (a app) disposalEvidence(w http.ResponseWriter,r *http.Request) {
+ if !staff(w,r) { return }
+ id:=chi.URLParam(r,"id");if !disposalUUID.MatchString(id) { fail(w,404,"Aset tidak ditemukan");return }
+ rows,err:=a.db.Query(r.Context(),`SELECT d.id,d.title FROM asset_documents ad
+ JOIN documents d ON d.id=ad.document_id
+ WHERE ad.asset_id=$1 AND EXISTS(SELECT 1 FROM document_versions v WHERE v.document_id=d.id)
+ AND (d.sensitivity='internal' OR $2='admin') ORDER BY d.created_at DESC`,id,who(r).Role)
+ if err!=nil { fail(w,503,"Dokumen aset belum bisa dimuat");return }
+ docs:=[]any{}
+ for rows.Next() { var docID,title string
+  if err=rows.Scan(&docID,&title);err!=nil { rows.Close();fail(w,503,"Dokumen aset belum bisa dibaca");return }
+  docs=append(docs,map[string]string{"id":docID,"title":title})
+ }
+ rows.Close();if rows.Err()!=nil { fail(w,503,"Dokumen belum lengkap");return }
+ reports,err:=a.db.Query(r.Context(),`SELECT dr.id,dr.description FROM damage_reports dr
+ WHERE dr.asset_id=$1 AND EXISTS(SELECT 1 FROM report_photos p WHERE p.report_id=dr.id)
+ ORDER BY dr.created_at DESC LIMIT 20`,id)
+ if err!=nil { fail(w,503,"Laporan bukti belum bisa dimuat");return }
+ defer reports.Close()
+ items:=[]any{}
+ for reports.Next() { var reportID,description string
+  if err=reports.Scan(&reportID,&description);err!=nil { fail(w,503,"Laporan bukti belum bisa dibaca");return }
+  items=append(items,map[string]string{"id":reportID,"description":description})
+ }
+ if reports.Err()!=nil { fail(w,503,"Laporan bukti belum lengkap");return }
+ respond(w,200,map[string]any{"documents":docs,"reports":items})
 }
