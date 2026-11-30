@@ -324,6 +324,12 @@ func (a app) master(w http.ResponseWriter, r *http.Request) {
 		sql = "SELECT id,name,kind FROM categories ORDER BY name"
 	case "units":
 		sql = "SELECT id,name,'' FROM business_units ORDER BY name"
+	case "departments":
+		sql = "SELECT d.id,d.name || coalesce(' · ' || u.name,''),'' FROM departments d LEFT JOIN business_units u ON u.id=d.unit_id ORDER BY d.name,u.name"
+	case "conditions":
+		sql = "SELECT DISTINCT condition,replace(condition,'_',' '),'' FROM assets ORDER BY 1"
+	case "usage-status":
+		sql = "SELECT DISTINCT usage_status,replace(usage_status,'_',' '),'' FROM assets ORDER BY 1"
 	case "locations":
 		sql = "SELECT id,name,'' FROM locations ORDER BY name"
 	default:
@@ -451,6 +457,7 @@ func NewHandler(db *pgxpool.Pool) http.Handler {
 		r.Get("/api/v1/auth/me", a.me)
 		r.Post("/api/v1/auth/logout", a.logout)
 		r.Get("/api/v1/dashboard", a.dashboard)
+		r.Get("/api/v1/dashboard/activity", a.assetActivity)
 		r.MethodFunc("GET", "/api/v1/assets", a.assets)
 		r.MethodFunc("POST", "/api/v1/assets", a.assets)
 		r.MethodFunc("GET", "/api/v1/assets/{id}", a.asset)
