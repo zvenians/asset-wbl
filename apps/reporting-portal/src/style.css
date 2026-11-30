@@ -17,3 +17,11 @@ header{height:82px}.portal-brand img{width:92px;height:60px;flex:none}
  .intro{min-height:155px}
  .intro h1{font-size:clamp(23px,7vw,31px)}
 }
+
+.portal-entry{min-height:calc(100svh - 82px);align-items:center;grid-template-columns:minmax(0,1.55fr) minmax(270px,1fr);gap:clamp(28px,6vw,80px)}
+.portal-entry .intro{grid-column:1;min-height:clamp(340px,63vh,640px);align-items:flex-end;border-radius:0;background-position:56% center}
+.portal-entry .intro h1{font-size:clamp(38px,4.7vw,70px);font-weight:500;letter-spacing:-.05em;line-height:1}
+.portal-entry .panel{grid-column:2;align-self:center;border:0;border-top:2px solid var(--color-ink);background:transparent;border-radius:0;padding:24px 0}
+.portal-password{position:relative}.portal-password input{padding-right:110px}.portal-password button{position:absolute;right:0;top:0;height:100%;padding-inline:12px;font-size:12px;color:var(--color-primary)}
+.portal-entry label[for=portal-password]{margin-bottom:7px}
+@media(max-width:760px){.portal-entry{display:block}.portal-entry .intro{min-height:190px;margin-bottom:28px}.portal-entry .panel{padding:18px 0}}

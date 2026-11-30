@@ -1,3 +1,4 @@
+import {WorkspaceLogin} from './components/WorkspaceLogin';
 import React,{useEffect,useRef,useState} from 'react';
 import QRCode from 'qrcode';
 import{createRoot}from'react-dom/client';
@@ -8,8 +9,6 @@ import {AssetRegistration,LocationRegistration,MovementPanel,RevaluationPanel} f
 import {AssetDetail,Inventory} from './inventory';
 import type {Asset} from './inventory';
 import {DisposalPanel} from './disposal';
-import {Button} from './components/coss/button';
-import {Input} from './components/coss/input';
 import {ActionDialog} from './components/ActionDialog';
 import type {ActionConfig} from './components/ActionDialog';
 import {AnimateIcon} from '@animate-ui/react/icons';
@@ -229,7 +228,7 @@ function App(){
  async function viewReportPhoto(id:string){setError('');try{const list:{id:string}[]=await api('/reports/'+id+'/photos');if(!list.length)throw Error('Laporan ini belum memiliki foto');const blobs=await Promise.all(list.map(async item=>{const response=await fetch(apiBase+'/reports/'+id+'/photos/'+item.id,{headers:{Authorization:'Bearer '+token}});if(!response.ok)throw Error('Foto gagal dimuat');return response.blob()}));setReportPhotoUrls(previous=>{previous.forEach(URL.revokeObjectURL);return blobs.map(URL.createObjectURL)});setReportPhotoIndex(0)}catch(e){setError((e as Error).message)}}
  async function viewDisposalPhotos(id:string){setError('');try{const list:{id:string}[]=await api('/disposals/'+id+'/photos');if(!list.length)throw Error('Pengajuan ini belum memiliki foto');const blobs=await Promise.all(list.map(async item=>{const response=await fetch(apiBase+'/disposals/'+id+'/photos/'+item.id,{headers:{Authorization:'Bearer '+token}});if(!response.ok)throw Error('Foto gagal dimuat');return response.blob()}));setReportPhotoUrls(previous=>{previous.forEach(URL.revokeObjectURL);return blobs.map(URL.createObjectURL)});setReportPhotoIndex(0)}catch(e){setError((e as Error).message)}}
  function closeReportPhotos(){setReportPhotoUrls(previous=>{previous.forEach(URL.revokeObjectURL);return []});setReportPhotoIndex(0)}
- if(!token)return <main className="login"><div className="login-art"><span>Balikpapan Superblock</span><div><h1>WBL Asset Intelligence</h1></div></div><form className="login-form" onSubmit={login}><span className="wordmark"><img src="/images/wbl-logo.png" alt="PT Wulandari Bangun Laksana"/></span><h2>Masuk</h2><p>Masuk untuk melihat dan mengelola aset.</p>{import.meta.env.PROD&&<a href="/pelaporan/">Buka portal pelaporan</a>}<label>Email<Input type="email" required autoComplete="username" value={email} onChange={e=>setEmail(e.target.value)}/></label><label>Kata sandi<Input type="password" required autoComplete="current-password" value={password} onChange={e=>setPassword(e.target.value)}/></label>{error&&<p role="alert" className="error">{error}</p>}<Button type="submit" loading={signingIn} className="wbl-coss-primary">Masuk</Button></form></main>;
+ if(!token)return <WorkspaceLogin email={email} password={password} busy={signingIn} error={error} setEmail={setEmail} setPassword={setPassword} onSubmit={login}/>;
  const assetPage=['Dashboard','Inventaris','Tanah dan bangunan','Kendaraan'].includes(page);
  const visibleNav=nav.filter(([label])=>!['Penyusutan','Revaluasi','Pengguna','Riwayat aktivitas'].includes(label)||role==='admin');
  const filtered=assets.filter(a=>page==='Kendaraan'?a.kind==='vehicle':page==='Tanah dan bangunan'?['land','building'].includes(a.kind):true);
