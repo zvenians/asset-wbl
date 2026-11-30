@@ -1,4 +1,4 @@
-package main
+package apiapp
 
 import (
 	"context"
@@ -12,13 +12,11 @@ import (
 	"net"
 	"net/http"
 	"os"
-	"os/signal"
 	"regexp"
 	"slices"
 	"strconv"
 	"strings"
 	"sync"
-	"syscall"
 	"time"
 	"unicode/utf8"
 
@@ -26,6 +24,7 @@ import (
 	"github.com/go-chi/chi/v5/middleware"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/zvenians/asset-wbl/backend/internal/worker"
 	"golang.org/x/crypto/bcrypt"
 )
 
@@ -393,22 +392,10 @@ func (a app) createReport(w http.ResponseWriter, r *http.Request) {
 	}
 	respond(w, 201, map[string]string{"id": id, "status": "baru"})
 }
-func main() {
-	url := os.Getenv("DATABASE_URL")
-	if url == "" {
-		log.Fatal("DATABASE_URL required")
-	}
-	db, err := pgxpool.New(context.Background(), url)
-	if err != nil {
-		log.Fatal(err)
-	}
-	defer db.Close()
-	startup, cancelStartup := context.WithTimeout(context.Background(), 10*time.Second)
-	err = db.Ping(startup)
-	cancelStartup()
-	if err != nil {
-		log.Fatal(err)
-	}
+
+// NewHandler constructs the HTTP API used by both the local server and Vercel.
+// The caller owns the database pool lifecycle.
+func NewHandler(db *pgxpool.Pool) http.Handler {
 	a := app{db}
 	r := chi.NewRouter()
 	r.Use(middleware.Recoverer, middleware.RequestID)
@@ -437,6 +424,24 @@ func main() {
 			return
 		}
 		respond(w, 200, map[string]string{"status": "ok"})
+	})
+	r.Get("/api/internal/worker", func(w http.ResponseWriter, r *http.Request) {
+		secret := os.Getenv("CRON_SECRET")
+		if secret == "" || r.Header.Get("Authorization") != "Bearer "+secret {
+			fail(w, http.StatusUnauthorized, "Akses ditolak")
+			return
+		}
+		ctx, cancel := context.WithTimeout(r.Context(), 45*time.Second)
+		defer cancel()
+		if err := worker.Run(ctx, db); err != nil {
+			fail(w, http.StatusServiceUnavailable, "Worker gagal dijalankan")
+			return
+		}
+		if err := worker.SendPending(ctx, db); err != nil {
+			fail(w, http.StatusServiceUnavailable, "Pengiriman email gagal")
+			return
+		}
+		respond(w, http.StatusOK, map[string]string{"status": "ok"})
 	})
 	r.Post("/api/v1/auth/login", a.login)
 	r.Group(func(r chi.Router) {
@@ -468,29 +473,5 @@ func main() {
 		})
 		r.Handle("/pelaporan/*", http.StripPrefix("/pelaporan", http.FileServer(http.Dir(dir))))
 	}
-	addr := os.Getenv("API_ADDR")
-	if addr == "" && os.Getenv("PORT") != "" {
-		addr = ":" + os.Getenv("PORT")
-	}
-	if addr == "" {
-		addr = ":8080"
-	}
-	log.Printf("API listening %s", addr)
-	server := &http.Server{Addr: addr, Handler: r, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 60 * time.Second, WriteTimeout: 65 * time.Second, IdleTimeout: 60 * time.Second}
-	stop, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	defer cancel()
-	done := make(chan struct{})
-	go func() {
-		defer close(done)
-		<-stop.Done()
-		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-		defer cancel()
-		if err := server.Shutdown(ctx); err != nil {
-			log.Printf("shutdown: %v", err)
-		}
-	}()
-	if err := server.ListenAndServe(); !errors.Is(err, http.ErrServerClosed) {
-		log.Fatal(err)
-	}
-	<-done
+	return r
 }

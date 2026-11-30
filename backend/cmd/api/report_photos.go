@@ -1,11 +1,10 @@
-package main
+package apiapp
 
 import (
 	"crypto/rand"
 	"encoding/hex"
 	"io"
 	"net/http"
-	"os"
 	"path/filepath"
 
 	"github.com/go-chi/chi/v5"
@@ -50,37 +49,21 @@ func (a app) uploadReportPhoto(w http.ResponseWriter, r *http.Request) {
 		fail(w, 500, "Foto gagal dibaca")
 		return
 	}
-	root := os.Getenv("FILE_STORAGE_DIR")
-	if root == "" {
-		root = "./private-files"
-	}
-	if err = os.MkdirAll(root, 0700); err != nil {
-		fail(w, 500, "Storage tidak tersedia")
-		return
-	}
 	random := make([]byte, 24)
 	if _, err = rand.Read(random); err != nil {
 		fail(w, 500, "Gagal membuat kunci foto")
 		return
 	}
 	key := hex.EncodeToString(random)
-	target := filepath.Join(root, key)
-	dest, err := os.OpenFile(target, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
+	stored, err := persistFile(r.Context(), key, mime, file)
 	if err != nil {
 		fail(w, 500, "Gagal menyimpan foto")
 		return
 	}
-	size, copyErr := io.Copy(dest, file)
-	closeErr := dest.Close()
-	if copyErr != nil || closeErr != nil || size == 0 {
-		os.Remove(target)
-		fail(w, 422, "Foto tidak valid")
-		return
-	}
 	var id string
-	err = a.db.QueryRow(r.Context(), `INSERT INTO report_photos(report_id,storage_key,filename,mime_type,size_bytes,uploaded_by) VALUES($1,$2,$3,$4,$5,$6) RETURNING id`, chi.URLParam(r, "id"), key, filepath.Base(header.Filename), mime, size, who(r).ID).Scan(&id)
+	err = a.db.QueryRow(r.Context(), `INSERT INTO report_photos(report_id,storage_key,filename,mime_type,size_bytes,uploaded_by) VALUES($1,$2,$3,$4,$5,$6) RETURNING id`, chi.URLParam(r, "id"), stored.key, filepath.Base(header.Filename), mime, stored.size, who(r).ID).Scan(&id)
 	if err != nil {
-		os.Remove(target)
+		removeStoredFile(r.Context(), stored)
 		fail(w, 500, "Foto gagal dicatat")
 		return
 	}
@@ -114,11 +97,7 @@ func (a app) downloadReportPhoto(w http.ResponseWriter, r *http.Request) {
 		fail(w, 404, "Foto tidak ditemukan")
 		return
 	}
-	root := os.Getenv("FILE_STORAGE_DIR")
-	if root == "" {
-		root = "./private-files"
-	}
-	file, err := os.Open(filepath.Join(root, key))
+	file, err := openStoredFile(r.Context(), key)
 	if err != nil {
 		fail(w, 404, "Foto tidak tersedia")
 		return

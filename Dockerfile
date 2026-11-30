@@ -11,7 +11,7 @@ WORKDIR /src
 COPY backend/go.mod backend/go.sum ./
 RUN go mod download
 COPY backend ./
-RUN CGO_ENABLED=0 go build -trimpath -o /out/wbl-api ./cmd/api \
+RUN CGO_ENABLED=0 go build -trimpath -o /out/wbl-api ./cmd/server \
  && CGO_ENABLED=0 go build -trimpath -o /out/wbl-worker ./cmd/worker \
  && CGO_ENABLED=0 GOBIN=/out go install github.com/pressly/goose/v3/cmd/goose@v3.26.0
 

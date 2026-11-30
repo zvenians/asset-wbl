@@ -1,0 +1,141 @@
+package apiapp
+
+import (
+	"bytes"
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"net/url"
+	"os"
+	"path/filepath"
+	"strings"
+	"time"
+)
+
+type storedFile struct {
+	key, path, sha256 string
+	size              int64
+}
+
+var storageClient = &http.Client{Timeout: 30 * time.Second}
+
+func persistFile(ctx context.Context, key, contentType string, source io.Reader) (storedFile, error) {
+	if endpoint := blobUploadEndpoint(); endpoint != "" {
+		body, err := io.ReadAll(source)
+		if err != nil || len(body) == 0 {
+			return storedFile{}, errors.New("empty upload")
+		}
+		req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, bytes.NewReader(body))
+		if err != nil {
+			return storedFile{}, err
+		}
+		req.Header.Set("Authorization", "Bearer "+os.Getenv("BLOB_INTERNAL_SECRET"))
+		req.Header.Set("Content-Type", contentType)
+		req.Header.Set("X-Blob-Path", "wbl-demo/"+key)
+		response, err := storageClient.Do(req)
+		if err != nil {
+			return storedFile{}, err
+		}
+		defer response.Body.Close()
+		if response.StatusCode != http.StatusOK {
+			return storedFile{}, fmt.Errorf("blob upload returned %d", response.StatusCode)
+		}
+		var result struct {
+			URL string `json:"url"`
+		}
+		if json.NewDecoder(response.Body).Decode(&result) != nil || result.URL == "" {
+			return storedFile{}, errors.New("invalid blob response")
+		}
+		hash := sha256.Sum256(body)
+		return storedFile{key: result.URL, size: int64(len(body)), sha256: hex.EncodeToString(hash[:])}, nil
+	}
+
+	root := os.Getenv("FILE_STORAGE_DIR")
+	if root == "" {
+		root = "./private-files"
+	}
+	if err := os.MkdirAll(root, 0700); err != nil {
+		return storedFile{}, err
+	}
+	target := filepath.Join(root, key)
+	destination, err := os.OpenFile(target, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
+	if err != nil {
+		return storedFile{}, err
+	}
+	hash := sha256.New()
+	size, copyErr := io.Copy(io.MultiWriter(destination, hash), source)
+	closeErr := destination.Close()
+	if copyErr != nil || closeErr != nil || size == 0 {
+		_ = os.Remove(target)
+		return storedFile{}, errors.New("file write failed")
+	}
+	return storedFile{key: key, path: target, size: size, sha256: hex.EncodeToString(hash.Sum(nil))}, nil
+}
+
+func blobUploadEndpoint() string {
+	if os.Getenv("BLOB_INTERNAL_SECRET") == "" || os.Getenv("BLOB_READ_WRITE_TOKEN") == "" {
+		return ""
+	}
+	if configured := os.Getenv("BLOB_UPLOAD_URL"); configured != "" {
+		return configured
+	}
+	host := os.Getenv("VERCEL_URL")
+	if host == "" {
+		return ""
+	}
+	return "https://" + host + "/api/blob-store"
+}
+
+func removeStoredFile(ctx context.Context, file storedFile) {
+	if file.path != "" {
+		_ = os.Remove(file.path)
+		return
+	}
+	if !strings.HasPrefix(file.key, "https://") || blobUploadEndpoint() == "" {
+		return
+	}
+	body, _ := json.Marshal(map[string]string{"url": file.key})
+	req, err := http.NewRequestWithContext(ctx, http.MethodDelete, blobUploadEndpoint(), bytes.NewReader(body))
+	if err != nil {
+		return
+	}
+	req.Header.Set("Authorization", "Bearer "+os.Getenv("BLOB_INTERNAL_SECRET"))
+	req.Header.Set("Content-Type", "application/json")
+	response, err := storageClient.Do(req)
+	if err == nil {
+		response.Body.Close()
+	}
+}
+
+func openStoredFile(ctx context.Context, key string) (io.ReadCloser, error) {
+	if strings.HasPrefix(key, "https://") {
+		parsed, err := url.Parse(key)
+		if err != nil || parsed.Scheme != "https" || !strings.HasSuffix(parsed.Hostname(), ".private.blob.vercel-storage.com") {
+			return nil, errors.New("invalid private blob URL")
+		}
+		req, err := http.NewRequestWithContext(ctx, http.MethodGet, key, nil)
+		if err != nil {
+			return nil, err
+		}
+		req.Header.Set("Authorization", "Bearer "+os.Getenv("BLOB_READ_WRITE_TOKEN"))
+		response, err := storageClient.Do(req)
+		if err != nil {
+			return nil, err
+		}
+		if response.StatusCode != http.StatusOK {
+			response.Body.Close()
+			return nil, fmt.Errorf("blob read returned %d", response.StatusCode)
+		}
+		return response.Body, nil
+	}
+	root := os.Getenv("FILE_STORAGE_DIR")
+	if root == "" {
+		root = "./private-files"
+	}
+	return os.Open(filepath.Join(root, key))
+}

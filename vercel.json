@@ -1,6 +1,14 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
-  "buildCommand": "pnpm build && mkdir -p apps/workspace/dist/pelaporan && cp -R apps/reporting-portal/dist/. apps/workspace/dist/pelaporan/",
+  "buildCommand": "pnpm build:vercel",
   "installCommand": "pnpm install --frozen-lockfile",
-  "outputDirectory": "apps/workspace/dist"
+  "outputDirectory": "apps/workspace/dist",
+  "rewrites": [
+    { "source": "/health", "destination": "/api?__route=health" },
+    { "source": "/api/internal/worker", "destination": "/api?__route=api/internal/worker" },
+    { "source": "/api/v1/:path*", "destination": "/api?__route=api/v1/:path*" }
+  ],
+  "crons": [
+    { "path": "/api/internal/worker", "schedule": "0 0 * * *" }
+  ]
 }

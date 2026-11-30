@@ -20,10 +20,10 @@ Prasyarat: Node.js 22, pnpm, Go 1.26+, PostgreSQL 17, dan Goose. Docker Compose 
 4. Dari folder `backend`, dengan variabel `.env` tersedia, jalankan perintah Bash berikut.
 
    ```sh
-   API_ADDR=127.0.0.1:8080 WEB_DIST_DIR=../apps/workspace/dist PORTAL_DIST_DIR=../apps/reporting-portal/dist go run ./cmd/api
+   API_ADDR=127.0.0.1:8080 WEB_DIST_DIR=../apps/workspace/dist PORTAL_DIST_DIR=../apps/reporting-portal/dist go run ./cmd/server
    ```
 
-   Di PowerShell, tetapkan `$env:API_ADDR = '127.0.0.1:8080'`, `$env:WEB_DIST_DIR = '../apps/workspace/dist'`, dan `$env:PORTAL_DIST_DIR = '../apps/reporting-portal/dist'` sebelum menjalankan `go run ./cmd/api`.
+   Di PowerShell, tetapkan `$env:API_ADDR = '127.0.0.1:8080'`, `$env:WEB_DIST_DIR = '../apps/workspace/dist'`, dan `$env:PORTAL_DIST_DIR = '../apps/reporting-portal/dist'` sebelum menjalankan `go run ./cmd/server`.
 
 5. Jalankan `go run ./cmd/worker` dari folder `backend` pada terminal terpisah dengan variabel lingkungan yang sama. Buka Mailpit di `http://localhost:8025`. Email demo dibatasi oleh `DEMO_EMAIL_ALLOWLIST`.
 

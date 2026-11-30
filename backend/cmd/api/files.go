@@ -1,15 +1,13 @@
-package main
+package apiapp
 
 import (
 	"context"
 	"crypto/rand"
-	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"io"
 	"mime"
 	"net/http"
-	"os"
 	"path/filepath"
 	"strings"
 
@@ -41,7 +39,7 @@ func (a app) createDocument(w http.ResponseWriter, r *http.Request) {
 		}
 		defer func() {
 			if !saved {
-				os.Remove(upload.path)
+				removeStoredFile(r.Context(), upload.storedFile)
 			}
 		}()
 		metadata = strings.NewReader(r.FormValue("metadata"))
@@ -88,6 +86,7 @@ func (a app) createDocument(w http.ResponseWriter, r *http.Request) {
 }
 
 type documentFile struct {
+	storedFile
 	path, key, name, mime, sha256 string
 	size                          int64
 }
@@ -126,35 +125,18 @@ func receiveAssetAttachment(w http.ResponseWriter, r *http.Request, maxMB int, a
 		fail(w, 500, "Gagal membaca file")
 		return nil, false
 	}
-	root := os.Getenv("FILE_STORAGE_DIR")
-	if root == "" {
-		root = "./private-files"
-	}
-	if err = os.MkdirAll(root, 0700); err != nil {
-		fail(w, 500, "Storage tidak tersedia")
-		return nil, false
-	}
 	random := make([]byte, 24)
 	if _, err = rand.Read(random); err != nil {
 		fail(w, 500, "Gagal membuat kunci file")
 		return nil, false
 	}
 	key := hex.EncodeToString(random)
-	target := filepath.Join(root, key)
-	dest, err := os.OpenFile(target, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
+	stored, err := persistFile(r.Context(), key, mime, file)
 	if err != nil {
 		fail(w, 500, "Gagal menyimpan file")
 		return nil, false
 	}
-	hash := sha256.New()
-	size, copyErr := io.Copy(io.MultiWriter(dest, hash), file)
-	closeErr := dest.Close()
-	if copyErr != nil || closeErr != nil {
-		os.Remove(target)
-		fail(w, 500, "Gagal menyimpan file")
-		return nil, false
-	}
-	return &documentFile{path: target, key: key, name: filepath.Base(header.Filename), mime: mime, size: size, sha256: hex.EncodeToString(hash.Sum(nil))}, true
+	return &documentFile{storedFile: stored, path: stored.path, key: stored.key, name: filepath.Base(header.Filename), mime: mime, size: stored.size, sha256: stored.sha256}, true
 }
 
 func (a app) uploadDocument(w http.ResponseWriter, r *http.Request) {
@@ -184,7 +166,7 @@ func (a app) uploadDocument(w http.ResponseWriter, r *http.Request) {
 	var saved bool
 	defer func() {
 		if !saved {
-			os.Remove(file.path)
+			removeStoredFile(r.Context(), file.storedFile)
 		}
 	}()
 	var version int
@@ -214,11 +196,7 @@ func (a app) downloadDocument(w http.ResponseWriter, r *http.Request) {
 		fail(w, 404, "File tidak ditemukan")
 		return
 	}
-	root := os.Getenv("FILE_STORAGE_DIR")
-	if root == "" {
-		root = "./private-files"
-	}
-	file, err := os.Open(filepath.Join(root, key))
+	file, err := openStoredFile(r.Context(), key)
 	if err != nil {
 		fail(w, 404, "File tidak tersedia")
 		return

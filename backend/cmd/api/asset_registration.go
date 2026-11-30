@@ -1,12 +1,10 @@
-package main
+package apiapp
 
 import (
 	"encoding/json"
 	"io"
 	"mime"
 	"net/http"
-	"os"
-	"path/filepath"
 	"strings"
 	"time"
 
@@ -44,7 +42,7 @@ func (a app) createAsset(w http.ResponseWriter, r *http.Request) {
 		}
 		defer func() {
 			if !committed {
-				os.Remove(photo.path)
+				removeStoredFile(r.Context(), photo.storedFile)
 			}
 		}()
 		metadata = strings.NewReader(r.FormValue("metadata"))
@@ -170,11 +168,7 @@ func (a app) assetPhoto(w http.ResponseWriter, r *http.Request) {
 		fail(w, 404, "Foto aset tidak ditemukan")
 		return
 	}
-	root := os.Getenv("FILE_STORAGE_DIR")
-	if root == "" {
-		root = "./private-files"
-	}
-	f, err := os.Open(filepath.Join(root, key))
+	f, err := openStoredFile(r.Context(), key)
 	if err != nil {
 		fail(w, 404, "Foto aset tidak tersedia")
 		return

@@ -1,4 +1,4 @@
-package main
+package apiapp
 
 import (
 	"crypto/sha256"
