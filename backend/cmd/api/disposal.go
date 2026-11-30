@@ -26,7 +26,7 @@ func registerDisposals(r chi.Router, a app) {
 func (a app) listDisposals(w http.ResponseWriter, r *http.Request) {
  if !staff(w,r) { return }
  rows,err:=a.db.Query(r.Context(),`SELECT d.id,d.asset_id,a.inventory_no,a.name,d.reason,d.status,d.explanation,
-  d.created_at,coalesce(d.review_note,''),d.effective_on,d.realized_on,
+  d.created_at,coalesce(d.review_note,''),d.effective_on,d.realized_on,d.report_id,
   (SELECT count(*) FROM disposal_request_documents x WHERE x.request_id=d.id)
   FROM disposal_requests d JOIN assets a ON a.id=d.asset_id
   ORDER BY d.created_at DESC LIMIT 200`)
@@ -37,9 +37,10 @@ func (a app) listDisposals(w http.ResponseWriter, r *http.Request) {
   var id,assetID,no,name,reason,status,explanation,note string
   var created time.Time
   var effective,realized *time.Time
+  var reportID *string
   var evidence int
-  if err=rows.Scan(&id,&assetID,&no,&name,&reason,&status,&explanation,&created,&note,&effective,&realized,&evidence);err!=nil { fail(w,503,"Data disposal belum bisa dibaca"); return }
-  items=append(items,map[string]any{"id":id,"asset_id":assetID,"inventory_no":no,"asset":name,"reason":reason,"status":status,"explanation":explanation,"created_at":created,"review_note":note,"effective_on":effective,"realized_on":realized,"document_count":evidence})
+  if err=rows.Scan(&id,&assetID,&no,&name,&reason,&status,&explanation,&created,&note,&effective,&realized,&reportID,&evidence);err!=nil { fail(w,503,"Data disposal belum bisa dibaca"); return }
+  items=append(items,map[string]any{"id":id,"asset_id":assetID,"inventory_no":no,"asset":name,"reason":reason,"status":status,"explanation":explanation,"created_at":created,"review_note":note,"effective_on":effective,"realized_on":realized,"report_id":reportID,"document_count":evidence})
  }
  if rows.Err()!=nil { fail(w,503,"Daftar disposal belum lengkap"); return }
  respond(w,200,items)
