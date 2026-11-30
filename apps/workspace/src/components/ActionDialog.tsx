@@ -12,7 +12,7 @@ export type ActionField = {
   label: string;
   value?: string;
   required?: boolean;
-  kind?: 'text' | 'textarea' | 'select' | 'number' | 'date' | 'combobox';
+  kind?: 'text' | 'textarea' | 'select' | 'number' | 'date' | 'combobox' | 'password';
   minLength?: number;
   maxLength?: number;
   options?: {value: string; label: string}[];
@@ -93,7 +93,7 @@ function ActionForm({config, onClose}: {config: ActionConfig; onClose: () => voi
                     <SelectTrigger {...attributes}><SelectValue placeholder="Pilih opsi"/></SelectTrigger>
                     <SelectPopup alignItemWithTrigger={false}>{field.options?.map(option => <SelectItem key={option.value} value={option.value}>{option.label}</SelectItem>)}</SelectPopup>
                   </Select> : field.kind === 'textarea' ? <Textarea {...attributes} value={value} maxLength={field.maxLength} onChange={event => update(event.target.value)}/>
-                  : <Input nativeInput {...attributes} type={field.kind ?? 'text'} value={value} maxLength={field.maxLength} onChange={event => update(event.target.value)}/>}
+                  : <Input nativeInput {...attributes} autoComplete={field.kind==='password'?'new-password':undefined} type={field.kind ?? 'text'} value={value} maxLength={field.maxLength} onChange={event => update(event.target.value)}/>}
                   {message && <span className="error" id={id + '-error'}>{message}</span>}
                 </Field>;
               })}

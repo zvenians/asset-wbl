@@ -64,7 +64,7 @@ func (a app) auth(next http.Handler) http.Handler {
 		}
 		h := sha256.Sum256([]byte(t))
 		var id identity
-		err := a.db.QueryRow(r.Context(), "SELECT u.id,u.role FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.token_hash=$1 AND s.expires_at>now()", hex.EncodeToString(h[:])).Scan(&id.ID, &id.Role)
+		err := a.db.QueryRow(r.Context(), "SELECT u.id,u.role FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.token_hash=$1 AND s.expires_at>now() AND u.active", hex.EncodeToString(h[:])).Scan(&id.ID, &id.Role)
 		if errors.Is(err, pgx.ErrNoRows) {
 			fail(w, 401, "Sesi tidak valid")
 			return
@@ -125,7 +125,7 @@ func (a app) login(w http.ResponseWriter, r *http.Request) {
 	loginAttempts.entries[host] = record
 	loginAttempts.Unlock()
 	var id, role, hash string
-	err := a.db.QueryRow(r.Context(), "SELECT id,role,password_hash FROM users WHERE email=$1", strings.ToLower(strings.TrimSpace(q.Email))).Scan(&id, &role, &hash)
+	err := a.db.QueryRow(r.Context(), "SELECT id,role,password_hash FROM users WHERE email=$1 AND active", strings.ToLower(strings.TrimSpace(q.Email))).Scan(&id, &role, &hash)
 	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 		fail(w, 503, "Layanan masuk sedang tidak tersedia. Coba lagi.")
 		return
@@ -149,9 +149,27 @@ func (a app) login(w http.ResponseWriter, r *http.Request) {
 	}
 	token := hex.EncodeToString(b)
 	h := sha256.Sum256([]byte(token))
-	_, err = a.db.Exec(r.Context(), "INSERT INTO sessions(token_hash,user_id,expires_at) VALUES($1,$2,now()+interval '12 hours')", hex.EncodeToString(h[:]), id)
+	// Verify the identity again under a row lock after the expensive password comparison.
+	// A concurrent reset or deactivation must either invalidate or precede this session.
+	tx, err := a.db.Begin(r.Context())
 	if err != nil {
-		fail(w, 500, "Gagal menyimpan sesi")
+		fail(w, 503, "Layanan masuk sedang tidak tersedia")
+		return
+	}
+	defer tx.Rollback(r.Context())
+	var current string
+	err = tx.QueryRow(r.Context(), `SELECT role FROM users WHERE id=$1 AND active AND password_hash=$2 FOR SHARE`, id, hash).Scan(&current)
+	if errors.Is(err, pgx.ErrNoRows) || current != role {
+		fail(w, 401, "Akun berubah. Silakan masuk lagi.")
+		return
+	}
+	if err != nil {
+		fail(w, 503, "Layanan masuk sedang tidak tersedia")
+		return
+	}
+	_, err = tx.Exec(r.Context(), `INSERT INTO sessions(token_hash,user_id,expires_at) VALUES($1,$2,now()+interval '12 hours')`, hex.EncodeToString(h[:]), id)
+	if err != nil || tx.Commit(r.Context()) != nil {
+		fail(w, 503, "Sesi belum tersimpan")
 		return
 	}
 	respond(w, 200, map[string]string{"token": token, "role": role})
