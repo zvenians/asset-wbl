@@ -229,7 +229,7 @@ func (a app) transitionDisposal(w http.ResponseWriter,r *http.Request) {
  if next=="approved" || next=="completed" {
   if _,err=tx.Exec(r.Context(),`SELECT d.id FROM documents d JOIN disposal_request_documents x ON x.document_id=d.id WHERE x.request_id=$1 ORDER BY d.id FOR SHARE OF d`,id);err!=nil {fail(w,503,"Bukti belum bisa dikunci");return}
   var stale bool
-  err=tx.QueryRow(r.Context(),`SELECT EXISTS(SELECT 1 FROM disposal_request_documents x
+  err=tx.QueryRow(r.Context(),`SELECT NOT EXISTS(SELECT 1 FROM disposal_request_documents WHERE request_id=$1) OR EXISTS(SELECT 1 FROM disposal_request_documents x
    WHERE x.request_id=$1 AND (x.version_id IS NULL OR x.version_id IS DISTINCT FROM
    (SELECT v.id FROM document_versions v WHERE v.document_id=x.document_id ORDER BY version_no DESC LIMIT 1)))`,id).Scan(&stale)
   if err!=nil { fail(w,503,"Versi bukti belum bisa diperiksa");return }

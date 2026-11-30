@@ -126,6 +126,31 @@ func TestDisposalLifecycle(t *testing.T) {
  realDoc:=uploaded["id"].(string)
  var realVersion string
  if err=db.QueryRow(context.Background(),"SELECT id FROM document_versions WHERE document_id=$1",realDoc).Scan(&realVersion);err!=nil{t.Fatal(err)}
+ var firstReviewed string
+ if err=db.QueryRow(context.Background(),`SELECT version_id FROM disposal_approval_documents x JOIN disposal_events e ON e.id=x.event_id WHERE e.request_id=$1 AND x.document_id=$2`,id,document).Scan(&firstReviewed);err!=nil{t.Fatal(err)}
+ uploadDoc("/api/v1/documents/"+document+"/versions",nil,content)
+ finish:=map[string]any{"action":"complete","note":"Bukti realisasi terlampir","effective_on":today,"method":"dihapuskan","realization_versions":[]string{realVersion}}
+ status,_=call(tokens["admin"],"POST",route,finish)
+ check(status,409,"replaced application evidence requires review")
+ status,_=call(tokens["admin"],"POST",route,map[string]any{"action":"request_revision","note":"Versi baru perlu diverifikasi"})
+ check(status,200,"return approved request")
+ status,_=call(tokens["staff"],"PATCH","/api/v1/disposals/"+id,body)
+ check(status,200,"pin revised document")
+ status,_=call(tokens["staff"],"POST",route,map[string]any{"action":"resubmit","note":"Versi baru telah dilampirkan"})
+ check(status,200,"resubmit revised document")
+ status,_=call(tokens["admin"],"POST",route,map[string]any{"action":"approve"})
+ check(status,200,"approve revised document")
+ var versions int
+ if err=db.QueryRow(context.Background(),`SELECT count(DISTINCT version_id) FROM disposal_approval_documents x JOIN disposal_events e ON e.id=x.event_id WHERE e.request_id=$1 AND x.document_id=$2`,id,document).Scan(&versions);err!=nil||versions!=2{t.Fatal("reviewed versions lost",versions,err)}
+ if _,err=db.Exec(context.Background(),`UPDATE document_versions SET sha256='changed' WHERE id=$1`,firstReviewed);err==nil{t.Fatal("modified an approved file version")}
+ if _,err=db.Exec(context.Background(),`DELETE FROM disposal_approval_documents WHERE version_id=$1`,firstReviewed);err==nil{t.Fatal("deleted an approval attachment")}
+ var period string
+ if err=db.QueryRow(context.Background(),`INSERT INTO depreciation_periods(book,period_start,locked_at) VALUES('commercial','2987-01-01',now()) RETURNING id`).Scan(&period);err!=nil{t.Fatal(err)}
+ func(){
+  defer db.Exec(context.Background(),`DELETE FROM depreciation_periods WHERE id=$1`,period)
+  status,_=call(tokens["admin"],"POST",route,finish)
+  check(status,409,"locked period prevents backdated disposal")
+ }()
  status,_=call(tokens["admin"],"POST",route,map[string]any{"action":"complete","note":"Bukti realisasi terlampir","effective_on":today,"method":"dihapuskan","realization_versions":[]string{realVersion}})
  check(status,http.StatusOK,"realization")
  var balanced bool
