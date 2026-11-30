@@ -32,11 +32,12 @@ func TestDisposalLifecycle(t *testing.T) {
  newAsset:=func() string {
   t.Helper()
   var id string
-  if err:=db.QueryRow(context.Background(),`INSERT INTO assets(inventory_no,name,category_id,unit_id,acquired_on,purchase_cost)
-   SELECT 'TEST-'||gen_random_uuid()::text,'Aset pengujian disposal',category_id,unit_id,acquired_on,purchase_cost FROM assets WHERE inventory_no='SIM-PRL-0001' RETURNING id`).Scan(&id);err!=nil{t.Fatal(err)}
+  if err:=db.QueryRow(context.Background(),`INSERT INTO assets(inventory_no,name,category_id,unit_id,acquired_on,purchase_cost,wbl_life_months)
+   SELECT 'TEST-'||gen_random_uuid()::text,'Aset pengujian disposal',category_id,unit_id,acquired_on,purchase_cost,wbl_life_months FROM assets WHERE inventory_no='SIM-PRL-0001' RETURNING id`).Scan(&id);err!=nil{t.Fatal(err)}
   return id
  }
  asset=newAsset()
+ t.Setenv("WBL_DISPOSAL_POLICY","demo-opening-v1")
  t.Setenv("FILE_STORAGE_DIR",t.TempDir())
  tokens:=make(map[string]string)
  for _,entry:=range []struct{role,id string}{{"admin",admin},{"staff",staff},{"reporter",reporter}} {
@@ -127,6 +128,9 @@ func TestDisposalLifecycle(t *testing.T) {
  if err=db.QueryRow(context.Background(),"SELECT id FROM document_versions WHERE document_id=$1",realDoc).Scan(&realVersion);err!=nil{t.Fatal(err)}
  status,_=call(tokens["admin"],"POST",route,map[string]any{"action":"complete","note":"Bukti realisasi terlampir","effective_on":today,"method":"dihapuskan","realization_versions":[]string{realVersion}})
  check(status,http.StatusOK,"realization")
+ var balanced bool
+ if err=db.QueryRow(context.Background(),`SELECT book_value=basis-accumulated AND policy_version='demo-opening-v1' FROM disposal_financial_snapshots WHERE request_id=$1`,id).Scan(&balanced);err!=nil || !balanced{t.Fatal("unbalanced snapshot",err)}
+ if _,err=db.Exec(context.Background(),`UPDATE disposal_financial_snapshots SET residual=0 WHERE request_id=$1`,id);err==nil{t.Fatal("snapshot allowed modification")}
  uploadDoc("/api/v1/documents/"+realDoc+"/versions",nil,append([]byte("%PDF-1.4\n% versi baru\n"),content...))
  for _,role:=range []string{"admin","reporter"}{
   req:=httptest.NewRequest("GET","/api/v1/documents/"+realDoc+"/file?version="+realVersion,nil)

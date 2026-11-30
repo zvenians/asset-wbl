@@ -4,6 +4,7 @@ import (
  "encoding/json"
  "errors"
  "net/http"
+ "os"
  "regexp"
  "strconv"
  "strings"
@@ -191,13 +192,23 @@ func (a app) disposalDetail(w http.ResponseWriter,r *http.Request) {
   snapshots=append(snapshots,map[string]any{"id":doc,"title":title,"version_id":version,"at":at,"version_no":number})
  }
  if approved.Err()!=nil {fail(w,503,"Riwayat persetujuan belum lengkap");return}
- respond(w,200,map[string]any{"documents":docs,"events":events,"approved_documents":snapshots})
+ result:=map[string]any{"documents":docs,"events":events,"approved_documents":snapshots}
+ if who(r).Role=="admin"{
+  var snapshot json.RawMessage
+  err=a.db.QueryRow(r.Context(),`SELECT jsonb_build_object('effective_on',effective_on,'policy_version',policy_version,
+    'acquisition',acquisition::text,'basis',basis::text,'accumulated',accumulated::text,'revaluation_delta',revaluation_delta::text,
+    'book_value',book_value::text,'residual',residual::text,'proceeds',proceeds::text,'costs',costs::text)
+    FROM disposal_financial_snapshots WHERE request_id=$1`,id).Scan(&snapshot)
+  if err!=nil && !errors.Is(err,pgx.ErrNoRows){fail(w,503,"Ringkasan keuangan belum tersedia");return}
+  result["financial_snapshot"]=snapshot
+ }
+ respond(w,200,result)
 }
 
 func (a app) transitionDisposal(w http.ResponseWriter,r *http.Request) {
  if !staff(w,r) { return }
  id:=chi.URLParam(r,"id");if !disposalUUID.MatchString(id) { fail(w,404,"Pengajuan tidak ditemukan");return }
- var q struct{ VersionIDs []string `json:"realization_versions"`; Action string `json:"action"`; Note string `json:"note"`; EffectiveOn string `json:"effective_on"`; Method string `json:"method"`; ActualProceeds *string `json:"actual_proceeds"` }
+ var q struct{ Costs *string `json:"costs"`; VersionIDs []string `json:"realization_versions"`; Action string `json:"action"`; Note string `json:"note"`; EffectiveOn string `json:"effective_on"`; Method string `json:"method"`; ActualProceeds *string `json:"actual_proceeds"` }
  if json.NewDecoder(http.MaxBytesReader(w,r.Body,8192)).Decode(&q)!=nil { fail(w,422,"Keputusan tidak valid");return }
  q.Note=strings.TrimSpace(q.Note)
  if len(q.Note)>2000 { fail(w,422,"Catatan terlalu panjang");return }
@@ -245,10 +256,24 @@ func (a app) transitionDisposal(w http.ResponseWriter,r *http.Request) {
   var beforeAcquisition bool
   err=tx.QueryRow(r.Context(),`SELECT acquired_on IS NOT NULL AND acquired_on > $2::date FROM assets WHERE id=$1`,assetID,q.EffectiveOn).Scan(&beforeAcquisition)
   if err!=nil||beforeAcquisition { fail(w,422,"Tanggal realisasi tidak boleh mendahului perolehan aset");return }
+  if _,err=tx.Exec(r.Context(),`SELECT pg_advisory_xact_lock(hashtext('wbl-depreciation-commercial'))`);err!=nil {fail(w,503,"Kunci periode belum tersedia");return}
   var locked bool
   err=tx.QueryRow(r.Context(),`SELECT EXISTS(SELECT 1 FROM depreciation_periods
    WHERE locked_at IS NOT NULL AND period_start>=date_trunc('month',$1::date)::date)`,q.EffectiveOn).Scan(&locked)
   if err!=nil||locked { fail(w,409,"Periksa periode penyusutan yang terkunci sebelum realisasi");return }
+  if os.Getenv("WBL_DISPOSAL_POLICY")!="demo-opening-v1" {fail(w,409,"Kebijakan akuntansi disposal belum diaktifkan untuk lingkungan ini.");return}
+  if q.Costs!=nil && !vehicleMoney.MatchString(*q.Costs){fail(w,422,"Biaya disposal tidak valid");return}
+  if q.Method=="dijual" && q.ActualProceeds==nil{fail(w,422,"Isi nilai realisasi penjualan");return}
+  if _,err=tx.Exec(r.Context(),`SELECT id FROM assets WHERE id=$1 FOR UPDATE`,assetID);err!=nil{fail(w,503,"Aset belum dapat dikunci");return}
+  tag,err:=tx.Exec(r.Context(),`INSERT INTO disposal_financial_snapshots(request_id,asset_id,effective_on,policy_version,acquisition,basis,accumulated,revaluation_delta,book_value,residual,proceeds,costs)
+  SELECT $1,a.id,$3,'demo-opening-v1',a.purchase_cost,m.basis,m.accumulated-m.expense,
+    rv.proposed_value-rv.previous_value,m.closing_value+m.expense,coalesce(rv.residual,a.wbl_residual),$4,$5
+  FROM assets a JOIN wbl_asset_movement(date_trunc('month',$3::date)::date) m ON m.asset_id=a.id
+  LEFT JOIN LATERAL (SELECT proposed_value,previous_value,residual FROM asset_revaluations
+    WHERE asset_id=a.id AND approved_at IS NOT NULL AND applies_from<=date_trunc('month',$3::date)::date
+    ORDER BY applies_from DESC LIMIT 1) rv ON true WHERE a.id=$2`,id,assetID,q.EffectiveOn,q.ActualProceeds,q.Costs)
+  if err!=nil{fail(w,503,"Snapshot keuangan belum dapat disimpan");return}
+  if tag.RowsAffected()!=1 {fail(w,422,"Lengkapi profil penyusutan sebelum realisasi");return}
   tag,execErr:=tx.Exec(r.Context(),`UPDATE assets SET archived_at=now(),usage_status='disposed',updated_at=now()
    WHERE id=$1 AND archived_at IS NULL`,assetID)
   if execErr!=nil||tag.RowsAffected()!=1 { fail(w,409,"Aset sudah tidak aktif");return }
