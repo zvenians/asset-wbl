@@ -1,4 +1,4 @@
-# WBL Asset Management Phase 01
+# WBL Asset Intelligence — pengembangan Phase 01
 
 Monorepo demo operasional WBL. **Implementasi Phase 01 belum lengkap dan belum layak produksi.** Seluruh identitas dan data seed adalah simulasi.
 
@@ -59,3 +59,11 @@ Integrasi ini belum memindahkan saldo historis dari workbook perusahaan. Untuk p
 - Di **Revaluasi**, dua draf KJPP fiktif memperlihatkan skenario nilai naik untuk Bangunan PI dan nilai turun untuk Tanah PI. Periksa nilai buku dan selisih, terapkan salah satu draf, lalu buka **Penyusutan** pada bulan berlaku untuk melihat dampaknya. Sebelum diterapkan, draf belum mengubah angka.
 
 Semua entri demo dibuat dari data sintetis. Workbook perusahaan hanya menjadi referensi untuk alur dan perhitungan.
+
+## Disposal (cabang pengembangan)
+
+Jalankan migrasi `backend/migrations/00009_disposal_requests.sql` sebelum membuka workspace terbaru. Menu **Disposal** memerlukan login staff atau admin. Dari detail aset, pilih **Unggah dokumen** untuk membuat dokumen privat yang langsung ditautkan ke aset. Untuk alasan rusak atau hilang, laporan kerusakan pada aset yang sama harus sudah memiliki foto bukti. Setelah itu pilih **Ajukan disposal** dan lampirkan dokumen serta laporan bila diperlukan.
+
+Alur tersedia: pengajuan → permintaan revisi/penolakan/persetujuan oleh admin → realisasi oleh admin. Admin yang membuat pengajuan tidak dapat menyetujui atau merealisasikan pengajuannya sendiri. Setiap perubahan status masuk ke `disposal_events` dan `audit_log`. Persetujuan tidak mengarsipkan aset; realisasi mengarsipkan aset dan menonaktifkan jadwal preventive. Realisasi menolak periode penyusutan yang sudah terkunci. Endpoint pengarsipan langsung sekarang memberi respons 409 agar tidak melewati pemeriksaan.
+
+**Batas saat ini:** pengajuan yang dikembalikan untuk revisi dapat dikirim ulang dengan catatan, tetapi penggantian lampiran dan rincian melalui UI belum tersedia. Tanggal efektif dan pencatatan historis penyusutan sesudah realisasi harus direkonsiliasi dengan Accounting; sistem belum menghitung jurnal atau rugi/laba pelepasan. Migrasi ini menambah tabel tanpa memindahkan atau menghapus data lama. Desain tokens bersama sekarang menggunakan kanvas netral dan aksen kobalt; integrasi Coss UI, Animate UI, Inspira UI, dan penerapan Rybbit ke semua halaman belum selesai. Font teknis saat ini masih Geist Mono yang sudah terpasang.
