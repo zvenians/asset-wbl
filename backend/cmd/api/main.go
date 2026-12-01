@@ -204,7 +204,7 @@ func (a app) assets(w http.ResponseWriter, r *http.Request) {
 			fail(w, 422, "Jenis aset tidak valid")
 			return
 		}
-		filter := " FROM assets a JOIN categories c ON c.id=a.category_id JOIN business_units b ON b.id=a.unit_id LEFT JOIN locations l ON l.id=a.location_id LEFT JOIN locations parent ON parent.id=l.parent_id WHERE a.archived_at IS NULL AND ($1='' OR a.inventory_no ILIKE '%'||$1||'%' OR a.name ILIKE '%'||$1||'%') AND ($2='' OR ($2='property' AND c.kind IN ('land','building')) OR c.kind=$2) AND ($3='' OR a.location_id=nullif($3,'')::uuid) AND ($4='' OR b.name=$4)"
+		filter := " FROM assets a JOIN categories c ON c.id=a.category_id JOIN business_units b ON b.id=a.unit_id LEFT JOIN locations l ON l.id=a.location_id LEFT JOIN locations parent ON parent.id=l.parent_id WHERE a.archived_at IS NULL AND ($1='' OR a.inventory_no ILIKE '%'||$1||'%' OR a.name ILIKE '%'||$1||'%') AND ($2='' OR ($2='property' AND c.kind IN ('land','building')) OR c.kind=$2) AND ($3='' OR a.location_id IN (WITH RECURSIVE tree(id) AS (SELECT nullif($3,'')::uuid UNION SELECT child.id FROM locations child JOIN tree ON child.parent_id=tree.id) SELECT id FROM tree)) AND ($4='' OR b.name=$4)"
 		var total int
 		if err := a.db.QueryRow(r.Context(), "SELECT count(*)"+filter, q, kind, locationID, unit).Scan(&total); err != nil {
 			fail(w, 500, "Gagal menghitung aset")

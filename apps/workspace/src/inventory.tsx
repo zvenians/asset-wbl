@@ -39,10 +39,10 @@ function readStored<T>(key:string,fallback:T):T{
 }
 function remember(key:string,value:unknown){if(key)try{localStorage.setItem(key,JSON.stringify(value))}catch{/* Storage can be disabled. */}}
 
-export function Inventory({preferenceKey,assets,units,unit,query,page,total,loading,failed,canSeeCost,onUnit,onQuery,onPage,onOpen,excel,sort,onSort,onExport}:{
+export function Inventory({preferenceKey,assets,units,unit,query,page,total,loading,failed,canSeeCost,onUnit,onQuery,onPage,onOpen,excel,sort,onSort,onExport,onGroup}:{
  preferenceKey:string;assets:Asset[];units:{id:string;name:string}[];unit:string;query:string;page:number;total:number;loading:boolean;
  failed:boolean;canSeeCost:boolean;onUnit:(value:string)=>void;onQuery:(value:string)=>void;onPage:(value:number)=>void;
- sort:string;onSort:(value:string)=>void;onExport:(ids:string[])=>void;onOpen:(asset:Asset)=>void;excel:ReactNode;
+ onGroup:(ids:string[])=>void;sort:string;onSort:(value:string)=>void;onExport:(ids:string[])=>void;onOpen:(asset:Asset)=>void;excel:ReactNode;
 }){
  const [visible,setVisible]=useState<Column[]>(()=>readStored(preferenceKey+'.columns',defaults));
  const [widths,setWidths]=useState<Record<string,number>>(()=>readStored(preferenceKey+'.widths',{}));
@@ -103,6 +103,7 @@ export function Inventory({preferenceKey,assets,units,unit,query,page,total,load
   </div>
   <div className="table-scroll inventory-scroll" tabIndex={0} aria-label="Tabel inventaris" aria-busy={loading}>
    {selectedIds.length>0&&<button className="register-bulk" onClick={()=>onExport(selectedIds)}>Ekspor {selectedIds.length} aset terpilih</button>}
+   {selectedIds.length>=2&&<button className="register-bulk" onClick={()=>onGroup(selectedIds)}>Siapkan disposal untuk {selectedIds.length} aset</button>}
    <Table style={{width:table.getTotalSize()+46,tableLayout:'fixed'}}>
     <TableHeader>{table.getHeaderGroups().map(group=><TableRow key={group.id}>
       <TableHead style={{width:46}}><Checkbox aria-label="Pilih semua aset pada halaman ini" checked={table.getIsAllRowsSelected()} indeterminate={table.getIsSomeRowsSelected()} onCheckedChange={checked=>table.toggleAllRowsSelected(checked)}/></TableHead>

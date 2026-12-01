@@ -3,7 +3,24 @@
 Kotak kosong menandai persyaratan yang masih memerlukan implementasi atau verifikasi menyeluruh. Bukti parsial tercatat pada checkpoint di bawah.
 
 
-## Checkpoint teruji
+## Hasil pengujian perapian produk
+
+Basis pekerjaan ini adalah `ecf6df7` pada PR #3. Migrasi maju kini mencapai **00026**. Tabel berikut mencatat cakupan yang berhasil diuji pada PostgreSQL 17 dan penyimpanan lokal privat dengan akun simulasi.
+
+| Area | Hasil yang dapat diperiksa | Pekerjaan terbuka |
+|---|---|---|
+| Tampilan | Kedua aplikasi memuat Instrument Sans dan Source Code Pro lokal. Nilai rupiah, tab detail, panel keuangan, dan linimasa memakai pola bersama. Perbandingan visual dengan screenshot sebelum perubahan dipakai untuk mengoreksi susunan informasi dan angka. | Perluasan komponen Coss, Animate dan Inspira, formulir lama, serta inspeksi detail di semua ukuran. |
+| Dashboard dan register | Filter dimensi terpusat mengubah KPI dan seri pergerakan bulanan dengan bulan kosong. Register menyimpan tampilan pengguna. | Drill-down dan filter tabel aset terbaru, filter dan pagination server lintas register. |
+| Stock opname | Chromium menguji snapshot tetap setelah penambahan aset, penugasan, input isi QR, temuan lokasi, tinjauan, serta unduhan PDF dan XLSX. | Kamera, foto lapangan, rekonsiliasi ke proses perubahan aset dan rincian progres lokasi. |
+| Legalitas dan lokasi | Pengujian membuat berkas legal properti, mengunggah dokumen privat, mengubah tahap dan memeriksa penolakan unduh sebagai staf. Pohon lokasi mendukung turunan. | Riwayat lengkap perpanjangan kendaraan dan pengujian pengingat pada scheduler yang terpasang. |
+| Disposal | Chromium menguji pengajuan dua aset, konflik atomik, privasi draf, bukti, tinjauan aset, Accounting, persetujuan, realisasi, arsip serta ekspor PDF/XLSX. Hak keputusan dapat diberi batas unit dan departemen. | Review independen lintas semua peran nyata, cakupan organisasi di semua API, rekonsiliasi historis serta keputusan kebijakan WBL. |
+| Operasi | Register perawatan, laporan insiden, dokumen, dan notifikasi menggunakan pencarian serta tata letak tabel bersama. | Checklist pelaksanaan, bukti dan rujukan perawatan ke disposal, preferensi notifikasi, konfirmasi provider dan operasi worker. |
+| Pemulihan | Latihan pg_dump/pg_restore ke database terpisah menghasilkan 433 aset, 42 permintaan disposal, 15 snapshot finansial dan 85 versi dokumen di sumber serta hasil pemulihan. 35 objek lokal cocok dengan SHA-256. 71 referensi pengujian tidak memiliki objek di direktori fixture ini. | Uji ulang dari backup penyimpanan lengkap dan konfirmasi waktu pemulihan di lingkungan tujuan. |
+| Penerimaan | Tiga skrip Chromium berjalan pada server lokal. Register operasional diperiksa untuk overflow pada 1920, 1440, 1366, 1024, 768 dan 390 px. | Firefox, WebKit, audit keyboard dan kontras per alur, preview eksternal, provider, CI kepala cabang terbaru dan rilis. |
+
+Bukti tersimpan dalam [uji operasi](operations_browser.py), [uji disposal](disposal_browser.py), [uji dashboard dan login](login_browser.py), [tes backend](../backend/cmd/api/disposal_integration_test.go) dan [screenshot Chromium](screenshots/). Bagian A–L di bawah menyimpan checklist awal. Gerbang penerimaan produk dan produksi masih terbuka.
+
+## Checkpoint awal, sebelum perapian produk
 
 Basis cabang PR #3 adalah `4f4a160`. Verifikasi lokal menggunakan PostgreSQL 17 baru, migrasi maju 00001–00020, penyimpanan file privat setempat, serta Chromium pada dua aplikasi. Data dan akun pengujian simulasi. Seluruh enam gerbang penerimaan masih terbuka.
 

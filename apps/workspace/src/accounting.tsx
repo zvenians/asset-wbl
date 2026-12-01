@@ -257,9 +257,9 @@ export function LocationRegistration({api,units,locations,onSaved}:{api:Api;unit
    <label>Unit bisnis<select required value={unit} onChange={e=>{setUnit(e.target.value);setParent('')}}>
     <option value="">Pilih unit</option>{units.map(item=><option value={item.id} key={item.id}>{item.name}</option>)}
    </select></label>
-   <label>Bangunan induk<select value={parent} onChange={e=>setParent(e.target.value)}>
+   <label>Lokasi induk<select value={parent} onChange={e=>setParent(e.target.value)}>
     <option value="">Tambah bangunan baru</option>
-    {locations.filter(l=>!l.parent_id&&l.unit_id===unit).map(item=><option value={item.id} key={item.id}>{item.name}</option>)}
+    {locations.filter(l=>l.unit_id===unit).map(item=><option value={item.id} key={item.id}>{item.name}</option>)}
    </select></label>
    <label>{parent?'Nama lantai atau area':'Nama bangunan'}<input required maxLength={160} value={name} onChange={e=>setName(e.target.value)}/></label>
    {error&&<p role="alert" className="error">{error}</p>}

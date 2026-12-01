@@ -4,7 +4,6 @@ import (
  "encoding/json"
  "errors"
  "net/http"
- "os"
  "regexp"
  "slices"
  "strconv"
@@ -24,6 +23,7 @@ func registerDisposals(r chi.Router, a app) {
  r.Get("/api/v1/disposals", a.listDisposals)
  r.Get("/api/v1/disposals/analytics", a.disposalAnalytics)
  r.Post("/api/v1/disposals", a.createDisposal)
+ r.Post("/api/v1/disposals/groups",a.createDisposalGroup)
  r.Put("/api/v1/disposals/{id}/draft", a.createDisposal)
  r.Get("/api/v1/disposals/{id}", a.disposalDetail)
  r.Patch("/api/v1/disposals/{id}", a.reviseDisposal)
@@ -38,16 +38,16 @@ func (a app) listDisposals(w http.ResponseWriter, r *http.Request) {
  page,err:=strconv.Atoi(r.URL.Query().Get("page"));if err!=nil||page<1 {page=1};if page>100000 {page=100000}
  query:=strings.TrimSpace(r.URL.Query().Get("q"));if len(query)>120 { fail(w,422,"Pencarian terlalu panjang");return }
  status:=r.URL.Query().Get("status")
- if status!=""&&!strings.Contains("|draft|submitted|revision|rejected|approved|completed|cancelled|","|"+status+"|") { fail(w,422,"Filter status tidak valid");return }
- filter:=` FROM disposal_requests d JOIN assets a ON a.id=d.asset_id
- WHERE ($1='' OR d.request_no ILIKE '%'||$1||'%' OR a.inventory_no ILIKE '%'||$1||'%' OR a.name ILIKE '%'||$1||'%')
+ if status!=""&&!strings.Contains("|draft|submitted|accounting|pending_approval|revision|rejected|approved|completed|cancelled|","|"+status+"|") { fail(w,422,"Filter status tidak valid");return }
+ filter:=` FROM disposal_requests d JOIN assets a ON a.id=d.asset_id LEFT JOIN disposal_groups g ON g.id=d.group_id
+ WHERE ($1='' OR d.request_no ILIKE '%'||$1||'%' OR a.inventory_no ILIKE '%'||$1||'%' OR a.name ILIKE '%'||$1||'%' OR g.number ILIKE '%'||$1||'%')
  AND ($2='' OR d.status=$2) AND (d.status<>'draft' OR d.requested_by=$3)`
  var total int
  if err=a.db.QueryRow(r.Context(),"SELECT count(*)"+filter,query,status,who(r).ID).Scan(&total);err!=nil { fail(w,503,"Jumlah pengajuan belum bisa dimuat");return }
  rows,err:=a.db.Query(r.Context(),`SELECT d.id,d.asset_id,a.inventory_no,a.name,d.reason,d.status,d.explanation,
   d.created_at,coalesce(d.review_note,''),d.effective_on,d.realized_on,d.report_id,
   d.request_no,coalesce(d.recommendation,''),d.estimated_proceeds::text,d.disposal_method,d.actual_proceeds::text,d.requested_by,
-  (SELECT count(*) FROM disposal_request_documents x WHERE x.request_id=d.id)`+filter+
+  (SELECT count(*) FROM disposal_request_documents x WHERE x.request_id=d.id),d.staged_review,wbl_disposal_grants($3,d.asset_id),g.number`+filter+
   ` ORDER BY d.created_at DESC,d.id DESC LIMIT 25 OFFSET $4`,query,status,who(r).ID,(page-1)*25)
  if err!=nil { fail(w,503,"Daftar disposal belum bisa dimuat"); return }
  defer rows.Close()
@@ -58,9 +58,11 @@ func (a app) listDisposals(w http.ResponseWriter, r *http.Request) {
   var effective,realized *time.Time
   var reportID,estimated,method,actual *string
   var requestNo,recommendation,requestedBy string
+  var groupNo *string;var staged bool;var grants []string
   var evidence int
-  if err=rows.Scan(&id,&assetID,&no,&name,&reason,&status,&explanation,&created,&note,&effective,&realized,&reportID,&requestNo,&recommendation,&estimated,&method,&actual,&requestedBy,&evidence);err!=nil { fail(w,503,"Data disposal belum bisa dibaca"); return }
-  items=append(items,map[string]any{"id":id,"asset_id":assetID,"requested_by":requestedBy,"inventory_no":no,"asset":name,"reason":reason,"status":status,"explanation":explanation,"created_at":created,"review_note":note,"effective_on":effective,"realized_on":realized,"report_id":reportID,"request_no":requestNo,"recommendation":recommendation,"estimated_proceeds":estimated,"disposal_method":method,"actual_proceeds":actual,"document_count":evidence,"available_actions":disposalActions(requestedBy,status,who(r).ID,who(r).Role)})
+  if err=rows.Scan(&id,&assetID,&no,&name,&reason,&status,&explanation,&created,&note,&effective,&realized,&reportID,&requestNo,&recommendation,&estimated,&method,&actual,&requestedBy,&evidence,&staged,&grants,&groupNo);err!=nil { fail(w,503,"Data disposal belum bisa dibaca"); return }
+  if who(r).Role!="admin"&&requestedBy!=who(r).ID{actual=nil;estimated=nil}
+  items=append(items,map[string]any{"id":id,"asset_id":assetID,"requested_by":requestedBy,"inventory_no":no,"asset":name,"reason":reason,"status":status,"explanation":explanation,"created_at":created,"review_note":note,"effective_on":effective,"realized_on":realized,"report_id":reportID,"request_no":requestNo,"recommendation":recommendation,"estimated_proceeds":estimated,"disposal_method":method,"actual_proceeds":actual,"document_count":evidence,"group_no":groupNo,"available_actions":disposalActions(requestedBy,status,who(r).ID,who(r).Role,staged,grants)})
  }
  if rows.Err()!=nil { fail(w,503,"Daftar disposal belum lengkap"); return }
  respond(w,200,map[string]any{"items":items,"page":page,"page_size":25,"total":total})
@@ -201,6 +203,11 @@ func (a app) disposalDetail(w http.ResponseWriter,r *http.Request) {
  JOIN business_units b ON b.id=a.unit_id LEFT JOIN departments p ON p.id=a.department_id JOIN users u ON u.id=d.requested_by
  WHERE d.id=$1`,id).Scan(&unit,&department,&applicant);err!=nil{fail(w,503,"Identitas pengajuan belum tersedia");return}
  result["unit"]=unit;result["department"]=department;result["applicant"]=applicant
+ var group json.RawMessage
+ if err=a.db.QueryRow(r.Context(),`SELECT jsonb_build_object('number',g.number,'total',count(*),'completed',count(*) FILTER(WHERE member.status='completed'),'open',count(*) FILTER(WHERE member.status NOT IN ('cancelled','rejected','completed')))
+ FROM disposal_requests item JOIN disposal_groups g ON g.id=item.group_id JOIN disposal_requests member ON member.group_id=g.id
+ WHERE item.id=$1 AND (member.status<>'draft' OR member.requested_by=$2) GROUP BY g.id`,id,who(r).ID).Scan(&group);err!=nil&&!errors.Is(err,pgx.ErrNoRows){fail(w,503,"Ringkasan kelompok belum tersedia.");return}
+ result["group"]=group
  if who(r).Role=="admin"{
   var snapshot json.RawMessage
   err=a.db.QueryRow(r.Context(),`SELECT jsonb_build_object('effective_on',effective_on,'policy_version',policy_version,
@@ -222,17 +229,18 @@ func (a app) transitionDisposal(w http.ResponseWriter,r *http.Request) {
  if len(q.Note)>2000 { fail(w,422,"Catatan terlalu panjang");return }
  tx,err:=a.db.Begin(r.Context());if err!=nil { fail(w,503,"Transaksi belum bisa dibuka");return }
  defer tx.Rollback(r.Context())
- var old,assetID,owner string
- err=tx.QueryRow(r.Context(),`SELECT status,asset_id,requested_by FROM disposal_requests WHERE id=$1 FOR UPDATE`,id).Scan(&old,&assetID,&owner)
+ var old,assetID,owner string;var staged,accounting bool;var grants []string
+ err=tx.QueryRow(r.Context(),`SELECT status,asset_id,requested_by,staged_review,accounting_review,wbl_disposal_grants($2,asset_id) FROM disposal_requests WHERE id=$1 FOR UPDATE`,id,who(r).ID).Scan(&old,&assetID,&owner,&staged,&accounting,&grants)
  if errors.Is(err,pgx.ErrNoRows) { fail(w,404,"Pengajuan tidak ditemukan");return }
  if err!=nil { fail(w,503,"Pengajuan belum bisa diperiksa");return }
  destinations:=map[string]string{"approve":"approved","reject":"rejected","request_revision":"revision","resubmit":"submitted","cancel":"cancelled","complete":"completed"}
+ destinations["verify"]="pending_approval";if accounting{destinations["verify"]="accounting"};destinations["account"]="pending_approval"
  next,known:=destinations[q.Action]
  if !known {fail(w,422,"Tindakan tidak dikenal");return}
- if !slices.Contains(disposalActions(owner,old,who(r).ID,who(r).Role),q.Action) || (q.Action!="approve" && len([]rune(q.Note))<8) {
+ if !slices.Contains(disposalActions(owner,old,who(r).ID,who(r).Role,staged,grants),q.Action) || (q.Action!="approve" && len([]rune(q.Note))<8) {
   fail(w,409,"Peran, catatan, atau tahap pengajuan tidak sesuai");return
  }
- if next=="approved" || next=="completed" {
+ if next=="approved" || next=="completed" || next=="accounting" || next=="pending_approval" {
   if _,err=tx.Exec(r.Context(),`SELECT d.id FROM documents d JOIN disposal_request_documents x ON x.document_id=d.id WHERE x.request_id=$1 ORDER BY d.id FOR SHARE OF d`,id);err!=nil {fail(w,503,"Bukti belum bisa dikunci");return}
   var stale bool
   err=tx.QueryRow(r.Context(),`SELECT NOT EXISTS(SELECT 1 FROM disposal_request_documents WHERE request_id=$1) OR EXISTS(SELECT 1 FROM disposal_request_documents x
@@ -257,7 +265,7 @@ func (a app) transitionDisposal(w http.ResponseWriter,r *http.Request) {
   err=tx.QueryRow(r.Context(),`SELECT EXISTS(SELECT 1 FROM depreciation_periods
    WHERE locked_at IS NOT NULL AND period_start>=date_trunc('month',$1::date)::date)`,q.EffectiveOn).Scan(&locked)
   if err!=nil||locked { fail(w,409,"Periksa periode penyusutan yang terkunci sebelum realisasi");return }
-  if os.Getenv("WBL_DISPOSAL_POLICY")!="demo-opening-v1" || os.Getenv("VERCEL_ENV")=="production" {fail(w,409,"Kebijakan akuntansi disposal belum diaktifkan untuk lingkungan ini.");return}
+  if !simulationAllowed(r.Context(),tx) {fail(w,409,"Kebijakan akuntansi disposal belum diaktifkan untuk lingkungan ini.");return}
   if q.Costs!=nil && !vehicleMoney.MatchString(*q.Costs){fail(w,422,"Biaya disposal tidak valid");return}
   if q.Method=="dijual" && q.ActualProceeds==nil{fail(w,422,"Isi nilai realisasi penjualan");return}
   if _,err=tx.Exec(r.Context(),`SELECT id FROM assets WHERE id=$1 FOR UPDATE`,assetID);err!=nil{fail(w,503,"Aset belum dapat dikunci");return}
@@ -292,7 +300,7 @@ func (a app) transitionDisposal(w http.ResponseWriter,r *http.Request) {
   if errors.Is(err,errRealizationEvidence) {fail(w,422,err.Error());return}
   if err!=nil {fail(w,503,"Bukti realisasi belum tersimpan");return}
  }
- if next=="approved" {
+ if next=="approved" || next=="accounting" || next=="pending_approval" {
   if _,err=tx.Exec(r.Context(),`INSERT INTO disposal_approval_documents(event_id,document_id,version_id,evidence_category)
     SELECT $1,document_id,version_id,evidence_category FROM disposal_request_documents WHERE request_id=$2`,eventID,id);err!=nil {fail(w,503,"Versi persetujuan belum tersimpan");return}
  }

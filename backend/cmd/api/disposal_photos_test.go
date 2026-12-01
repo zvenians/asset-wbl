@@ -17,7 +17,7 @@ func TestCanUploadDisposalPhoto(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			got := canUploadDisposalPhoto(tc.owner, tc.status, tc.user, tc.role)
+			got := canUploadDisposalPhoto(tc.owner, tc.status, tc.user, tc.role == "admin")
 			if got != tc.want {
 				t.Fatalf("got %t, want %t", got, tc.want)
 			}

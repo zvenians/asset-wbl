@@ -37,6 +37,7 @@ func TestDisposalLifecycle(t *testing.T) {
   return id
  }
  asset=newAsset()
+ t.Setenv("WBL_APP_ENV","local")
  t.Setenv("WBL_DISPOSAL_POLICY","demo-opening-v1")
  t.Setenv("FILE_STORAGE_DIR",t.TempDir())
  tokens:=make(map[string]string)
@@ -95,6 +96,10 @@ func TestDisposalLifecycle(t *testing.T) {
  check(status,http.StatusOK,"revise evidence")
  status,_=call(tokens["staff"],"POST",route,map[string]any{"action":"resubmit","note":"Rincian bukti sudah dicek ulang"})
  check(status,http.StatusOK,"resubmit")
+ for _,step:=range []string{"verify","account"}{
+  stage,_:=call(tokens["admin"],"POST",route,map[string]any{"action":step,"note":"Bukti dan angka telah diperiksa"})
+  check(stage,200,"required "+step)
+ }
  status,_=call(tokens["admin"],"POST",route,map[string]any{"action":"approve"})
  check(status,http.StatusOK,"approval")
  var active bool
@@ -127,7 +132,7 @@ func TestDisposalLifecycle(t *testing.T) {
  var realVersion string
  if err=db.QueryRow(context.Background(),"SELECT id FROM document_versions WHERE document_id=$1",realDoc).Scan(&realVersion);err!=nil{t.Fatal(err)}
  var firstReviewed string
- if err=db.QueryRow(context.Background(),`SELECT version_id FROM disposal_approval_documents x JOIN disposal_events e ON e.id=x.event_id WHERE e.request_id=$1 AND x.document_id=$2`,id,document).Scan(&firstReviewed);err!=nil{t.Fatal(err)}
+ if err=db.QueryRow(context.Background(),`SELECT version_id FROM disposal_approval_documents x JOIN disposal_events e ON e.id=x.event_id WHERE e.request_id=$1 AND x.document_id=$2 LIMIT 1`,id,document).Scan(&firstReviewed);err!=nil{t.Fatal(err)}
  uploadDoc("/api/v1/documents/"+document+"/versions",nil,content)
  finish:=map[string]any{"action":"complete","note":"Bukti realisasi terlampir","effective_on":today,"method":"dihapuskan","realization_versions":[]string{realVersion}}
  status,_=call(tokens["admin"],"POST",route,finish)
@@ -138,6 +143,10 @@ func TestDisposalLifecycle(t *testing.T) {
  check(status,200,"pin revised document")
  status,_=call(tokens["staff"],"POST",route,map[string]any{"action":"resubmit","note":"Versi baru telah dilampirkan"})
  check(status,200,"resubmit revised document")
+ for _,step:=range []string{"verify","account"}{
+  stage,_:=call(tokens["admin"],"POST",route,map[string]any{"action":step,"note":"Bukti dan angka telah diperiksa"})
+  check(stage,200,"required "+step)
+ }
  status,_=call(tokens["admin"],"POST",route,map[string]any{"action":"approve"})
  check(status,200,"approve revised document")
  var versions int

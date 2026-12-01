@@ -18,7 +18,7 @@ func TestDisposalResponsibilities(t *testing.T) {
 		{"draft", "staff", "other", nil},
 		{"submitted", "reporter", "owner", nil},
 	} {
-		if got := disposalActions("owner", tc.status, tc.actor, tc.role); !slices.Equal(got, tc.want) {
+		if got := disposalActions("owner", tc.status, tc.actor, tc.role, false, []string{"approve", "complete"}); !slices.Equal(got, tc.want) {
 			t.Errorf("%s %s %s = %v, want %v", tc.status, tc.role, tc.actor, got, tc.want)
 		}
 	}

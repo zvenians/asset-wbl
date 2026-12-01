@@ -1,3 +1,4 @@
+import {ReportDownloads} from './ReportDownloads';
 import {rupiah} from '../format';
 import {useEffect, useState} from 'react';
 import {Input} from './coss/input';
@@ -44,6 +45,7 @@ export function DisposalAnalytics({read,units,reasons,statuses}:{read:(path:stri
           <SelectPopup>{items.map(i=><SelectItem key={i.value} value={i.value}>{i.label}</SelectItem>)}</SelectPopup></Select></div>;
       })}
     </div>
+    <ReportDownloads kind="disposal" filters={filters}/>
     {error?<p role="alert">{error}</p>:!summary?<p role="status">Memuat ringkasan…</p>:<>
       <dl className="disposal-kpis">{[['Total pengajuan',summary.total],...Object.entries(statuses).map(([key,label])=>[label,summary.statuses[key]??0])].map(([label,n])=>
         <div key={label}><dt>{label}</dt><dd>{n.toLocaleString('id-ID')}</dd></div>)}</dl>

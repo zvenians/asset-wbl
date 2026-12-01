@@ -1,3 +1,4 @@
+import {ReportDownloads} from './ReportDownloads';
 import {useEffect,useState,type FormEvent} from 'react';
 import {Button} from './coss/button';
 import {Input} from './coss/input';
@@ -45,7 +46,7 @@ export default function VerificationWorkspace({api,role,viewer,units}:{api:Api;r
  <OperationRegister title="Sesi pemeriksaan" items={sessions} loading={busy} searchText={s=>s.name+' '+s.unit+' '+s.assigned_name} columns={[
  {name:'Sesi',render:s=><button onClick={()=>choose(s.id)}>{s.name}</button>},{name:'Unit',render:s=>s.unit},{name:'Petugas',render:s=>s.assigned_name},{name:'Progres',render:s=>s.verified+' / '+s.expected},{name:'Tahap',render:s=>states[s.status]}]}/>
  {session&&<section className="verification-detail"><RecordHeader reference={session.unit} title={session.name} status={states[session.status]}/>
- <Facts items={[[ 'Petugas',session.assigned_name],['Target selesai',localDate(session.due_on)],['Belum diperiksa',session.expected-session.verified],['Tidak ditemukan',session.missing],['Lokasi berbeda',session.location_discrepancies],['Kondisi berbeda',session.condition_discrepancies]]}/>
+ <ReportDownloads kind="verification" filters={{session:selected}}/><Facts items={[[ 'Petugas',session.assigned_name],['Target selesai',localDate(session.due_on)],['Belum diperiksa',session.expected-session.verified],['Tidak ditemukan',session.missing],['Lokasi berbeda',session.location_discrepancies],['Kondisi berbeda',session.condition_discrepancies]]}/>
  <OperationRegister title="Aset dalam sesi" items={items} loading={busy} searchText={i=>i.inventory_no+' '+i.name+' '+(i.expected_location??'')} columns={[
  {name:'Inventaris',render:i=><button className="mono" onClick={()=>setObservation({inventory:i.inventory_no,name:i.name,result:i.result??'match',location:i.actual_location??'',condition:i.actual_condition??'',custodian:i.custodian??'',notes:i.notes??''})}>{i.inventory_no}</button>},{name:'Aset',render:i=>i.name},{name:'Lokasi awal',render:i=>i.expected_location??'Belum tercatat'},{name:'Kondisi awal',render:i=>i.expected_condition},{name:'Pemeriksaan',render:i=>i.result?results[i.result]:'Belum diperiksa'}]}/>
  {session.status==='open'&&session.assignee===viewer&&<><form className="verification-form" onSubmit={submit}><h2>Catat pemeriksaan</h2>

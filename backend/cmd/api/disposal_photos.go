@@ -21,11 +21,12 @@ func (a app) addDisposalPhoto(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var owner, status string
-	if a.db.QueryRow(r.Context(), `SELECT requested_by,status FROM disposal_requests WHERE id=$1`, id).Scan(&owner, &status) != nil {
+	var mayRealize bool
+	if a.db.QueryRow(r.Context(), `SELECT requested_by,status,'complete'=ANY(wbl_disposal_grants($2,asset_id)) FROM disposal_requests WHERE id=$1`, id, who(r).ID).Scan(&owner, &status, &mayRealize) != nil {
 		fail(w, 404, "Pengajuan tidak ditemukan")
 		return
 	}
-	if !canUploadDisposalPhoto(owner, status, who(r).ID, who(r).Role) {
+	if !canUploadDisposalPhoto(owner, status, who(r).ID, mayRealize) {
 		fail(w, 403, "Foto tidak dapat ditambahkan pada tahap ini")
 		return
 	}
@@ -55,14 +56,20 @@ func (a app) addDisposalPhoto(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer tx.Rollback(r.Context())
-	if tx.QueryRow(r.Context(), `SELECT requested_by,status FROM disposal_requests WHERE id=$1 FOR UPDATE`, id).Scan(&owner, &status) != nil || !canUploadDisposalPhoto(owner, status, who(r).ID, who(r).Role) {
+	if tx.QueryRow(r.Context(), `SELECT requested_by,status,'complete'=ANY(wbl_disposal_grants($2,asset_id)) FROM disposal_requests WHERE id=$1 FOR UPDATE`, id, who(r).ID).Scan(&owner, &status, &mayRealize) != nil || !canUploadDisposalPhoto(owner, status, who(r).ID, mayRealize) {
 		fail(w, 409, "Status pengajuan telah berubah")
 		return
 	}
- // The request row lock serializes retries and enforces the batch capacity.
- var duplicate *string
- if err=tx.QueryRow(r.Context(),`SELECT min(id::text) FROM disposal_photos WHERE request_id=$1 AND sha256=$2`,id,file.sha256).Scan(&duplicate);err!=nil {fail(w,503,"Foto belum dapat diperiksa");return}
- if duplicate!=nil {respond(w,200,map[string]string{"id":*duplicate});return}
+	// The request row lock serializes retries and enforces the batch capacity.
+	var duplicate *string
+	if err = tx.QueryRow(r.Context(), `SELECT min(id::text) FROM disposal_photos WHERE request_id=$1 AND sha256=$2`, id, file.sha256).Scan(&duplicate); err != nil {
+		fail(w, 503, "Foto belum dapat diperiksa")
+		return
+	}
+	if duplicate != nil {
+		respond(w, 200, map[string]string{"id": *duplicate})
+		return
+	}
 	var count int
 	if tx.QueryRow(r.Context(), `SELECT count(*) FROM disposal_photos WHERE request_id=$1`, id).Scan(&count) != nil {
 		fail(w, 503, "Foto belum bisa dihitung")
@@ -73,18 +80,14 @@ func (a app) addDisposalPhoto(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	purpose := r.FormValue("purpose")
-	if purpose == "" {
-		purpose = "condition"
-	}
-	if status == "approved" {
-		purpose = "realization"
-	} else if purpose != "damage" && purpose != "inspection" && purpose != "identification" && purpose != "condition" {
-		fail(w, 422, "Tujuan foto tidak valid")
+	// Older clients did not collect a purpose. Keep it unknown rather than inferring it from the stage.
+	if purpose != "" && purpose != "damage" && purpose != "inspection" && purpose != "identification" && purpose != "condition" && !(purpose == "realization" && status == "approved") {
+		fail(w, 422, "Tujuan foto tidak sesuai tahap.")
 		return
 	}
 	var photoID string
 	err = tx.QueryRow(r.Context(), `INSERT INTO disposal_photos(request_id,storage_key,filename,mime_type,size_bytes,sha256,caption,uploaded_by,purpose)
- VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING id`, id, file.key, file.name, file.mime, file.size, file.sha256, caption, who(r).ID, purpose).Scan(&photoID)
+ VALUES($1,$2,$3,$4,$5,$6,$7,$8,nullif($9,'')) RETURNING id`, id, file.key, file.name, file.mime, file.size, file.sha256, caption, who(r).ID, purpose).Scan(&photoID)
 	if err != nil {
 		fail(w, 503, "Foto belum bisa dicatat")
 		return
@@ -97,8 +100,8 @@ func (a app) addDisposalPhoto(w http.ResponseWriter, r *http.Request) {
 	respond(w, 201, map[string]string{"id": photoID})
 }
 
-func canUploadDisposalPhoto(owner, status, userID, role string) bool {
-	return (owner == userID && (status == "draft" || status == "submitted" || status == "revision")) || (role == "admin" && owner != userID && status == "approved")
+func canUploadDisposalPhoto(owner, status, userID string, mayRealize bool) bool {
+	return (owner == userID && (status == "draft" || status == "submitted" || status == "revision")) || (mayRealize && owner != userID && status == "approved")
 }
 
 func (a app) listDisposalPhotos(w http.ResponseWriter, r *http.Request) {
@@ -110,7 +113,9 @@ func (a app) listDisposalPhotos(w http.ResponseWriter, r *http.Request) {
 		fail(w, 404, "Pengajuan tidak ditemukan")
 		return
 	}
- if !a.canReadDisposal(w,r,id){return}
+	if !a.canReadDisposal(w, r, id) {
+		return
+	}
 	rows, err := a.db.Query(r.Context(), `SELECT id,caption,filename,created_at FROM disposal_photos WHERE request_id=$1 ORDER BY created_at,id`, id)
 	if err != nil {
 		fail(w, 503, "Foto belum bisa dimuat")
@@ -143,7 +148,9 @@ func (a app) downloadDisposalPhoto(w http.ResponseWriter, r *http.Request) {
 		fail(w, 404, "Foto tidak ditemukan")
 		return
 	}
- if !a.canReadDisposal(w,r,id){return}
+	if !a.canReadDisposal(w, r, id) {
+		return
+	}
 	var key, contentType, name string
 	if a.db.QueryRow(r.Context(), `SELECT storage_key,mime_type,filename FROM disposal_photos WHERE id=$1 AND request_id=$2`, photoID, id).Scan(&key, &contentType, &name) != nil {
 		fail(w, 404, "Foto tidak ditemukan")

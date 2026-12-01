@@ -6,6 +6,14 @@ import (
 	"time"
 )
 
+const disposalAnalyticsFrom = ` FROM disposal_requests d JOIN assets a ON a.id=d.asset_id JOIN business_units u ON u.id=a.unit_id
+ LEFT JOIN disposal_financial_snapshots f ON f.request_id=d.id AND f.asset_id=d.asset_id
+ WHERE (d.status<>'draft' OR d.requested_by=$1)
+ AND (nullif($2,'') IS NULL OR d.created_at >= (nullif($2,'')::date::timestamp AT TIME ZONE 'Asia/Makassar'))
+ AND (nullif($3,'') IS NULL OR d.created_at < ((nullif($3,'')::date+1)::timestamp AT TIME ZONE 'Asia/Makassar'))
+ AND ($4='' OR u.id=nullif($4,'')::uuid) AND ($5='' OR d.reason=$5)
+ AND ($6='' OR d.status=$6)`
+
 func (a app) disposalAnalytics(w http.ResponseWriter, r *http.Request) {
 	if !staff(w, r) {
 		return
@@ -30,13 +38,7 @@ func (a app) disposalAnalytics(w http.ResponseWriter, r *http.Request) {
 	const query = `WITH scope AS MATERIALIZED (
  SELECT d.status,d.reason,u.name AS unit,to_char(d.created_at AT TIME ZONE 'Asia/Makassar','YYYY-MM') AS month,
  f.request_id AS snapshot,f.book_value,f.proceeds,f.costs
- FROM disposal_requests d JOIN assets a ON a.id=d.asset_id JOIN business_units u ON u.id=a.unit_id
- LEFT JOIN disposal_financial_snapshots f ON f.request_id=d.id AND f.asset_id=d.asset_id
- WHERE (d.status<>'draft' OR d.requested_by=$1)
- AND (nullif($2,'') IS NULL OR d.created_at >= (nullif($2,'')::date::timestamp AT TIME ZONE 'Asia/Makassar'))
- AND (nullif($3,'') IS NULL OR d.created_at < ((nullif($3,'')::date+1)::timestamp AT TIME ZONE 'Asia/Makassar'))
- AND ($4='' OR u.id=nullif($4,'')::uuid) AND ($5='' OR d.reason=$5)
- AND ($6='' OR d.status=$6)
+ ` + disposalAnalyticsFrom + `
  ), counts AS (
  SELECT status,reason,unit,month,count(*) AS n FROM scope GROUP BY GROUPING SETS ((status),(reason),(unit),(month))
  ) SELECT jsonb_build_object('total',count(*),

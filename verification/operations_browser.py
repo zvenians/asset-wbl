@@ -105,8 +105,61 @@ with sync_playwright() as pw:
     )
     admin.locator(".verification-detail").scroll_into_view_if_needed()
     admin.screenshot(path=out / "stock-opname.png")
+    for caption,signature in [("Unduh Excel",b"PK"),("Unduh PDF",b"%PDF-")]:
+        with admin.expect_download() as report:
+            admin.locator(".verification-detail").get_by_role("button",name=caption).click()
+        assert report.value.path().read_bytes().startswith(signature)
     print("Stock opname: snapshot, penugasan, selisih, dan tinjauan lulus.", flush=True)
+    nav(admin,"Legalitas")
+    admin.get_by_role("button",name="Tambah berkas").click()
+    property_asset=api.get("assets",params={"kind":"property"}).json()["items"][0]
+    admin.get_by_label("Cari properti").fill(property_asset["inventory_no"])
+    admin.get_by_label("Properti",exact=True).select_option(property_asset["id"])
+    legal=api.get("legal").json()
+    admin.get_by_label("Jenis legalitas",exact=True).select_option(legal["types"][0]["id"])
+    admin.get_by_label("Tahap awal").select_option(legal["stages"][0]["id"])
+    admin.get_by_label("Penanggung jawab",exact=True).select_option(field.get("auth/me").json()["ID"])
+    admin.get_by_label("Tanggal pengurusan").fill("2026-12-01")
+    admin.get_by_label("Nomor dokumen").fill(number)
+    with admin.expect_response(lambda r:r.url.endswith("/legal") and r.request.method=="POST") as created:
+        admin.get_by_role("button",name="Simpan berkas").click()
+    assert created.value.ok,created.value.text()
+    record=created.value.json()
+    with admin.expect_response(lambda r:r.url.endswith("/versions") and r.request.method=="POST") as version:
+        admin.get_by_label("Unggah versi dokumen").set_input_files({"name":"legal-demo.pdf","mimeType":"application/pdf","buffer":b"%PDF-1.4\n%%EOF\n"})
+    assert version.value.ok,version.value.text()
+    assert field.get("documents/"+record["document"]+"/file").status==404
+    admin.get_by_role("button",name="Perbarui tahap").click()
+    dialog=admin.get_by_role("dialog")
+    dialog.get_by_role("combobox").click()
+    admin.get_by_role("option",name=legal["stages"][1]["name"],exact=True).click()
+    dialog.get_by_label("Catatan pengurusan").fill("Dokumen simulasi diperiksa.")
+    with admin.expect_response(lambda r:r.url.endswith("/stage")) as changed:
+        dialog.get_by_role("button",name="Catat perubahan").click()
+    assert changed.value.ok,changed.value.text()
+    expect(admin.get_by_text("Dokumen simulasi diperiksa.",exact=True)).to_be_visible()
+    admin.locator(".verification-detail").scroll_into_view_if_needed()
+    admin.screenshot(path=out/"detail-legalitas.png")
+    # A rejected bulk request must leave no partial draft for its unaffected member.
+    candidate=api.get("assets",params={"q":number}).json()["items"]
+    ids=[row["id"] for row in candidate if row["inventory_no"] in (number,number+"-late")]
+    assert len(ids)==2
+    grouped=field.post("disposals/groups",data={"assets":ids})
+    assert grouped.status==201,grouped.text()
+    group_rows=field.get("disposals",params={"q":grouped.json()["number"]}).json()["items"]
+    assert len(group_rows)==2
+    assert api.get("disposals",params={"q":grouped.json()["number"]}).json()["items"]==[]
+    detail=field.get("disposals/"+group_rows[0]["id"]).json()
+    assert detail["group"]["total"]==2 and detail["group"]["completed"]==0
+    third=create("assets",{**asset,"inventory_no":number+"-third"})
+    assert field.post("disposals/groups",data={"assets":[ids[0],third]}).status==409
+    assert field.post("disposals",data={"asset_id":third,"reason":"lainnya","draft":True}).status==201
+    assert field.get("admin/responsibilities").status==403
+    assert field.get("dashboard").json().get("book_value") is None
+    print("Dua aset satu pengajuan, konflik atomik, pemisahan draf dan data keuangan lulus.",flush=True)
     pages = {
+        "Hak akses":"hak-akses",
+        "Legalitas":"legalitas",
         "Dashboard": "dashboard-operasional",
         "Inventaris": "inventaris-operasional",
         "Tanah dan bangunan": "properti",

@@ -66,6 +66,12 @@ func persistFile(ctx context.Context, key, contentType string, source io.Reader)
 		if json.NewDecoder(response.Body).Decode(&result) != nil || result.URL == "" {
 			return storedFile{}, errors.New("invalid blob response")
 		}
+		if os.Getenv("WBL_APP_ENV") == "management-demo" {
+			parsed, parseErr := url.Parse(result.URL)
+			if parseErr != nil || parsed.Scheme != "https" || parsed.Hostname() != os.Getenv("WBL_PRIVATE_STORE_HOST") {
+				return storedFile{}, errors.New("private store binding does not match")
+			}
+		}
 		hash := sha256.Sum256(body)
 		return storedFile{key: result.URL, size: int64(len(body)), sha256: hex.EncodeToString(hash[:])}, nil
 	}

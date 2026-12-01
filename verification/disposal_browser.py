@@ -96,6 +96,8 @@ with sync_playwright() as pw:
         for i in (128, 230)
     ]
     upload.get_by_label("Pilih foto JPEG atau PNG").set_input_files(photos)
+    for purpose in upload.get_by_label("Tujuan foto",exact=False).all():
+        purpose.select_option("inspection")
     upload.get_by_role("button", name="Unggah file").click()
     expect(upload.get_by_text("2 dari 2 tersimpan", exact=False)).to_be_visible()
     page.screenshot(path=out / "evidence-uploader.png")
@@ -127,6 +129,7 @@ with sync_playwright() as pw:
     upload.get_by_label("Pilih foto JPEG atau PNG").set_input_files(
         {"name": "tertunda.png", "mimeType": "image/png", "buffer": png(1)}
     )
+    upload.get_by_label("Tujuan foto",exact=False).select_option("condition")
     with page.expect_request(lambda r: r.url == url and r.method == "POST"):
         upload.get_by_role("button", name="Unggah file").click()
     page.locator(".disposal-row").filter(has_text=numbers[1]).click()
@@ -176,6 +179,12 @@ with sync_playwright() as pw:
         assert response.value.ok, response.value.text()
         assert response.value.json()["status"] == action
 
+    for action,label,status,text in [("verify","Verifikasi aset","accounting","Review Accounting"),("account","Selesaikan review Accounting","pending_approval","Menunggu persetujuan")]:
+        decision.get_by_label("Tindakan").select_option(action)
+        decision.get_by_label("Catatan").fill("Bukti dan angka telah ditinjau.")
+        decide(status,label)
+        expect(record).to_contain_text(text)
+        record.click()
     decision.get_by_label("Tindakan").select_option("approve")
     decide("approved", "Setujui")
     expect(record).to_contain_text("Disetujui")
@@ -220,6 +229,10 @@ with sync_playwright() as pw:
         lambda r: "/disposals/analytics?" in r.url and "status=completed" in r.url
     ) as filtered:
         admin.get_by_role("option", name="Selesai", exact=True).click()
+    for label,signature in [("Unduh Excel",b"PK"),("Unduh PDF",b"%PDF-")]:
+        with admin.expect_download() as report:
+            analytics.get_by_role("button",name=label).click()
+        assert report.value.path().read_bytes().startswith(signature)
     totals = filtered.value.json()
     assert totals["total"] >= 1 and totals["total"] == totals["statuses"]["completed"]
     assert totals["finance"]["snapshots"] >= 1

@@ -72,3 +72,7 @@ Alur tersedia: pengajuan → permintaan revisi/penolakan/persetujuan oleh admin 
 ### Dokumen kendaraan dan pengingat simulasi
 
 Administrator dapat membuka aset di **Kendaraan** untuk menambahkan STNK atau BPKB dan melihat versi sebelumnya. Lampiran memakai penyimpanan privat. Pada demo, worker membuat pengingat jatuh tempo dokumen dan perpanjangan kendaraan dalam 30 hari kalender WITA. Untuk scheduler eksternal, jalankan `go run ./cmd/worker -once` dari folder `backend` dengan database dan konfigurasi SMTP lingkungan terkait. Mode biasa memproses antrean setiap menit. Pengiriman email tetap mengikuti allowlist demo.
+
+### Lingkungan dan kebijakan disposal
+
+Realisasi simulasi memerlukan `WBL_DISPOSAL_POLICY=demo-opening-v1`. Gunakan `WBL_APP_ENV=local` pada database pengembangan atau `preview` pada preview terisolasi. Alias produksi Vercel untuk demo manajemen memerlukan `WBL_APP_ENV=management-demo`, database dummy tersendiri, store Blob privat tersendiri, dan worker terpisah. Provisioning database demo harus mengisi satu baris `wbl_demo_environment_binding` dengan UUID lingkungan dan hostname store privat. Keduanya harus cocok dengan `WBL_DEMO_ENV_ID` dan `WBL_PRIVATE_STORE_HOST`. Migrasi meninggalkan tabel binding kosong. Gunakan `company-production` untuk perusahaan. Kebijakan simulasi ditolak di sana sampai diputuskan kebijakan Accounting yang resmi.

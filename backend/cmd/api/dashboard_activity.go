@@ -96,7 +96,7 @@ func (a app) dashboard(w http.ResponseWriter, r *http.Request) {
 			hasFilter = true
 		}
 	}
-	args := append(dimensions, who(r).Role, hasFilter, from, to)
+	args := append(dimensions, who(r).Role, hasFilter, from, to,who(r).ID)
 	const query = dashboardScope + `, active AS MATERIALIZED(SELECT * FROM scope WHERE archived_at IS NULL),
  groups AS (SELECT kind,unit_name,condition,category_name,count(*) AS count FROM active GROUP BY GROUPING SETS((kind),(unit_name),(condition),(category_name))),
  recent AS (SELECT action,entity_type AS entity,created_at AS at FROM audit_log log
@@ -106,6 +106,8 @@ func (a app) dashboard(w http.ResponseWriter, r *http.Request) {
  ORDER BY created_at DESC LIMIT 6)
  SELECT jsonb_build_object(
  'simulation',true,'total_assets',(SELECT count(*) FROM active),'vehicles',(SELECT count(*) FROM active WHERE kind='vehicle'),
+ 'verification_expected',(SELECT count(*) FROM verification_items i JOIN verification_sessions vs ON vs.id=i.session_id JOIN scope s ON s.id=i.asset_id WHERE vs.status<>'closed' AND ($7='admin' OR vs.assignee=$11)),
+ 'verification_done',(SELECT count(i.result) FROM verification_items i JOIN verification_sessions vs ON vs.id=i.session_id JOIN scope s ON s.id=i.asset_id WHERE vs.status<>'closed' AND ($7='admin' OR vs.assignee=$11)),
  'open_work_orders',(SELECT count(*) FROM work_orders w JOIN active s ON s.id=w.asset_id WHERE w.status NOT IN ('selesai','ditolak')),
  'open_reports',(SELECT count(*) FROM damage_reports d WHERE status='baru' AND (NOT $8 OR EXISTS(SELECT 1 FROM scope s WHERE s.id=d.asset_id))),
  'due_plans',(SELECT count(*) FROM maintenance_plans p JOIN active s ON s.id=p.asset_id WHERE p.active AND p.next_due<=(now() AT TIME ZONE 'Asia/Makassar')::date+30),
