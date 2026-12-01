@@ -1,3 +1,4 @@
+import {rupiah} from './format';
 import {useEffect,useRef,useState} from 'react';
 import type {FormEvent} from 'react';
 
@@ -17,12 +18,6 @@ function startMonth(date:string){
  if(!date)return '';
  const [year,month,day]=date.split('-').map(Number);
  return new Date(Date.UTC(year,month-1+(day>15?1:0),1)).toISOString().slice(0,7);
-}
-function rupiah(value:string|null|undefined){
- if(value==null)return '—';
- const negative=value.startsWith('-');
- const [whole,fraction='00']=value.replace(/^-/, '').split('.');
- return (negative?'−':'')+'Rp '+BigInt(whole).toLocaleString('id-ID')+','+fraction.padEnd(2,'0').slice(0,2);
 }
 function firstCharge(cost:string,residual:string,months:number){
  const amount=(value:string)=>{

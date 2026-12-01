@@ -1,3 +1,5 @@
+import {rupiah} from './format';
+import {RecordHeader,Facts} from './components/RecordLayout';
 import {useEffect,useRef,useState} from 'react';
 import {getCoreRowModel, useReactTable, type ColumnDef} from '@tanstack/react-table';
 import {Checkbox} from './components/coss/checkbox';
@@ -30,11 +32,6 @@ type Column=typeof columns[number]['key'];
 const defaults:Column[]=['category','unit','location','condition'];
 const label=(v:string)=>v.replaceAll('_',' ').replace(/^./,c=>c.toUpperCase());
 const location=(asset:Partial<Asset>)=>[asset.building,asset.area,asset.location_detail].filter(Boolean).join(' / ');
-function assetValue(value:string){
- const [whole,fraction='']=value.split('.');
- return 'Rp '+BigInt(whole).toLocaleString('id-ID')+','+fraction.padEnd(2,'0');
-}
-
 function storedColumns(){
  try{
   const saved:unknown=JSON.parse(localStorage.getItem('wbl.inventory.columns')??'null');
@@ -55,7 +52,7 @@ export function Inventory({assets,units,unit,query,page,total,loading,failed,can
  const lastPage=Math.max(1,Math.ceil(total/25));
  function value(asset:Asset,key:Column){
   if(key==='location')return location(asset)||'Belum dicatat';
-  if(key==='purchase_cost')return asset.purchase_cost==null?'—':assetValue(asset.purchase_cost);
+  if(key==='purchase_cost')return asset.purchase_cost==null?'—':rupiah(asset.purchase_cost);
   if(key==='condition'||key==='usage_status')return label(asset[key]);
   return asset[key]||'—';
  }
@@ -152,14 +149,12 @@ export function AssetDetail({asset,record,photo,qr,busy,error,onClose,onEdit,onM
  const facts=[
   ['Kategori',asset.category],['Unit bisnis',asset.unit],['Kondisi',label(asset.condition)],
   ['Status',label(asset.usage_status)],['Nomor seri',record?.serial_number],['PIC',details.custodian],
-  ['Harga perolehan',record?.purchase_cost!=null?assetValue(record.purchase_cost):null],
+  ['Harga perolehan',record?.purchase_cost!=null?rupiah(record.purchase_cost):null],
  ];
  return <div className="overlay" onMouseDown={onClose}>
-  <aside className="drawer inventory-detail" ref={panel} tabIndex={-1} role="dialog" aria-modal="true" aria-labelledby="asset-detail-title"
+  <aside className="drawer inventory-detail" ref={panel} tabIndex={-1} role="dialog" aria-modal="true" aria-label={asset.name}
    onMouseDown={event=>event.stopPropagation()} onKeyDown={event=>{if(event.key==='Escape'){event.stopPropagation();onClose()}}}>
-   <header className="asset-detail-heading"><div><p className="tabular">{asset.inventory_no}</p><h2 id="asset-detail-title">{asset.name}</h2></div>
-    <button type="button" className="close" onClick={onClose} aria-label="Tutup detail"><X size={22}/></button>
-   </header>
+   <RecordHeader reference={asset.inventory_no} title={asset.name} status={<button type="button" className="close" onClick={onClose} aria-label="Tutup detail"><X size={22}/></button>}/>
    <div className="asset-detail-tabs" aria-label="Tampilan detail">
     <button aria-pressed={!historyOpen} onClick={()=>setHistoryOpen(false)}>Ringkasan</button>
     <button aria-pressed={historyOpen} onClick={()=>setHistoryOpen(true)}>Riwayat lokasi</button>
@@ -174,7 +169,7 @@ export function AssetDetail({asset,record,photo,qr,busy,error,onClose,onEdit,onM
     {photo?<img className="asset-record-photo" src={photo} alt={'Foto '+asset.name}/>:!busy&&!error&&
      <div className="asset-no-photo"><ImageIcon size={16} aria-hidden="true"/> Belum ada foto</div>}
     <section className="asset-detail-location"><h3>Lokasi saat ini</h3><p>{location(details)||'Lokasi belum dicatat.'}</p></section>
-    <dl>{facts.filter(([,v])=>v).map(([key,value])=><div key={key}><dt>{key}</dt><dd>{value}</dd></div>)}</dl>
+    <Facts items={facts.filter(([,v])=>v).map(([key,value])=>[String(key),value])}/>
     {vehicle}
     {qr&&<details className="asset-detail-qr"><summary>Label QR</summary><div className="qr-label">
      <img src={qr} alt={'QR aset '+asset.inventory_no}/><a href={qr} download={asset.inventory_no+'-qr.png'}>Unduh label QR</a>

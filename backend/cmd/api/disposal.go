@@ -172,29 +172,35 @@ func (a app) disposalDetail(w http.ResponseWriter,r *http.Request) {
  }
  rows.Close()
  if err=rows.Err();err!=nil { fail(w,503,"Bukti belum lengkap");return }
- history,err:=a.db.Query(r.Context(),`SELECT e.from_status,e.to_status,coalesce(e.note,''),e.created_at,u.full_name
- FROM disposal_events e JOIN users u ON u.id=e.actor_id WHERE e.request_id=$1 ORDER BY e.created_at`,id)
+ history,err:=a.db.Query(r.Context(),`SELECT e.id,e.actor_role,e.from_status,e.to_status,coalesce(e.note,''),e.created_at,u.full_name
+ FROM disposal_events e JOIN users u ON u.id=e.actor_id WHERE e.request_id=$1 ORDER BY e.created_at,e.id`,id)
  if err!=nil { fail(w,503,"Riwayat belum bisa dimuat");return }
  defer history.Close()
  events:=[]any{}
  for history.Next() {
-  var from *string;var to,note,actor string;var at time.Time
-  if err=history.Scan(&from,&to,&note,&at,&actor);err!=nil { fail(w,503,"Riwayat belum bisa dibaca");return }
-  events=append(events,map[string]any{"from":from,"to":to,"note":note,"at":at,"actor":actor})
+  var eventID string;var from,actorRole *string;var to,note,actor string;var at time.Time
+  if err=history.Scan(&eventID,&actorRole,&from,&to,&note,&at,&actor);err!=nil { fail(w,503,"Riwayat belum bisa dibaca");return }
+  events=append(events,map[string]any{"id":eventID,"role":actorRole,"from":from,"to":to,"note":note,"at":at,"actor":actor})
  }
  if history.Err()!=nil { fail(w,503,"Riwayat belum lengkap");return }
- approved,err:=a.db.Query(r.Context(),`SELECT d.id,d.title,x.version_id,e.created_at,v.version_no FROM disposal_approval_documents x
+ approved,err:=a.db.Query(r.Context(),`SELECT e.id,d.id,d.title,x.version_id,e.created_at,v.version_no FROM disposal_approval_documents x
  JOIN disposal_events e ON e.id=x.event_id JOIN documents d ON d.id=x.document_id JOIN document_versions v ON v.id=x.version_id
  WHERE e.request_id=$1 AND (d.sensitivity='internal' OR $2='admin') ORDER BY e.created_at DESC,d.title`,id,who(r).Role)
  if err!=nil {fail(w,503,"Bukti persetujuan belum bisa dimuat");return}
  defer approved.Close()
  snapshots:=[]any{}
- for approved.Next(){var doc,title,version string;var at time.Time;var number int
-  if err=approved.Scan(&doc,&title,&version,&at,&number);err!=nil {fail(w,503,"Versi persetujuan belum bisa dibaca");return}
-  snapshots=append(snapshots,map[string]any{"id":doc,"title":title,"version_id":version,"at":at,"version_no":number})
+ for approved.Next(){var eventID,doc,title,version string;var at time.Time;var number int
+  if err=approved.Scan(&eventID,&doc,&title,&version,&at,&number);err!=nil {fail(w,503,"Versi persetujuan belum bisa dibaca");return}
+  snapshots=append(snapshots,map[string]any{"event_id":eventID,"id":doc,"title":title,"version_id":version,"at":at,"version_no":number})
  }
  if approved.Err()!=nil {fail(w,503,"Riwayat persetujuan belum lengkap");return}
  result:=map[string]any{"documents":docs,"events":events,"approved_documents":snapshots}
+ var unit,applicant string
+ var department *string
+ if err=a.db.QueryRow(r.Context(),`SELECT b.name,p.name,u.full_name FROM disposal_requests d JOIN assets a ON a.id=d.asset_id
+ JOIN business_units b ON b.id=a.unit_id LEFT JOIN departments p ON p.id=a.department_id JOIN users u ON u.id=d.requested_by
+ WHERE d.id=$1`,id).Scan(&unit,&department,&applicant);err!=nil{fail(w,503,"Identitas pengajuan belum tersedia");return}
+ result["unit"]=unit;result["department"]=department;result["applicant"]=applicant
  if who(r).Role=="admin"{
   var snapshot json.RawMessage
   err=a.db.QueryRow(r.Context(),`SELECT jsonb_build_object('effective_on',effective_on,'policy_version',policy_version,

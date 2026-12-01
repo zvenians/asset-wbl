@@ -87,6 +87,7 @@ with sync_playwright() as pw:
     review = page.locator(".disposal-review")
     expect(review.get_by_role("heading", name="Lanjutkan draf")).to_be_visible()
     page.screenshot(path=out / "disposal-form.png")
+    review.get_by_role("tab",name="Dokumen dan foto").click()
     upload = review.locator(".disposal-upload").filter(
         has=page.get_by_role("heading", name="Tambah foto bukti")
     )
@@ -151,6 +152,7 @@ with sync_playwright() as pw:
     assert submitted.value.ok, submitted.value.text()
     assert submitted.value.json()["status"] == "submitted"
     page.locator(".disposal-row").filter(has_text=numbers[0]).click()
+    review.get_by_role("tab",name="Riwayat",exact=True).click()
     expect(review.get_by_role("heading", name="Riwayat keputusan")).to_be_visible()
     review.locator(".disposal-timeline").scroll_into_view_if_needed()
     page.screenshot(path=out / "riwayat-keputusan.png")
@@ -195,8 +197,15 @@ with sync_playwright() as pw:
     decide("completed", "Realisasikan")
     expect(record).to_contain_text("Selesai")
     record.click()
+    admin.locator(".disposal-review").scroll_into_view_if_needed()
+    admin.screenshot(path=out / "detail-disposal.png")
+    admin.get_by_role("tab",name="Keuangan",exact=True).click()
     expect(admin.get_by_role("heading", name="Nilai saat realisasi")).to_be_visible()
     assert api.get("assets", params={"q": numbers[0]}).json()["items"] == []
+    expect(admin.locator(".statement-balances")).to_contain_text("Rp1.200.000")
+    admin.locator(".record-statement").scroll_into_view_if_needed()
+    admin.screenshot(path=out / "keuangan-disposal.png")
+    admin.get_by_role("tab",name="Riwayat",exact=True).click()
     admin.locator(".disposal-timeline").scroll_into_view_if_needed()
     admin.screenshot(path=out / "riwayat-keputusan.png")
     print(

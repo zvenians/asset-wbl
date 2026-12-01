@@ -1,3 +1,4 @@
+import {rupiah} from '../format';
 import {useEffect, useState} from 'react';
 import {Input} from './coss/input';
 import {Select, SelectItem, SelectPopup, SelectTrigger, SelectValue} from './coss/select';
@@ -6,7 +7,6 @@ type Labels = Record<string,string>;
 type Counts = Record<string,number>;
 type Summary = {total:number;statuses:Counts;units:Counts;reasons:Counts;months:Counts;
   finance:null|{snapshots:number;book:string|null;proceeds:string|null;costs:string|null}};
-const rupiah = new Intl.NumberFormat('id-ID',{style:'currency',currency:'IDR',maximumFractionDigits:2});
 const monthName = new Intl.DateTimeFormat('id-ID',{month:'short',year:'numeric',timeZone:'UTC'});
 
 function Distribution({title,counts,labels,monthly=false}:{title:string;counts:Counts;labels?:Labels;monthly?:boolean}){
@@ -52,7 +52,7 @@ export function DisposalAnalytics({read,units,reasons,statuses}:{read:(path:stri
         <Distribution title="Bulan pengajuan" counts={summary.months} monthly/></div>}
       {summary.finance&&<section><h3>Nilai saat realisasi</h3><p>{summary.finance.snapshots} snapshot keuangan simulasi dalam pilihan ini</p>
         <dl className="disposal-kpis">{([['book','Nilai buku'],['proceeds','Hasil aktual tercatat'],['costs','Biaya tercatat']] as const).map(([key,label])=>{
-          const value=summary.finance![key];return <div key={key}><dt>{label}</dt><dd>{value===null?'—':rupiah.format(Number(value))}</dd></div>;
+          const value=summary.finance![key];return <div key={key}><dt>{label}</dt><dd>{value===null?'—':rupiah(value)}</dd></div>;
         })}</dl></section>}
     </>}
   </section>;
