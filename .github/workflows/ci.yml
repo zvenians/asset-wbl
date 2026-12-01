@@ -147,6 +147,7 @@ jobs:
           cd ..
           python verification/login_browser.py
           python verification/disposal_browser.py
+          python verification/operations_browser.py
       - uses: actions/upload-artifact@v4
         if: always()
         with:

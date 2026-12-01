@@ -10,6 +10,7 @@ import (
 
 func registerOperations(r chi.Router, a app) {
 	registerDisposals(r, a)
+	registerVerification(r, a)
 	r.Get("/api/v1/storage/limits", uploadLimits)
 	r.Put("/api/v1/assets/{id}", a.updateAsset)
 	r.Post("/api/v1/assets/{id}/transfer", a.transferAsset)

@@ -73,9 +73,17 @@ with sync_playwright() as pw:
                 chart.get_by_label("Unit bisnis", exact=True).click()
                 with page.expect_response(
                     lambda r: "/dashboard/activity?" in r.url
-                ) as filtered:
+                ) as filtered, page.expect_response(lambda r: "/api/v1/dashboard?" in r.url) as summary:
                     page.get_by_role("option", name="Developer", exact=True).click()
                 assert filtered.value.ok and filtered.value.json()
+                assert summary.value.ok,summary.value.text()
+                totals=summary.value.json()
+                assert [row["name"] for row in totals["units"]]==["Developer"]
+                assert totals["total_assets"]==totals["units"][0]["count"]
+                expect(page.locator(".metric-assets .metric-number")).to_have_text(str(totals["total_assets"]))
+                months=[row["month"] for row in filtered.value.json()]
+                indices=[int(month[:4])*12+int(month[5:]) for month in months]
+                assert indices==list(range(indices[0],indices[-1]+1))
                 expect(chart.get_by_label("Unit bisnis", exact=True)).to_contain_text(
                     "Developer"
                 )

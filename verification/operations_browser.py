@@ -1,0 +1,148 @@
+"""Exercise a complete stocktake in a disposable local database and inspect operational layouts."""
+
+import os
+from pathlib import Path
+from urllib.parse import urlparse
+from uuid import uuid4
+from playwright.sync_api import sync_playwright, expect
+
+base = os.environ["WBL_LOCAL_TEST_URL"]
+if urlparse(base).hostname not in ("localhost", "127.0.0.1"):
+    raise ValueError("Requires a local test server")
+out = Path(__file__).resolve().parent / "screenshots"
+with sync_playwright() as pw:
+    browser = pw.chromium.launch(executable_path=os.getenv("CHROMIUM_PATH"))
+
+    def login(role):
+        page = browser.new_page(viewport={"width": 1366, "height": 768})
+        page.goto(base)
+        page.get_by_label("Email", exact=True).fill(role + "@demo.wbl.test")
+        page.get_by_label("Kata sandi", exact=True).fill(
+            "Demo" + role.title() + "!2026"
+        )
+        page.get_by_role("button", name="Masuk", exact=True).click()
+        expect(page.get_by_role("heading", name="Ringkasan aset")).to_be_visible()
+        api = pw.request.new_context(
+            base_url=base + "/api/v1/",
+            extra_http_headers={
+                "Authorization": "Bearer "
+                + page.evaluate("sessionStorage.getItem('wbl_token')")
+            },
+        )
+        return page, api
+
+    admin, api = login("admin")
+    staff, field = login("staff")
+    unit = api.get("master/units").json()[0]
+    category = api.get("master/categories").json()[0]
+    number = "OP-" + uuid4().hex[:9]
+
+    def create(path, body):
+        response = api.post(path, data=body)
+        assert response.ok, response.text()
+        return response.json()["id"]
+
+    location = create("locations", {"name": number, "unit_id": unit["id"]})
+    asset = {
+        "name": "Meja pemeriksaan",
+        "inventory_no": number,
+        "category_id": category["id"],
+        "unit_id": unit["id"],
+        "location_id": location,
+    }
+    create("assets", asset)
+
+    def nav(page, name):
+        page.get_by_role("navigation", name="Navigasi utama").get_by_role(
+            "button", name=name, exact=True
+        ).click()
+
+    nav(admin, "Stock opname")
+    admin.get_by_role("button", name="Buat sesi").click()
+    admin.get_by_label("Nama sesi").fill(number)
+    admin.get_by_label("Unit bisnis", exact=True).select_option(unit["id"])
+    admin.get_by_label("Lokasi dan turunannya").select_option(location)
+    admin.get_by_label("Petugas", exact=True).select_option(
+        field.get("auth/me").json()["ID"]
+    )
+    admin.get_by_label("Tanggal mulai").fill("2026-12-01")
+    admin.get_by_label("Target selesai").fill("2026-12-31")
+    with admin.expect_response(
+        lambda r: (
+            r.url.endswith("/verification/sessions") and r.request.method == "POST"
+        )
+    ) as response:
+        admin.get_by_role("button", name="Mulai pemeriksaan").click()
+    assert response.value.ok, response.value.text()
+    session = response.value.json()["id"]
+    assert response.value.json()["expected"] == 1
+    create("assets", {**asset, "inventory_no": number + "-late"})
+    assert len(api.get("verification/sessions/" + session).json()["items"]) == 1
+    nav(staff, "Stock opname")
+    staff.get_by_role("button", name=number, exact=True).click()
+    staff.get_by_label("Nomor inventaris atau isi QR").fill("WBL-ASSET:" + number)
+    staff.get_by_label("Hasil", exact=True).select_option("location")
+    staff.get_by_label("Lokasi aktual").fill("Ruang arsip")
+    staff.get_by_label("Catatan", exact=True).fill("Meja ditemukan di ruang arsip.")
+    with staff.expect_response(lambda r: r.url.endswith("/observation")) as observation:
+        staff.get_by_role("button", name="Simpan hasil").click()
+    assert observation.value.ok, observation.value.text()
+    staff.get_by_role("button", name="Ajukan tinjauan").click()
+    expect(staff.get_by_text("Menunggu tinjauan", exact=True).first).to_be_visible()
+    admin.reload()
+    nav(admin, "Stock opname")
+    admin.get_by_role("button", name=number, exact=True).click()
+    admin.get_by_label("Catatan tinjauan").fill(
+        "Selisih lokasi ditinjau. Perlu mutasi terpisah."
+    )
+    admin.get_by_role("button", name="Tutup sesi").click()
+    expect(admin.get_by_text("Selesai", exact=True).first).to_be_visible()
+    assert (
+        api.get("verification/sessions/" + session).json()["items"][0][
+            "expected_location"
+        ]
+        == number
+    )
+    admin.locator(".verification-detail").scroll_into_view_if_needed()
+    admin.screenshot(path=out / "stock-opname.png")
+    print("Stock opname: snapshot, penugasan, selisih, dan tinjauan lulus.", flush=True)
+    pages = {
+        "Dashboard": "dashboard-operasional",
+        "Inventaris": "inventaris-operasional",
+        "Tanah dan bangunan": "properti",
+        "Kendaraan": "kendaraan",
+        "Lokasi aset": "pemetaan",
+        "Perawatan": "perawatan",
+        "Laporan insiden": "insiden",
+        "Penyusutan": "penyusutan",
+        "Revaluasi": "revaluasi",
+        "Dokumen": "dokumen",
+        "Notifikasi": "notifikasi",
+        "Pengguna": "pengguna",
+        "Riwayat aktivitas": "audit",
+        "Disposal": "disposal",
+        "Stock opname": "stock-opname-register",
+    }
+    for name, file in pages.items():
+        admin.set_viewport_size({"width": 1366, "height": 768})
+        nav(admin, name)
+        expect(admin.locator("main h1")).to_have_text(
+            "Ringkasan aset" if name == "Dashboard" else name
+        )
+        admin.evaluate("document.fonts.ready")
+        admin.evaluate("window.scrollTo(0,0)")
+        for width in [1920, 1440, 1366, 1024, 768, 390]:
+            admin.set_viewport_size(
+                {"width": width, "height": 844 if width == 390 else 768}
+            )
+            assert admin.evaluate("document.documentElement.scrollWidth<=innerWidth"), (
+                name,
+                width,
+                admin.evaluate("document.documentElement.scrollWidth"),
+            )
+            if width == 1366:
+                admin.screenshot(path=out / (file + ".png"), animations="disabled")
+            if width == 390 and name == "Stock opname":
+                admin.screenshot(path=out / "stock-opname-mobile.png")
+    print("Lebar halaman operasional lulus.", flush=True)
+    browser.close()
