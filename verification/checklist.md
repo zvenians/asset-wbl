@@ -5,20 +5,28 @@ Kotak kosong menandai persyaratan yang masih memerlukan implementasi atau verifi
 
 ## Hasil pengujian perapian produk
 
-Basis pekerjaan ini adalah `ecf6df7` pada PR #3. Migrasi maju kini mencapai **00026**. Tabel berikut mencatat cakupan yang berhasil diuji pada PostgreSQL 17 dan penyimpanan lokal privat dengan akun simulasi.
+Basis pekerjaan ini adalah `ecf6df7` pada PR #3. Migrasi maju kini mencapai **00028**. Tabel berikut mencatat cakupan yang berhasil diuji pada PostgreSQL 17 dan penyimpanan lokal privat dengan akun simulasi.
 
 | Area | Hasil yang dapat diperiksa | Pekerjaan terbuka |
 |---|---|---|
-| Tampilan | Kedua aplikasi memuat Instrument Sans dan Source Code Pro lokal. Nilai rupiah, tab detail, panel keuangan, dan linimasa memakai pola bersama. Perbandingan visual dengan screenshot sebelum perubahan dipakai untuk mengoreksi susunan informasi dan angka. | Perluasan komponen Coss, Animate dan Inspira, formulir lama, serta inspeksi detail di semua ukuran. |
+| Tampilan | Kedua aplikasi memuat Instrument Sans dan Source Code Pro lokal. Nilai rupiah, tab detail, panel keuangan, dan linimasa memakai pola bersama. Perbandingan visual dengan screenshot sebelum perubahan dipakai untuk mengoreksi susunan informasi dan angka. | Portal memakai NumberTicker Inspira untuk hitungan laporan dan menghormati reduced motion. Tersisa formulir lama, serta inspeksi detail di semua ukuran. |
 | Dashboard dan register | Filter dimensi terpusat mengubah KPI dan seri pergerakan bulanan dengan bulan kosong. Register menyimpan tampilan pengguna. | Drill-down dan filter tabel aset terbaru, filter dan pagination server lintas register. |
-| Stock opname | Chromium menguji snapshot tetap setelah penambahan aset, penugasan, input isi QR, temuan lokasi, tinjauan, serta unduhan PDF dan XLSX. | Kamera, foto lapangan, rekonsiliasi ke proses perubahan aset dan rincian progres lokasi. |
+| Stock opname | Chromium menguji snapshot tetap setelah penambahan aset, penugasan, pemindaian QR dari aliran video canvas di Chromium, penolakan izin kamera, input manual, temuan lokasi, tinjauan, foto privat per aset dengan deduplikasi dan penguncian pascatinjauan, serta unduhan PDF dan XLSX. | Uji kamera perangkat lapangan, rekonsiliasi ke proses perubahan aset dan rincian progres lokasi. |
 | Legalitas dan lokasi | Pengujian membuat berkas legal properti, mengunggah dokumen privat, mengubah tahap dan memeriksa penolakan unduh sebagai staf. Pohon lokasi mendukung turunan. | Riwayat lengkap perpanjangan kendaraan dan pengujian pengingat pada scheduler yang terpasang. |
 | Disposal | Chromium menguji pengajuan dua aset, konflik atomik, privasi draf, bukti, tinjauan aset, Accounting, persetujuan, realisasi, arsip serta ekspor PDF/XLSX. Hak keputusan dapat diberi batas unit dan departemen. | Review independen lintas semua peran nyata, cakupan organisasi di semua API, rekonsiliasi historis serta keputusan kebijakan WBL. |
-| Operasi | Register perawatan, laporan insiden, dokumen, dan notifikasi menggunakan pencarian serta tata letak tabel bersama. | Checklist pelaksanaan, bukti dan rujukan perawatan ke disposal, preferensi notifikasi, konfirmasi provider dan operasi worker. |
-| Pemulihan | Latihan pg_dump/pg_restore ke database terpisah menghasilkan 433 aset, 42 permintaan disposal, 15 snapshot finansial dan 85 versi dokumen di sumber serta hasil pemulihan. 35 objek lokal cocok dengan SHA-256. 71 referensi pengujian tidak memiliki objek di direktori fixture ini. | Uji ulang dari backup penyimpanan lengkap dan konfirmasi waktu pemulihan di lingkungan tujuan. |
-| Penerimaan | Tiga skrip Chromium berjalan pada server lokal. Register operasional diperiksa untuk overflow pada 1920, 1440, 1366, 1024, 768 dan 390 px. | Firefox, WebKit, audit keyboard dan kontras per alur, preview eksternal, provider, CI kepala cabang terbaru dan rilis. |
+| Operasi | Laporan insiden yang diterima dapat membuka formulir disposal dengan aset, jenis, uraian dan referensi asli. Penerima notifikasi review Accounting, persetujuan dan realisasi mengikuti hak keputusan dan lingkup aset. | Checklist pelaksanaan, bukti dan rujukan perawatan ke disposal, preferensi notifikasi, konfirmasi provider dan operasi worker. |
+| Pemulihan | Latihan pg_dump/pg_restore ke database terpisah menghasilkan 433 aset, 42 permintaan disposal, 15 snapshot finansial dan 85 versi dokumen di sumber serta hasil pemulihan. 35 objek lokal cocok dengan SHA-256. 71 referensi pengujian tidak memiliki objek di direktori fixture ini. | Latihan kedua memakai fixture browser baru dan penyimpanan lengkap. Hasil pemulihan berisi 375 aset, 5 permintaan, 1 snapshot finansial, 1 foto pemeriksaan. Sembilan dari sembilan objek memiliki SHA-256 yang cocok. Durasi pemulihan di hosting tujuan belum diketahui. |
+| Penerimaan | Tiga skrip Chromium berjalan pada server lokal. Register operasional diperiksa untuk overflow pada 1920, 1440, 1366, 1024, 768 dan 390 px. | Matriks CI dikonfigurasi untuk Chromium, Firefox dan WebKit. Unduhan mesin Playwright tambahan diblokir HTTP 403 di lingkungan lokal. Tersisa hasil CI lintas browser, audit keyboard dan kontras per alur, preview eksternal, provider, CI kepala cabang terbaru dan rilis. |
 
 Bukti tersimpan dalam [uji operasi](operations_browser.py), [uji disposal](disposal_browser.py), [uji dashboard dan login](login_browser.py), [tes backend](../backend/cmd/api/disposal_integration_test.go) dan [screenshot Chromium](screenshots/). Bagian A–L di bawah menyimpan checklist awal. Gerbang penerimaan produk dan produksi masih terbuka.
+
+### Prosedur latihan pemulihan
+
+1. Gunakan sumber simulasi terisolasi, hentikan perubahan selama penyalinan, dan siapkan database tujuan kosong serta direktori privat baru.
+2. Simpan dump PostgreSQL format kustom dengan `pg_dump -Fc`. Salin direktori file privat atau cadangan objek berversi yang konsisten pada waktu yang sama. Batasi akses ke operator pemulihan.
+3. Pulihkan dump dengan `pg_restore --exit-on-error` ke database tujuan. Bandingkan jumlah aset, permintaan disposal, snapshot dan versi bukti.
+4. Untuk setiap referensi dalam `document_versions`, `disposal_photos` dan `verification_photos`, baca byte objek pada salinan penyimpanan, hitung SHA-256, lalu cocokkan dengan checksum database. Catat referensi yang hilang dan uji hak unduh staf pada lingkungan hasil pemulihan.
+5. Simpan hasil latihan tanpa data privat. Hapus artefak sementara sesuai kebijakan retensi yang disetujui. Latihan lokal ini menggunakan direktori privat dan database uji terpisah.
 
 ## Checkpoint awal, sebelum perapian produk
 

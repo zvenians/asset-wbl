@@ -2,6 +2,7 @@
 
 import binascii
 import os
+from browser_engine import launch
 from pathlib import Path
 import struct
 from urllib.parse import urlparse
@@ -33,7 +34,7 @@ if urlparse(base).hostname not in ("localhost", "127.0.0.1"):
     raise ValueError("Use a disposable database on a local server.")
 out = Path(__file__).resolve().parent / "screenshots"
 with sync_playwright() as pw:
-    browser = pw.chromium.launch(executable_path=os.getenv("CHROMIUM_PATH"))
+    browser = launch(pw)
     page = browser.new_page(
         viewport={"width": 1366, "height": 768}, reduced_motion="reduce"
     )
@@ -103,6 +104,7 @@ with sync_playwright() as pw:
     page.screenshot(path=out / "evidence-uploader.png")
     ids = api.get("disposals/" + draft + "/photos").json()
     assert len(ids) == 2
+    assert all(photo["purpose"] == "inspection" for photo in ids)
     page.route(
         "**/photos/" + ids[0]["id"] + "?size=thumbnail",
         lambda route: route.fulfill(status=404, body="{}"),

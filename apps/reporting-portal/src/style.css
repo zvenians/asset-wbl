@@ -25,3 +25,5 @@ header{height:82px}.portal-brand img{width:92px;height:60px;flex:none}
 .portal-password{position:relative}.portal-password input{padding-right:110px}.portal-password button{position:absolute;right:0;top:0;height:100%;padding-inline:12px;font-size:12px;color:var(--color-primary)}
 .portal-entry label[for=portal-password]{margin-bottom:7px}
 @media(max-width:760px){.portal-entry{display:block}.portal-entry .intro{min-height:190px;margin-bottom:28px}.portal-entry .panel{padding:18px 0}}
+
+.report-count{font-size:1rem;font-weight:500;color:var(--text-secondary,#536074);font-variant-numeric:tabular-nums}.report-count-accessible{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}

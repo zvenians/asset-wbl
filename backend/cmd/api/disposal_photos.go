@@ -60,13 +60,23 @@ func (a app) addDisposalPhoto(w http.ResponseWriter, r *http.Request) {
 		fail(w, 409, "Status pengajuan telah berubah")
 		return
 	}
+	purpose := r.FormValue("purpose")
+	// Older clients did not collect a purpose. Keep it unknown rather than inferring it from the stage.
+	if purpose != "" && purpose != "damage" && purpose != "inspection" && purpose != "identification" && purpose != "condition" && !(purpose == "realization" && status == "approved") {
+		fail(w, 422, "Tujuan foto tidak sesuai tahap.")
+		return
+	}
 	// The request row lock serializes retries and enforces the batch capacity.
-	var duplicate *string
-	if err = tx.QueryRow(r.Context(), `SELECT min(id::text) FROM disposal_photos WHERE request_id=$1 AND sha256=$2`, id, file.sha256).Scan(&duplicate); err != nil {
+	var duplicate, previousPurpose *string
+	if err = tx.QueryRow(r.Context(), `SELECT min(id::text),min(purpose) FROM disposal_photos WHERE request_id=$1 AND sha256=$2`, id, file.sha256).Scan(&duplicate, &previousPurpose); err != nil {
 		fail(w, 503, "Foto belum dapat diperiksa")
 		return
 	}
 	if duplicate != nil {
+		if purpose != "" && (previousPurpose == nil || purpose != *previousPurpose) {
+			fail(w, 409, "File ini sudah tercatat dengan tujuan berbeda.")
+			return
+		}
 		respond(w, 200, map[string]string{"id": *duplicate})
 		return
 	}
@@ -77,12 +87,6 @@ func (a app) addDisposalPhoto(w http.ResponseWriter, r *http.Request) {
 	}
 	if count >= 20 {
 		fail(w, 422, "Maksimal 20 foto per pengajuan")
-		return
-	}
-	purpose := r.FormValue("purpose")
-	// Older clients did not collect a purpose. Keep it unknown rather than inferring it from the stage.
-	if purpose != "" && purpose != "damage" && purpose != "inspection" && purpose != "identification" && purpose != "condition" && !(purpose == "realization" && status == "approved") {
-		fail(w, 422, "Tujuan foto tidak sesuai tahap.")
 		return
 	}
 	var photoID string
@@ -116,7 +120,7 @@ func (a app) listDisposalPhotos(w http.ResponseWriter, r *http.Request) {
 	if !a.canReadDisposal(w, r, id) {
 		return
 	}
-	rows, err := a.db.Query(r.Context(), `SELECT id,caption,filename,created_at FROM disposal_photos WHERE request_id=$1 ORDER BY created_at,id`, id)
+	rows, err := a.db.Query(r.Context(), `SELECT id,caption,filename,created_at,purpose FROM disposal_photos WHERE request_id=$1 ORDER BY created_at,id`, id)
 	if err != nil {
 		fail(w, 503, "Foto belum bisa dimuat")
 		return
@@ -126,11 +130,12 @@ func (a app) listDisposalPhotos(w http.ResponseWriter, r *http.Request) {
 	for rows.Next() {
 		var photoID, caption, name string
 		var created time.Time
-		if rows.Scan(&photoID, &caption, &name, &created) != nil {
+		var purpose *string
+		if rows.Scan(&photoID, &caption, &name, &created, &purpose) != nil {
 			fail(w, 503, "Foto belum bisa dibaca")
 			return
 		}
-		photos = append(photos, map[string]any{"id": photoID, "caption": caption, "filename": name, "created_at": created})
+		photos = append(photos, map[string]any{"id": photoID, "caption": caption, "filename": name, "created_at": created, "purpose": purpose})
 	}
 	if rows.Err() != nil {
 		fail(w, 503, "Foto belum bisa dibaca")

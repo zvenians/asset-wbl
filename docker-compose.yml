@@ -4,6 +4,8 @@ x-demo-runtime: &demo-runtime
   profiles: ["app"]
   environment: &demo-environment
     DATABASE_URL: postgres://wbl:${POSTGRES_PASSWORD:-local-demo-only}@db:5432/wbl?sslmode=disable
+    WBL_APP_ENV: local
+    WBL_DISPOSAL_POLICY: ${WBL_DISPOSAL_POLICY:-}
     SMTP_HOST: mail
     SMTP_PORT: "1025"
     DEMO_EMAIL_ALLOWLIST: admin@demo.wbl.test

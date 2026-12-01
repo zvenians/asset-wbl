@@ -1,6 +1,9 @@
 """Exercise a complete stocktake in a disposable local database and inspect operational layouts."""
 
+import base64
 import os
+import subprocess
+from browser_engine import launch
 from pathlib import Path
 from urllib.parse import urlparse
 from uuid import uuid4
@@ -11,8 +14,7 @@ if urlparse(base).hostname not in ("localhost", "127.0.0.1"):
     raise ValueError("Requires a local test server")
 out = Path(__file__).resolve().parent / "screenshots"
 with sync_playwright() as pw:
-    browser = pw.chromium.launch(executable_path=os.getenv("CHROMIUM_PATH"))
-
+    browser = launch(pw)
     def login(role):
         page = browser.new_page(viewport={"width": 1366, "height": 768})
         page.goto(base)
@@ -50,13 +52,23 @@ with sync_playwright() as pw:
         "unit_id": unit["id"],
         "location_id": location,
     }
-    create("assets", asset)
+    asset_id = create("assets", asset)
 
     def nav(page, name):
         page.get_by_role("navigation", name="Navigasi utama").get_by_role(
             "button", name=name, exact=True
         ).click()
 
+    incident = create("reports", {"asset_id":asset_id, "location":number, "urgency":"tinggi",
+                                   "incident_type":"loss", "description":"Meja belum ditemukan di " + number})
+    accepted = api.post("reports/" + incident + "/review",data={"accept":True,"incident_type":"loss"})
+    assert accepted.ok, accepted.text()
+    admin.reload()
+    nav(admin, "Laporan insiden")
+    admin.get_by_role("row").filter(has_text="Meja belum ditemukan di " + number).get_by_role("button",name="Ajukan disposal").click()
+    expect(admin.get_by_label("Uraian",exact=True)).to_have_value("Meja belum ditemukan di " + number)
+    expect(admin.get_by_role("combobox",name="Laporan kehilangan",exact=True)).to_have_value(incident)
+    expect(admin.get_by_role("combobox",name="Alasan",exact=True)).to_have_value("hilang")
     nav(admin, "Stock opname")
     admin.get_by_role("button", name="Buat sesi").click()
     admin.get_by_label("Nama sesi").fill(number)
@@ -80,15 +92,56 @@ with sync_playwright() as pw:
     assert len(api.get("verification/sessions/" + session).json()["items"]) == 1
     nav(staff, "Stock opname")
     staff.get_by_role("button", name=number, exact=True).click()
-    staff.get_by_label("Nomor inventaris atau isi QR").fill("WBL-ASSET:" + number)
+    inventory_input = staff.get_by_label("Nomor inventaris atau isi QR")
+    staff.evaluate("""() => { navigator.mediaDevices.getUserMedia = async () => {
+        throw new DOMException('Denied', 'NotAllowedError');
+    }}""")
+    staff.get_by_role("button", name="Pindai QR").click()
+    expect(staff.get_by_text("Kamera tidak tersedia.", exact=False)).to_be_visible()
+    inventory_input.fill(number)
+    inventory_input.fill("")
+    qr_image = subprocess.check_output(
+        ["node", "-e", "require('qrcode').toDataURL(process.argv[1],{width:320}).then(console.log)", "WBL-ASSET:" + number],
+        cwd=out.parents[1] / "apps/workspace", text=True,
+    ).strip()
+    staff.evaluate("""async (url) => {
+        const image = new Image(); image.src = url; await image.decode();
+        const canvas = document.createElement('canvas');
+        canvas.width = canvas.height = 320;
+        const context = canvas.getContext('2d');
+        navigator.mediaDevices.getUserMedia = async () => {
+            const stream = canvas.captureStream(10);
+            requestAnimationFrame(() => context.drawImage(image,0,0));
+            window.testCameraTrack = stream.getVideoTracks()[0];
+            return stream;
+        };
+    }""", qr_image)
+    staff.get_by_role("button", name="Pindai QR").click()
+    expect(inventory_input).to_have_value(number)
+    staff.wait_for_function("window.testCameraTrack.readyState === 'ended'")
     staff.get_by_label("Hasil", exact=True).select_option("location")
     staff.get_by_label("Lokasi aktual").fill("Ruang arsip")
     staff.get_by_label("Catatan", exact=True).fill("Meja ditemukan di ruang arsip.")
     with staff.expect_response(lambda r: r.url.endswith("/observation")) as observation:
         staff.get_by_role("button", name="Simpan hasil").click()
     assert observation.value.ok, observation.value.text()
+    staff.get_by_role("button",name="Tambah foto",exact=True).click()
+    sample = base64.b64decode(qr_image.split(",",1)[1])
+    field_file = {"name":"pemeriksaan.png","mimeType":"image/png","buffer":sample}
+    staff.get_by_label("Foto pemeriksaan").set_input_files(field_file)
+    staff.get_by_role("button",name="Simpan foto").click()
+    expect(staff.get_by_role("button",name="Lihat 1 foto")).to_be_visible()
+    item = field.get("verification/sessions/"+session).json()["items"][0]["id"]
+    photo_path = "verification/items/"+item+"/photos"
+    photos = field.get(photo_path).json()
+    stored = photo_path+"/"+photos[0]["id"]
+    assert api.get(stored).body() == sample
+    assert api.post(photo_path,multipart={"file":field_file}).status == 403
+    assert field.post(photo_path,multipart={"file":field_file}).status == 200
+    assert len(field.get(photo_path).json()) == 1
     staff.get_by_role("button", name="Ajukan tinjauan").click()
     expect(staff.get_by_text("Menunggu tinjauan", exact=True).first).to_be_visible()
+    assert field.post(photo_path,multipart={"file":field_file}).status == 403
     admin.reload()
     nav(admin, "Stock opname")
     admin.get_by_role("button", name=number, exact=True).click()

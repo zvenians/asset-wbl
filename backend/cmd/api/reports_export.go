@@ -21,7 +21,7 @@ type reportSheet struct {
 	rows          [][]string
 }
 
-var resultNames = map[string]string{"match": "Sesuai", "missing": "Tidak ditemukan", "location": "Lokasi berbeda", "condition": "Kondisi berbeda", "correction": "Data perlu diperbaiki", "unregistered": "Belum terdaftar", "draft": "Draf", "submitted": "Menunggu pemeriksaan", "revision": "Perlu revisi", "approved": "Disetujui", "completed": "Selesai", "rejected": "Ditolak", "cancelled": "Dibatalkan"}
+var resultNames = map[string]string{"match": "Sesuai", "missing": "Tidak ditemukan", "location": "Lokasi berbeda", "condition": "Kondisi berbeda", "correction": "Data perlu diperbaiki", "unregistered": "Belum terdaftar", "draft": "Draf", "submitted": "Menunggu pemeriksaan", "accounting": "Review Accounting", "pending_approval": "Menunggu persetujuan", "revision": "Perlu revisi", "approved": "Disetujui", "completed": "Selesai", "rejected": "Ditolak", "cancelled": "Dibatalkan"}
 
 func rupiahText(s string) string {
 	if s == "" {
@@ -173,7 +173,22 @@ func (s reportSheet) pdf(buf *bytes.Buffer) error {
 	pdf.SetAutoPageBreak(false, 12)
 	pdf.AddUTF8FontFromBytes("Instrument", "", reportFont)
 	pdf.SetFont("Instrument", "", 10)
-	width := 273 / float64(len(s.columns))
+	widths := make([]float64, len(s.columns))
+	for i := range widths {
+		widths[i] = 273 / float64(len(widths))
+	}
+	if s.columns[0] == "Pengajuan" {
+		widths = []float64{38, 46, 56, 48, 50, 35}
+		if len(s.columns) == 9 {
+			widths = []float64{41, 35, 34, 28, 28, 23, 29, 29, 26}
+		}
+	}
+	alignment := func(i int) string {
+		if s.columns[0] == "Pengajuan" && i >= 6 {
+			return "R"
+		}
+		return "L"
+	}
 	lineHeight := 4.4
 	pdf.SetHeaderFunc(func() {
 		pdf.SetTextColor(54, 89, 217)
@@ -185,8 +200,8 @@ func (s reportSheet) pdf(buf *bytes.Buffer) error {
 		pdf.SetFontSize(9)
 		pdf.CellFormat(0, 7, fmt.Sprintf("%s   ·   %d catatan   ·   Data simulasi", s.period, len(s.rows)), "", 1, "L", false, 0, "")
 		pdf.SetFillColor(237, 241, 255)
-		for _, name := range s.columns {
-			pdf.CellFormat(width, 7, name, "", 0, "L", true, 0, "")
+		for i, name := range s.columns {
+			pdf.CellFormat(widths[i], 7, name, "", 0, alignment(i), true, 0, "")
 		}
 		pdf.Ln(-1)
 	})
@@ -200,7 +215,7 @@ func (s reportSheet) pdf(buf *bytes.Buffer) error {
 		cells := make([][]string, len(row))
 		lines := 1
 		for j, value := range row {
-			cells[j] = pdf.SplitText(value, width-3)
+			cells[j] = pdf.SplitText(value, widths[j]-2)
 			lines = max(lines, len(cells[j]))
 		}
 		if lines < 28 && pdf.GetY()+float64(lines)*lineHeight+2 > 193 {
@@ -210,12 +225,12 @@ func (s reportSheet) pdf(buf *bytes.Buffer) error {
 			if pdf.GetY()+lineHeight > 193 {
 				pdf.AddPage()
 			}
-			for _, cell := range cells {
+			for i, cell := range cells {
 				value := ""
 				if line < len(cell) {
 					value = cell[line]
 				}
-				pdf.CellFormat(width, lineHeight, value, "", 0, "L", false, 0, "")
+				pdf.CellFormat(widths[i], lineHeight, value, "", 0, alignment(i), false, 0, "")
 			}
 			pdf.Ln(lineHeight)
 		}

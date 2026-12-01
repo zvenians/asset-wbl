@@ -114,7 +114,7 @@ func (a app) dashboard(w http.ResponseWriter, r *http.Request) {
  'due_vehicles',(SELECT count(*) FROM vehicles v JOIN active s ON s.id=v.asset_id WHERE least(v.annual_due,v.five_year_due)<=(now() AT TIME ZONE 'Asia/Makassar')::date+30),
  'due_documents',(SELECT count(*) FROM documents d WHERE (d.sensitivity='internal' OR $7='admin') AND expires_on<=(now() AT TIME ZONE 'Asia/Makassar')::date+30
  AND (NOT $8 OR EXISTS(SELECT 1 FROM asset_documents ad JOIN scope s ON s.id=ad.asset_id WHERE ad.document_id=d.id))),
- 'pending_disposals',(SELECT count(*) FROM disposal_requests d JOIN scope s ON s.id=d.asset_id WHERE d.status IN ('submitted','revision')),
+ 'pending_disposals',(SELECT count(*) FROM disposal_requests d JOIN scope s ON s.id=d.asset_id WHERE d.status IN ('submitted','revision','accounting','pending_approval')),
  'approved_disposals',(SELECT count(*) FROM disposal_requests d JOIN scope s ON s.id=d.asset_id WHERE d.status='approved'),
  'completed_disposals',(SELECT count(*) FROM disposal_requests d JOIN scope s ON s.id=d.asset_id WHERE d.status='completed'),
  'activity',coalesce((SELECT jsonb_agg(to_jsonb(recent) ORDER BY at DESC) FROM recent),'[]'),

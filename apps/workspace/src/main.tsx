@@ -155,6 +155,7 @@ function App(){
  const[email,setEmail]=useState(''),[password,setPassword]=useState(''),[signingIn,setSigningIn]=useState(false);
 
  const[importFile,setImportFile]=useState<File|null>(null),[importReview,setImportReview]=useState<{rows:{inventory_no:string;name:string;error?:string}[];invalid:number;valid:number}|null>(null);
+ const[incidentStart,setIncidentStart]=useState<Report|null>(null);
  const[disposalStart,setDisposalStart]=useState<Asset|null>(null),[docAsset,setDocAsset]=useState<Asset|null>(null);
   const[docOpen,setDocOpen]=useState(false),[docForm,setDocForm]=useState({number:'',title:'',category:'surat_masuk',sensitivity:'internal',expires_on:''}),[docFile,setDocFile]=useState<File|null>(null),[preview,setPreview]=useState(''),[previewMime,setPreviewMime]=useState('');
  const[gallery,setGallery]=useState('');
@@ -259,13 +260,17 @@ function App(){
   setGallery('');
  }
  async function logout(){try{await api('/auth/logout',{method:'POST'})}catch{}finally{clearSession()}}
- function navigate(next:string,unit=''){setPage(next);setQuery('');setUnitFilter(unit);setAssetPageNumber(1);setDetail(null);setError('');setMobileMenu(false)}
+ function navigate(next:string,unit=''){if(next!=='Disposal'){setIncidentStart(null);setDisposalStart(null)}setPage(next);setQuery('');setUnitFilter(unit);setAssetPageNumber(1);setDetail(null);setError('');setMobileMenu(false)}
 
  async function loadDepreciation(){try{const [p,pol]=await Promise.all([api('/depreciation/periods'),api('/depreciation/policies')]);setPeriods(p);setPolicies(pol)}catch(e){setError((e as Error).message)}}
  async function generatePeriod(){setError('');try{await api('/depreciation/periods',{method:'POST',body:JSON.stringify({period:periodInput})});await loadDepreciation()}catch(e){setError((e as Error).message)}}
  function lockPeriod(id:string){setAction({title:'Kunci periode penyusutan',description:'Periode yang dikunci tidak dapat dihitung ulang.',confirm:'Kunci periode',onSubmit:async()=>{await api('/depreciation/periods/'+id+'/lock',{method:'POST'});await loadDepreciation()}})}
  async function savePolicy(e:React.FormEvent){e.preventDefault();setError('');try{await api('/depreciation/policies',{method:'POST',body:JSON.stringify({...policyForm,life_months:policyForm.method==='none'?null:Number(policyForm.life_months)})});setPolicyOpen(false);await loadDepreciation()}catch(e){setError((e as Error).message)}}
 
+ async function startIncidentDisposal(report:Report){
+  try {const record=await api('/assets/'+report.asset_id);setDisposalStart(record);setIncidentStart(report);navigate('Disposal')}
+  catch(e){setError((e as Error).message)}
+ }
  function startDisposal(){if(!detail)return;setDisposalStart(detail);navigate('Disposal')}
  function editAsset(){if(!detail)return;const id=detail.id;setAction({title:'Ubah aset',description:detail.inventory_no,confirm:'Simpan perubahan',fields:[{name:'name',label:'Nama aset',value:detail.name,required:true},{name:'condition',label:'Kondisi',kind:'select',value:detail.condition,required:true,options:[{value:'baik',label:'Baik'},{value:'perlu_perbaikan',label:'Perlu perbaikan'},{value:'rusak',label:'Rusak'}]},{name:'usage_status',label:'Status penggunaan',value:detail.usage_status,required:true}],onSubmit:async values=>{await api('/assets/'+id,{method:'PUT',body:JSON.stringify(values)});setDetail(null);await load()}})}
  function transferAsset(){
@@ -331,15 +336,15 @@ function App(){
  {page==='Dashboard'&&<><div className="list-head"><div><h2>{page==='Dashboard'?'Aset terbaru':'Daftar aset'}</h2></div><div className="asset-list-filters"><label className="search"><Search size={18}/><span className="sr-only">Cari aset</span><input placeholder="Cari nomor atau nama aset" value={query} onChange={e=>{setQuery(e.target.value);setAssetPageNumber(1)}}/></label></div></div><div className="table-scroll"><table><thead><tr><th>Nomor inventaris</th><th>Nama aset</th><th>Kategori</th><th>Unit bisnis</th><th>Kondisi</th><th>Status</th></tr></thead><tbody>{filtered.map(a=><tr key={a.id} onClick={()=>setDetail(a)} tabIndex={0} onKeyDown={e=>{if(e.key==='Enter')setDetail(a)}}><td className="mono">{a.inventory_no}</td><td><strong>{a.name}</strong></td><td>{a.category}</td><td>{a.unit}</td><td>{label(a.condition)}</td><td>{label(a.usage_status)}</td></tr>)}</tbody></table>{loading&&<p className="table-message">Memuat aset…</p>}{!loading&&filtered.length===0&&<p className="table-message">Tidak ada aset pada halaman ini.</p>}</div><div className="pagination"><span>{assetTotal} aset · Halaman {assetPageNumber} dari {Math.max(1,Math.ceil(assetTotal/25))}</span><div className="row-actions"><button disabled={assetPageNumber===1} onClick={()=>setAssetPageNumber(n=>n-1)}>Sebelumnya</button><button disabled={assetPageNumber*25>=assetTotal} onClick={()=>setAssetPageNumber(n=>n+1)}>Berikutnya</button></div></div></>}
  {page==='Hak akses'&&role==='admin'&&<Responsibilities api={api} units={units}/>}
  {page==='Legalitas'&&role==='admin'&&<PropertyLegal api={api} download={evidenceFile}/>}
- {page==='Stock opname'&&<VerificationWorkspace api={api} role={role} viewer={viewer} units={units}/>}
- {page==='Disposal'&&<DisposalPanel units={units} api={api} role={role} initialAsset={disposalStart} onPreview={previewDocument} onPhotos={id=>{void viewDisposalPhotos(id)}} onDone={load}/>}
+ {page==='Stock opname'&&<VerificationWorkspace onPhotos={setGallery} api={api} role={role} viewer={viewer} units={units}/>}
+ {page==='Disposal'&&<DisposalPanel units={units} api={api} role={role} initialAsset={disposalStart} initialIncident={incidentStart} onIncidentPhotos={viewReportPhoto} onPreview={previewDocument} onPhotos={id=>{void viewDisposalPhotos(id)}} onDone={load}/>}
   {page==='Revaluasi'&&role==='admin'&&<RevaluationPanel api={api}/>}
  {page==='Penyusutan'&&role==='admin'&&<MovementPanel api={api} units={units}/>}
  {page==='Penyusutan'&&role==='admin'&&<details className="legacy-ledger"><summary>Simulasi penyusutan sebelumnya</summary><section className="depreciation"><div className="simulation-note"><p className="eyebrow">SIMULASI · BUKAN KEBIJAKAN RESMI WBL</p><h2>Buku penyusutan</h2><p>Nilai dihitung dari kebijakan simulasi per kategori. Periode yang dikunci tidak dapat dihitung ulang.</p><div className="row-actions"><label>Periode<input type="month" min="2026-11" value={periodInput} onChange={e=>setPeriodInput(e.target.value)}/></label><button className="primary" onClick={generatePeriod}>Hitung periode</button></div></div><div className="list-head"><h2>Riwayat periode</h2></div><div className="work-list">{periods.map(p=><article key={p.id}><div><p className="eyebrow">{p.locked?'TERKUNCI':'TERBUKA'} / SIMULASI</p><h2>{p.period}</h2><p>{p.entries} aset · Beban {rupiah(p.charge)}</p></div>{!p.locked&&<button onClick={()=>lockPeriod(p.id)}>Kunci</button>}</article>)}{periods.length===0&&<p>Belum ada periode penyusutan.</p>}</div><div className="list-head"><h2>Kebijakan simulasi</h2><button className="primary" onClick={()=>setPolicyOpen(true)}><Plus size={16}/> Versi baru</button></div><div className="table-scroll"><table><thead><tr><th>Kategori</th><th>Versi</th><th>Metode</th><th>Umur manfaat</th><th>Residu</th><th>Berlaku</th></tr></thead><tbody>{policies.map(p=><tr key={p.id}><td>{p.category}</td><td>{p.version}</td><td>{p.method}</td><td>{p.life_months??'—'} bulan</td><td>{rupiah(p.residual)}</td><td>{p.effective_on}</td></tr>)}</tbody></table></div></section></details>}
  {page==='Laporan insiden'&&<OperationRegister title="Daftar insiden" items={reports} loading={loading} searchText={r=>[r.location,r.description,r.status,r.urgency].join(' ')} columns={[
   {name:'Lokasi dan kejadian',render:r=><><strong>{r.location}</strong><p>{r.description}</p></>},
   {name:'Status',render:r=>label(r.status)},{name:'Urgensi',render:r=>label(r.urgency)},{name:'Dilaporkan',render:r=>localDate(r.created_at)},
-  {name:'Tindakan',render:r=><div className="row-actions">{r.has_photo&&<button onClick={()=>viewReportPhoto(r.id)}>Lihat foto</button>}{r.status==='baru'&&<><button onClick={()=>review(r,true)}>Terima laporan</button><button onClick={()=>review(r,false)}>Tolak</button></>}</div>}
+  {name:'Tindakan',render:r=><div className="row-actions">{r.has_photo&&<button onClick={()=>viewReportPhoto(r.id)}>Lihat foto</button>}{r.status==='diterima'&&r.asset_id&&(r.incident_type==='loss'||(r.incident_type==='damage'&&r.has_photo))&&<button onClick={()=>void startIncidentDisposal(r)}>Ajukan disposal</button>}{r.status==='baru'&&<><button onClick={()=>review(r,true)}>Terima laporan</button><button onClick={()=>review(r,false)}>Tolak</button></>}</div>}
  ]}/>}
  {page==='Perawatan'&&<><OperationRegister title="Tugas perbaikan" items={orders} loading={loading} searchText={o=>[o.asset,o.status,o.diagnosis].join(' ')} columns={[
   {name:'Aset',render:o=><strong>{o.asset}</strong>},{name:'Diagnosis',render:o=>o.diagnosis||'Belum diperiksa'},{name:'Tahap',render:o=>label(o.status)},

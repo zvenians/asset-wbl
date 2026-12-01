@@ -63,6 +63,12 @@ jobs:
               print(f'{path}: applied')
           PY
   disposal-integration:
+    strategy:
+      fail-fast: false
+      matrix:
+        browser: [chromium, firefox, webkit]
+    env:
+      WBL_TEST_BROWSER: ${{ matrix.browser }}
     runs-on: ubuntu-latest
     services:
       postgres:
@@ -128,7 +134,7 @@ jobs:
           pnpm install --frozen-lockfile
           pnpm build
           pip install playwright==1.62.0
-          python -m playwright install --with-deps chromium
+          python -m playwright install --with-deps "$WBL_TEST_BROWSER"
       - name: Exercise both portals and private disposal evidence
         env:
           DATABASE_URL: postgres://postgres:test-only@localhost:5432/wbl?sslmode=disable
@@ -152,5 +158,5 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: wbl-browser-screenshots
+          name: wbl-browser-screenshots-${{ matrix.browser }}
           path: verification/screenshots/

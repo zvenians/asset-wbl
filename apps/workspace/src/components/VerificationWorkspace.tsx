@@ -1,3 +1,4 @@
+import {InventoryScanner} from './InventoryScanner';
 import {ReportDownloads} from './ReportDownloads';
 import {useEffect,useState,type FormEvent} from 'react';
 import {Button} from './coss/button';
@@ -9,11 +10,12 @@ import {localDate} from '../format';
 type Api=(path:string,options?:RequestInit)=>Promise<any>;
 type Option={id:string;name:string};
 type Session={id:string;name:string;unit:string;assigned_name:string;assignee:string;due_on:string;status:string;expected:number;verified:number;missing:number;location_discrepancies:number;condition_discrepancies:number};
-type Item={id:string;inventory_no:string;name:string;expected_location:string|null;expected_condition:string|null;result:string|null;actual_location:string|null;actual_condition:string|null;custodian:string|null;notes:string|null};
+type Item={photo_count:number;id:string;inventory_no:string;name:string;expected_location:string|null;expected_condition:string|null;result:string|null;actual_location:string|null;actual_condition:string|null;custodian:string|null;notes:string|null};
 const states:Record<string,string>={open:'Dalam pemeriksaan',review:'Menunggu tinjauan',closed:'Selesai'};
 const results:Record<string,string>={match:'Sesuai',missing:'Tidak ditemukan',location:'Lokasi berbeda',condition:'Kondisi berbeda',correction:'Data perlu diperbaiki',unregistered:'Aset belum terdaftar'};
 const blank={inventory:'',result:'match',name:'',location:'',condition:'',custodian:'',notes:''};
-export default function VerificationWorkspace({api,role,viewer,units}:{api:Api;role:string;viewer:string;units:Option[]}){
+export default function VerificationWorkspace({api,role,viewer,units,onPhotos}:{onPhotos:(path:string)=>void;api:Api;role:string;viewer:string;units:Option[]}){
+ const [uploadItem,setUploadItem]=useState<Item|null>(null);
  const [sessions,setSessions]=useState<Session[]>([]),[selected,setSelected]=useState(''),[items,setItems]=useState<Item[]>([]);
  const [staff,setStaff]=useState<Option[]>([]),[locations,setLocations]=useState<(Option&{unit_id:string})[]>([]);
  const [form,setForm]=useState({name:'',unit:'',location:'',assignee:'',start:'',due:''}),[observation,setObservation]=useState(blank),[note,setNote]=useState('');
@@ -25,7 +27,7 @@ export default function VerificationWorkspace({api,role,viewer,units}:{api:Api;r
  }).catch(e=>{if(!request.signal.aborted)setError(e.message)});return()=>request.abort()},[api,role]);
  useEffect(()=>{setItems([]);if(!selected)return;const request=new AbortController();
   api('/verification/sessions/'+selected,{signal:request.signal}).then(v=>{if(!request.signal.aborted)setItems(v.items)}).catch(e=>{if(!request.signal.aborted)setError(e.message)});return()=>request.abort()},[api,selected,revision]);
- function choose(id:string){setSelected(id);setObservation(blank);setNote('');setError('')}
+ function choose(id:string){setUploadItem(null);setSelected(id);setObservation(blank);setNote('');setError('')}
  async function save(path:string,data:unknown,method='POST'){
   if(busy)return;setBusy(true);setError('');
   try{const response=await api('/verification/sessions'+path,{method,body:JSON.stringify(data)});setRevision(r=>r+1);
@@ -48,9 +50,15 @@ export default function VerificationWorkspace({api,role,viewer,units}:{api:Api;r
  {session&&<section className="verification-detail"><RecordHeader reference={session.unit} title={session.name} status={states[session.status]}/>
  <ReportDownloads kind="verification" filters={{session:selected}}/><Facts items={[[ 'Petugas',session.assigned_name],['Target selesai',localDate(session.due_on)],['Belum diperiksa',session.expected-session.verified],['Tidak ditemukan',session.missing],['Lokasi berbeda',session.location_discrepancies],['Kondisi berbeda',session.condition_discrepancies]]}/>
  <OperationRegister title="Aset dalam sesi" items={items} loading={busy} searchText={i=>i.inventory_no+' '+i.name+' '+(i.expected_location??'')} columns={[
- {name:'Inventaris',render:i=><button className="mono" onClick={()=>setObservation({inventory:i.inventory_no,name:i.name,result:i.result??'match',location:i.actual_location??'',condition:i.actual_condition??'',custodian:i.custodian??'',notes:i.notes??''})}>{i.inventory_no}</button>},{name:'Aset',render:i=>i.name},{name:'Lokasi awal',render:i=>i.expected_location??'Belum tercatat'},{name:'Kondisi awal',render:i=>i.expected_condition},{name:'Pemeriksaan',render:i=>i.result?results[i.result]:'Belum diperiksa'}]}/>
+ {name:'Inventaris',render:i=><button className="mono" onClick={()=>setObservation({inventory:i.inventory_no,name:i.name,result:i.result??'match',location:i.actual_location??'',condition:i.actual_condition??'',custodian:i.custodian??'',notes:i.notes??''})}>{i.inventory_no}</button>},{name:'Aset',render:i=>i.name},{name:'Lokasi awal',render:i=>i.expected_location??'Belum tercatat'},{name:'Kondisi awal',render:i=>i.expected_condition},{name:'Pemeriksaan',render:i=>i.result?results[i.result]:'Belum diperiksa'},
+ {name:'Foto lapangan',render:i=><div className="row-actions">{i.photo_count>0&&<button onClick={()=>onPhotos('/verification/items/'+i.id+'/photos')}>Lihat {i.photo_count} foto</button>}{session.status==='open'&&session.assignee===viewer&&<button onClick={()=>setUploadItem(i)}>Tambah foto</button>}</div>}]}/>
+ {uploadItem&&session.status==='open'&&session.assignee===viewer&&<form key={uploadItem.id} className="verification-form" onSubmit={async e=>{
+  e.preventDefault();if(busy)return;const form=e.currentTarget;setBusy(true);setError('');
+  try{await api('/verification/items/'+uploadItem.id+'/photos',{method:'POST',body:new FormData(form)});setUploadItem(null);setRevision(n=>n+1)}catch(error){setError((error as Error).message)}finally{setBusy(false)}
+ }}><h2>Foto lapangan · {uploadItem.inventory_no}</h2><label>Foto pemeriksaan<input type="file" name="file" required accept="image/jpeg,image/png"/></label><Button type="submit" disabled={busy}>Simpan foto</Button><Button type="button" variant="outline" disabled={busy} onClick={()=>setUploadItem(null)}>Tutup</Button></form>}
  {session.status==='open'&&session.assignee===viewer&&<><form className="verification-form" onSubmit={submit}><h2>Catat pemeriksaan</h2>
  <label>Nomor inventaris atau isi QR<Input nativeInput required value={observation.inventory} onChange={e=>change('inventory',e.target.value)}/></label>
+ <InventoryScanner key={selected} onScan={number=>change('inventory',number)}/>
  <label>Hasil<select aria-label="Hasil" value={observation.result} onChange={e=>change('result',e.target.value)}>{Object.entries(results).map(([k,v])=><option key={k} value={k}>{v}</option>)}</select></label>
  {observation.result==='unregistered'&&<label>Nama aset temuan<Input nativeInput required value={observation.name} onChange={e=>change('name',e.target.value)}/></label>}
  {([['location','Lokasi aktual'],['condition','Kondisi aktual'],['custodian','Penanggung jawab'],['notes','Catatan']] as const).map(([k,title])=><label key={k}>{title}<Input nativeInput required={k==='notes'&&observation.result!=='match'} value={observation[k]} onChange={e=>change(k,e.target.value)}/></label>)}

@@ -1,3 +1,4 @@
+from browser_engine import launch
 from pathlib import Path
 from playwright.sync_api import sync_playwright, expect
 import os
@@ -14,9 +15,7 @@ if urlparse(os.environ["WBL_LOCAL_TEST_URL"]).hostname not in (
 ):
     raise ValueError("Use the local seeded test database and server.")
 with sync_playwright() as pw:
-    browser = pw.chromium.launch(
-        executable_path=os.getenv("CHROMIUM_PATH"), args=["--no-sandbox"]
-    )
+    browser = launch(pw)
     for mobile in (False, True):
         for portal in (False, True):
             name = "portal" if portal else "workspace"

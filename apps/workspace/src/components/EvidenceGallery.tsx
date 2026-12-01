@@ -2,9 +2,10 @@ import {useEffect, useState} from 'react';
 import {Dialog} from '@animate-ui/react/primitives/base-ui/dialog';
 import {Button} from './coss/button';
 
-type Photo={id:string;filename:string;caption?:string};
+type Photo={id:string;filename:string;caption?:string;purpose?:string|null};
 type ImageState={id:string;url?:string;failed?:boolean};
 type Props={path:string;read:(path:string,options?:RequestInit)=>Promise<Photo[]>;getFile:(path:string,signal:AbortSignal)=>Promise<Blob>;onClose:()=>void};
+export const photoPurposes: Record<string,string> = {damage:'Bukti kerusakan',inspection:'Bukti pemeriksaan',identification:'Identifikasi aset',condition:'Kondisi sebelum disposal',realization:'Bukti realisasi'};
 const pageSize=4;
 
 export function EvidenceGallery({path,read,getFile,onClose}:Props) {
@@ -26,17 +27,14 @@ export function EvidenceGallery({path,read,getFile,onClose}:Props) {
     const controller=new AbortController();
     const urls:string[]=[];
     setThumbnails([]);
-    async function load(){
-      for(const photo of photos?.slice(first,first+pageSize)??[]){
+    void Promise.all((photos?.slice(first,first+pageSize)??[]).map(async photo=>{
         try{
           const blob=await getFile(path+'/'+photo.id+'?size=thumbnail',controller.signal);
           if(controller.signal.aborted)return;
           const url=URL.createObjectURL(blob);urls.push(url);
           setThumbnails(list=>[...list,{id:photo.id,url}]);
         }catch{if(controller.signal.aborted)return;setThumbnails(list=>[...list,{id:photo.id,failed:true}])}
-      }
-    }
-    void load();
+    }));
     return ()=>{controller.abort();urls.forEach(URL.revokeObjectURL)};
   },[path,photos,first,getFile]);
   useEffect(()=>{
@@ -71,7 +69,7 @@ export function EvidenceGallery({path,read,getFile,onClose}:Props) {
       })}</div>
       {photos && photos.length>pageSize && <nav aria-label="Halaman foto"><Button variant="outline" disabled={!page} onClick={()=>{setPage(page-1);setIndex(null)}}>Sebelumnya</Button>
         <span>{page+1} / {Math.ceil(photos.length/pageSize)}</span><Button variant="outline" disabled={first+pageSize>=photos.length} onClick={()=>{setPage(page+1);setIndex(null)}}>Berikutnya</Button></nav>}
-      {current && (full?.id===current.id && full.url ? <figure><img src={full.url} alt={current.caption||current.filename}/><figcaption><a href={full.url} download={current.filename}>Unduh foto asli</a></figcaption></figure>:
+      {current && (full?.id===current.id && full.url ? <figure><img src={full.url} alt={current.caption||current.filename}/><figcaption>{current.purpose && <span>{photoPurposes[current.purpose]} · </span>}<a href={full.url} download={current.filename}>Unduh foto asli</a></figcaption></figure>:
         <p role="status">{full?.id===current.id && full.failed?'Foto asli tidak tersedia.':'Memuat foto asli…'}</p>)}
     </Dialog.Popup></div>
   </Dialog.Portal></Dialog.Root>;

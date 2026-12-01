@@ -37,7 +37,7 @@ func uploadLimits(w http.ResponseWriter, r *http.Request) {
 }
 
 func persistFile(ctx context.Context, key, contentType string, source io.Reader) (storedFile, error) {
-	if os.Getenv("VERCEL") != "" && blobUploadEndpoint() == "" {
+	if (os.Getenv("VERCEL") != "" || os.Getenv("WBL_APP_ENV") == "management-demo") && blobUploadEndpoint() == "" {
 		return storedFile{}, errors.New("private blob storage is not configured")
 	}
 	if endpoint := blobUploadEndpoint(); endpoint != "" {
@@ -136,7 +136,7 @@ func removeStoredFile(ctx context.Context, file storedFile) {
 func openStoredFile(ctx context.Context, key string) (io.ReadCloser, error) {
 	if strings.HasPrefix(key, "https://") {
 		parsed, err := url.Parse(key)
-		if err != nil || parsed.Scheme != "https" || !strings.HasSuffix(parsed.Hostname(), ".private.blob.vercel-storage.com") {
+		if err != nil || parsed.Scheme != "https" || parsed.User != nil || parsed.Port() != "" || (os.Getenv("WBL_APP_ENV") == "management-demo" && parsed.Hostname() != os.Getenv("WBL_PRIVATE_STORE_HOST")) || !strings.HasSuffix(parsed.Hostname(), ".private.blob.vercel-storage.com") {
 			return nil, errors.New("invalid private blob URL")
 		}
 		req, err := http.NewRequestWithContext(ctx, http.MethodGet, key, nil)
@@ -157,6 +157,9 @@ func openStoredFile(ctx context.Context, key string) (io.ReadCloser, error) {
 	root := os.Getenv("FILE_STORAGE_DIR")
 	if root == "" {
 		root = "./private-files"
+	}
+	if !filepath.IsLocal(key) || filepath.Base(key) != key || os.Getenv("WBL_APP_ENV") == "management-demo" {
+		return nil, errors.New("invalid local storage key")
 	}
 	return os.Open(filepath.Join(root, key))
 }

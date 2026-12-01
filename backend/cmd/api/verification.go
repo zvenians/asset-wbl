@@ -10,6 +10,9 @@ import (
 )
 
 func registerVerification(r chi.Router, a app) {
+	r.Get("/api/v1/verification/items/{item}/photos", a.verificationPhotos)
+	r.Post("/api/v1/verification/items/{item}/photos", a.verificationPhotos)
+	r.Get("/api/v1/verification/items/{item}/photos/{photo}", a.verificationPhotos)
 	r.Get("/api/v1/verification/sessions", a.verificationSessions)
 	r.Post("/api/v1/verification/sessions", a.startVerification)
 	r.Get("/api/v1/verification/sessions/{id}", a.verificationDetail)
@@ -93,7 +96,7 @@ func (a app) verificationDetail(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var data json.RawMessage
-	err := a.db.QueryRow(r.Context(), `SELECT to_jsonb(s)||jsonb_build_object('items',coalesce((SELECT jsonb_agg(to_jsonb(i) ORDER BY i.inventory_no) FROM verification_items i WHERE i.session_id=s.id),'[]'))
+	err := a.db.QueryRow(r.Context(), `SELECT to_jsonb(s)||jsonb_build_object('items',coalesce((SELECT jsonb_agg(to_jsonb(i)||jsonb_build_object('photo_count',(SELECT count(*) FROM verification_photos p WHERE p.item_id=i.id)) ORDER BY i.inventory_no) FROM verification_items i WHERE i.session_id=s.id),'[]'))
  FROM verification_sessions s WHERE s.id=$1 AND ($2='admin' OR s.assignee=$3)`, chi.URLParam(r, "id"), who(r).Role, who(r).ID).Scan(&data)
 	if err != nil {
 		fail(w, 404, "Sesi tidak ditemukan.")
