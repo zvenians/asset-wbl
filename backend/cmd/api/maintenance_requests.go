@@ -73,7 +73,7 @@ func (a app) createMaintenanceRequest(w http.ResponseWriter, r *http.Request) {
 	occurrence := ""
 	if input.Kind == "preventive" {
 		var plan string
-		err = tx.QueryRow(r.Context(), `INSERT INTO maintenance_plans(asset_id,title,interval_days,next_due,checklist,active,requested_by) VALUES($1,$2,nullif($3,0),$4::date+greatest($3,0),$5,$3>0,$6) RETURNING id`, input.Asset, input.Title, input.Interval, due, encoded, who(r).ID).Scan(&plan)
+		err = tx.QueryRow(r.Context(), `INSERT INTO maintenance_plans(asset_id,title,interval_days,next_due,checklist,active,requested_by) VALUES($1,$2,nullif($3,0),$4::date+greatest($3,0),$5,false,$6) RETURNING id`, input.Asset, input.Title, input.Interval, due, encoded, who(r).ID).Scan(&plan)
 		if err != nil {
 			fail(w, 422, "Rencana belum tersimpan")
 			return
@@ -107,7 +107,7 @@ func (a app) createMaintenanceRequest(w http.ResponseWriter, r *http.Request) {
 		reportID = input.Report
 	}
 	var id string
-	err = tx.QueryRow(r.Context(), `INSERT INTO work_orders(asset_id,plan_id,report_id,occurrence_key,status,requested_by,title,description,priority,vendor,starts_on,due_on,checklist) VALUES($1,$2,$3,nullif($4,''),'menunggu_persetujuan',$5,$6,$7,$8,$9,$10,$11,$12) RETURNING id`, input.Asset, planID, reportID, occurrence, who(r).ID, input.Title, input.Description, input.Priority, input.Vendor, start, due, encoded).Scan(&id)
+	err = tx.QueryRow(r.Context(), `INSERT INTO work_orders(asset_id,plan_id,report_id,occurrence_key,status,requested_by,title,description,priority,vendor,starts_on,due_on,checklist,initial_plan_request) VALUES($1,$2,$3,nullif($4,''),'menunggu_persetujuan',$5,$6,$7,$8,$9,$10,$11,$12,$2::uuid IS NOT NULL) RETURNING id`, input.Asset, planID, reportID, occurrence, who(r).ID, input.Title, input.Description, input.Priority, input.Vendor, start, due, encoded).Scan(&id)
 	if err != nil {
 		fail(w, 409, "Pekerjaan sudah ada untuk laporan atau jadwal ini")
 		return

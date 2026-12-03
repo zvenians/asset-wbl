@@ -385,7 +385,7 @@ with sync_playwright() as pw:
     request_form.get_by_label("Deskripsi pekerjaan",exact=True).fill("SIMULASI inspeksi filter dan pengujian aliran")
     request_form.get_by_label("Tanggal mulai",exact=True).fill("2031-01-01")
     request_form.get_by_label("Target selesai",exact=True).fill("2031-01-03")
-    request_form.get_by_label("Interval hari (0 untuk satu kali)",exact=True).fill("0")
+    request_form.get_by_label("Interval hari (0 untuk satu kali)",exact=True).fill("30")
     request_form.get_by_label("Checklist, satu pemeriksaan per baris",exact=True).fill("Periksa filter")
     request_form.get_by_label("Jenis pemeliharaan",exact=True).fill("Inspeksi pompa")
     request_form.get_by_label("Estimasi durasi (menit)",exact=True).fill("90")
@@ -397,9 +397,17 @@ with sync_playwright() as pw:
     requested=request_saved.value
     assert requested.status==201,requested.text()
     work_id=requested.json()["id"]
+    def recurring_plan():
+        result=api.get("registers/plans",params={"q":job_title})
+        assert result.ok,result.text()
+        plans=result.json()["items"]
+        assert len(plans)==1,plans
+        return plans[0]
+    assert recurring_plan()["active"] is False
     technician=field.get("auth/me").json()["ID"]
     decision=api.post("maintenance/work-orders/"+work_id+"/approval",data={"action":"approve","assignee_id":technician,"note":"SIMULASI persetujuan independen"})
     assert decision.ok,decision.text()
+    assert recurring_plan()["active"] is True
     work_table=staff.get_by_role("region",name="Tugas perbaikan",exact=True)
     work_table.get_by_role("button",name="Muat ulang",exact=True).click()
     work_table.get_by_label("Cari",exact=True).fill(job_title)

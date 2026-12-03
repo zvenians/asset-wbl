@@ -118,6 +118,13 @@ func (a app) maintenanceRevision(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	if editing || input.Action == "cancel" {
+		if _, err = tx.Exec(r.Context(), `UPDATE maintenance_plans p SET active=false
+ FROM work_orders w WHERE w.id=$1 AND w.initial_plan_request AND w.plan_id=p.id AND p.active`, id); err != nil {
+			fail(w, 503, "Jadwal rutin belum bisa dijeda")
+			return
+		}
+	}
 	if _, err = tx.Exec(r.Context(), `UPDATE damage_reports r SET status=CASE WHEN $2::text IN ('menunggu_persetujuan','perlu_revisi') THEN 'diterima' ELSE $2::text END FROM work_orders w WHERE w.id=$1 AND r.id=w.report_id`, id, next); err != nil {
 		fail(w, 503, "Perkembangan laporan belum tersimpan")
 		return

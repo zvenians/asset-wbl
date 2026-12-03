@@ -20,6 +20,7 @@ import (
 	"github.com/go-pdf/fpdf"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/xuri/excelize/v2"
+	"github.com/zvenians/asset-wbl/backend/internal/worker"
 )
 
 func TestDisposalLifecycle(t *testing.T) {
@@ -330,6 +331,26 @@ func TestDisposalLifecycle(t *testing.T) {
 	requestStatus, requestData := call(tokens["staff"], "POST", "/api/v1/maintenance/requests", map[string]any{"kind": "preventive", "asset_id": asset, "scope": maintenanceScope{WorkType: "Inspeksi pompa", EstimatedDuration: 90, MaterialRequirements: "Filter dan seal"}, "title": "Inspeksi bulanan terpisah", "description": "Pemeriksaan dan pengujian berkala", "priority": "normal", "starts_on": "2031-01-01", "due_on": "2031-01-03", "interval_days": 30, "checklist": []string{"Periksa filter", "Uji aliran"}})
 	check(requestStatus, http.StatusCreated, "create recurring plan and actual work order")
 	requestRoute := "/api/v1/maintenance/work-orders/" + requestData["id"].(string)
+	var recurringPlan string
+	if err = db.QueryRow(context.Background(), `SELECT plan_id FROM work_orders WHERE id=$1 AND initial_plan_request`, requestData["id"]).Scan(&recurringPlan); err != nil {
+		t.Fatal(err)
+	}
+	assertPlan := func(wantActive bool, wantDue string, wantOrders int) {
+		t.Helper()
+		var active bool
+		var due string
+		var orders int
+		if err := db.QueryRow(context.Background(), `SELECT p.active,p.next_due::text,(SELECT count(*) FROM work_orders w WHERE w.plan_id=p.id) FROM maintenance_plans p WHERE p.id=$1`, recurringPlan).Scan(&active, &due, &orders); err != nil || active != wantActive || (wantDue != "" && due != wantDue) || orders != wantOrders {
+			t.Fatalf("plan active=%v due=%s orders=%d: %v", active, due, orders, err)
+		}
+	}
+	if _, err = db.Exec(context.Background(), `UPDATE maintenance_plans SET next_due=(now() AT TIME ZONE 'Asia/Makassar')::date WHERE id=$1`, recurringPlan); err != nil {
+		t.Fatal(err)
+	}
+	if err = worker.Run(context.Background(), db); err != nil {
+		t.Fatal(err)
+	}
+	assertPlan(false, "", 1)
 	requestStatus, requestDetails := call(tokens["staff"], "GET", requestRoute+"/detail", nil)
 	check(requestStatus, http.StatusOK, "read structured maintenance scope")
 	if requestDetails["scope"].(map[string]any)["estimated_duration_minutes"] != float64(90) {
@@ -337,10 +358,12 @@ func TestDisposalLifecycle(t *testing.T) {
 	}
 	requestStatus, _ = call(tokens["admin"], "POST", requestRoute+"/approval", map[string]any{"action": "revision", "note": "Lengkapi lingkup pemeriksaan"})
 	check(requestStatus, http.StatusOK, "approver requests revision")
+	assertPlan(false, "", 1)
 	requestStatus, _ = call(tokens["admin"], "POST", requestRoute+"/revision", map[string]any{"action": "resubmit", "note": "Mencoba menggantikan pemohon"})
 	check(requestStatus, http.StatusForbidden, "non-owner cannot resubmit")
 	requestStatus, _ = call(tokens["staff"], "POST", requestRoute+"/revision", map[string]any{"action": "resubmit", "note": "Lingkup pemeriksaan dilengkapi", "scope": maintenanceScope{WorkType: "Inspeksi aliran", EstimatedDuration: 120, MaterialRequirements: "Filter baru"}, "title": "Inspeksi filter dan aliran", "description": "Periksa filter kemudian uji aliran", "due_on": "2031-01-04"})
 	check(requestStatus, http.StatusOK, "requester resubmits revision")
+	assertPlan(false, "", 1)
 	_, requestDetails = call(tokens["staff"], "GET", requestRoute+"/detail", nil)
 	if requestDetails["scope"].(map[string]any)["estimated_duration_minutes"] != float64(120) {
 		t.Fatal("revised scope not retained", requestDetails)
@@ -349,8 +372,12 @@ func TestDisposalLifecycle(t *testing.T) {
 	if err = db.QueryRow(context.Background(), `SELECT EXISTS(SELECT 1 FROM audit_log WHERE entity_id=$1 AND action='resubmit' AND changes->'before'->'scope'->>'estimated_duration_minutes'='90' AND changes->'after'->'scope'->>'estimated_duration_minutes'='120')`, requestData["id"]).Scan(&scopeAudit); err != nil || !scopeAudit {
 		t.Fatal("scope diff missing", scopeAudit, err)
 	}
+	requestStatus, _ = call(tokens["admin"], "POST", requestRoute+"/approval", map[string]any{"action": "approve", "assignee_id": staff})
+	check(requestStatus, http.StatusOK, "approve revised preventive schedule")
+	assertPlan(true, "2031-02-03", 1)
 	requestStatus, _ = call(tokens["staff"], "POST", requestRoute+"/revision", map[string]any{"action": "cancel", "note": "Pembatalan pengujian terisolasi"})
 	check(requestStatus, http.StatusOK, "requester cancels before execution")
+	assertPlan(false, "2031-02-03", 1)
 	requestStatus, _ = call(tokens["admin"], "POST", requestRoute+"/approval", map[string]any{"action": "approve", "assignee_id": staff})
 	check(requestStatus, http.StatusConflict, "cancelled request cannot be approved")
 	var correctiveReport string
