@@ -356,7 +356,10 @@ with sync_playwright() as pw:
     register.get_by_label("Cari",exact=True).fill(job_title)
     expect(register.locator("tbody tr")).to_have_count(1)
     register.get_by_role("button",name="Selesaikan",exact=True).click()
-    admin.get_by_role("dialog",name="Ubah status pekerjaan").get_by_role("button",name="Ubah status",exact=True).click()
+    with admin.expect_response(lambda response: response.request.method=="PATCH" and response.url.endswith("/"+work_id)) as verified_response:
+        admin.get_by_role("dialog",name="Ubah status pekerjaan").get_by_role("button",name="Ubah status",exact=True).click()
+    assert verified_response.value.ok,verified_response.value.text()
+    expect(admin.get_by_role("dialog",name="Ubah status pekerjaan")).not_to_be_visible()
     expect(register.get_by_text("Selesai",exact=True)).to_be_visible()
     verified=api.get("assets/"+gallery_asset+"/maintenance")
     assert verified.ok and verified.json()["all_time"]=="15000.00",verified.text()
