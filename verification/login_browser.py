@@ -199,7 +199,7 @@ with sync_playwright() as pw:
                 expect(browser_archive.locator("tbody tr")).to_have_count(2)
                 browser_archive.get_by_label("Urutan dokumen",exact=True).select_option("title")
                 folder_row=browser_archive.get_by_role("row").filter(has_text="Arsip lintas tahun pengujian 2001")
-                folder_row.get_by_role("button",name=re.compile(r"^Arsip Dokumen / 2001 /")).click()
+                folder_row.get_by_role("button",name="Arsip Dokumen / 2001 / Januari",exact=True).click()
                 expect(browser_archive.get_by_role("navigation",name="Lokasi arsip")).to_contain_text("2001")
                 expect(browser_archive.get_by_label("Cari nama dokumen")).to_have_value("")
                 browser_archive.get_by_label("Dari tanggal upload",exact=True).fill("2001-01-01")
@@ -230,8 +230,13 @@ with sync_playwright() as pw:
                 with page.expect_response(lambda r: r.request.method == "PUT" and "/api/v1/assets/" in r.url) as updated:
                     page.get_by_role("button", name="Simpan perubahan", exact=True).click()
                 assert updated.value.ok, updated.value.text()
+                page.get_by_label("Merek",exact=True).fill("Simulasi pembaruan kedua")
+                with page.expect_response(lambda r: r.request.method=="PUT" and "/api/v1/assets/" in r.url) as second_update:
+                    page.get_by_role("button",name="Simpan perubahan",exact=True).click()
+                assert second_update.value.ok,second_update.value.text()
                 page.reload()
                 expect(page.get_by_label("Nomor seri", exact=True)).to_have_value("SIM-EDIT-ROUTE")
+                expect(page.get_by_label("Merek",exact=True)).to_have_value("Simulasi pembaruan kedua")
                 photo_panel = page.locator(".asset-photos")
                 png = page.screenshot(type="png")
                 photo_panel.get_by_label('Foto JPEG/PNG, maksimal 8 MiB per file', exact=True).set_input_files([
