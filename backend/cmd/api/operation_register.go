@@ -1,0 +1,196 @@
+package apiapp
+
+import (
+	"encoding/json"
+	"github.com/go-chi/chi/v5"
+	"github.com/xuri/excelize/v2"
+	"net/http"
+	"strconv"
+	"strings"
+	"time"
+)
+
+type registerColumn struct {
+	Key, Label string
+	Number     bool
+}
+
+func operationSource(kind string) (string, []registerColumn) {
+	common := []registerColumn{{"asset", "Aset", false}, {"status", "Tahap", false}, {"created_at", "Dibuat", false}}
+	scope := `(w.requested_by=$2 OR w.assignee_id=$2 OR wbl_maintenance_granted($2,w.asset_id,'approve') OR wbl_maintenance_granted($2,w.asset_id,'verify'))`
+	switch kind {
+	case "maintenance":
+		return `SELECT w.id,a.name AS title,w.status,bu.name AS unit,c.name AS category,coalesce(d.name,'') AS department,a.location_id,w.created_at AS record_date,
+ concat_ws(' ',a.name,a.inventory_no,w.title,w.diagnosis,w.vendor) AS search_text,
+ jsonb_build_object('id',w.id,'asset',a.name,'inventory_no',a.inventory_no,'title',w.title,'status',w.status,'unit',bu.name,'category',c.name,'priority',w.priority,'due_on',w.due_on,'created_at',w.created_at,'diagnosis',w.diagnosis,'action_taken',w.action_taken,'approval_status',w.approval_status,
+ 'can_approve',wbl_maintenance_granted($2,w.asset_id,'approve') AND w.requested_by IS DISTINCT FROM $2::uuid AND w.approval_status='pending' AND w.status IN ('menunggu_persetujuan','terjadwal'),
+ 'can_execute',w.assignee_id=$2::uuid AND w.approval_status='approved',
+ 'can_verify',wbl_maintenance_granted($2,w.asset_id,'verify') AND w.assignee_id IS DISTINCT FROM $2::uuid AND w.requested_by IS DISTINCT FROM $2::uuid AND w.approval_status='approved',
+ 'estimated_cost',w.estimated_cost::text,'actual_cost',w.actual_cost::text) AS data
+ FROM work_orders w JOIN assets a ON a.id=w.asset_id JOIN business_units bu ON bu.id=a.unit_id JOIN categories c ON c.id=a.category_id LEFT JOIN departments d ON d.id=a.department_id WHERE ` + scope + ` AND $1::text<>''`, append(common, registerColumn{"estimated_cost", "Estimasi biaya", true}, registerColumn{"actual_cost", "Realisasi biaya", true})
+	case "plans":
+		return `SELECT p.id,p.title,CASE WHEN p.active THEN 'aktif' ELSE 'nonaktif' END AS status,bu.name AS unit,c.name AS category,coalesce(d.name,'') AS department,a.location_id,p.next_due::timestamptz AS record_date,
+ concat_ws(' ',p.title,a.name,a.inventory_no) AS search_text,jsonb_build_object('id',p.id,'asset',a.name,'inventory_no',a.inventory_no,'title',p.title,'next_due',p.next_due,'active',p.active,'status',CASE WHEN p.active THEN 'aktif' ELSE 'nonaktif' END,'unit',bu.name,'category',c.name) AS data
+ FROM maintenance_plans p JOIN assets a ON a.id=p.asset_id JOIN business_units bu ON bu.id=a.unit_id JOIN categories c ON c.id=a.category_id LEFT JOIN departments d ON d.id=a.department_id WHERE (p.requested_by=$2 OR wbl_maintenance_granted($2,a.id,'approve') OR wbl_maintenance_granted($2,a.id,'verify')) AND $1::text<>''`, []registerColumn{{"title", "Pekerjaan", false}, {"asset", "Aset", false}, {"next_due", "Jadwal berikutnya", false}, {"status", "Status", false}}
+	case "incidents":
+		return `SELECT r.id,r.description AS title,r.status,coalesce(bu.name,'') AS unit,coalesce(c.name,'') AS category,coalesce(d.name,'') AS department,a.location_id,r.created_at AS record_date,
+ concat_ws(' ',r.description,r.location_text,a.name,a.inventory_no) AS search_text,
+ jsonb_build_object('id',r.id,'asset_id',r.asset_id,'asset',a.name,'reporter',u.full_name,'location',r.location_text,'description',r.description,'urgency',r.urgency,'status',r.status,'created_at',r.created_at,'incident_type',r.incident_type,'has_photo',EXISTS(SELECT 1 FROM report_photos p WHERE p.report_id=r.id)) AS data
+ FROM damage_reports r JOIN users u ON u.id=r.reporter_id LEFT JOIN assets a ON a.id=r.asset_id LEFT JOIN business_units bu ON bu.id=a.unit_id LEFT JOIN categories c ON c.id=a.category_id LEFT JOIN departments d ON d.id=a.department_id WHERE $1 IN ('admin','staff') AND $2::uuid IS NOT NULL`, []registerColumn{{"reporter", "Pelapor", false}, {"asset", "Aset", false}, {"description", "Kejadian", false}, {"urgency", "Urgensi", false}, {"status", "Tahap", false}, {"created_at", "Dilaporkan", false}}
+	case "notifications":
+		return `SELECT n.id,n.title,CASE WHEN n.read_at IS NULL THEN 'unread' ELSE 'read' END AS status,''::text AS unit,''::text AS category,''::text AS department,NULL::uuid AS location_id,n.created_at AS record_date,concat_ws(' ',n.title,n.body) AS search_text,
+ jsonb_build_object('id',n.id,'title',n.title,'body',n.body,'read_at',n.read_at,'created_at',n.created_at,'status',CASE WHEN n.read_at IS NULL THEN 'unread' ELSE 'read' END) AS data FROM notifications n WHERE recipient_id=$2 AND $1::text<>''`, []registerColumn{{"title", "Pemberitahuan", false}, {"body", "Isi", false}, {"status", "Status", false}, {"created_at", "Diterima", false}}
+	}
+	return "", nil
+}
+func (a app) operationRegister(w http.ResponseWriter, r *http.Request) {
+	if !staff(w, r) {
+		return
+	}
+	kind := chi.URLParam(r, "kind")
+	source, columns := operationSource(kind)
+	if source == "" {
+		fail(w, 404, "Register tidak tersedia")
+		return
+	}
+	q := r.URL.Query()
+	page, _ := strconv.Atoi(q.Get("page"))
+	if page < 1 {
+		page = 1
+	}
+	if page > 100000 {
+		fail(w, 422, "Halaman di luar batas")
+		return
+	}
+	size, _ := strconv.Atoi(q.Get("page_size"))
+	if size != 10 && size != 25 && size != 50 && size != 100 {
+		size = 25
+	}
+	if len(q.Get("q")) > 200 {
+		fail(w, 422, "Pencarian terlalu panjang")
+		return
+	}
+	for _, key := range []string{"from", "to"} {
+		if q.Get(key) != "" {
+			if _, err := time.Parse(time.DateOnly, q.Get(key)); err != nil {
+				fail(w, 422, "Tanggal filter tidak valid")
+				return
+			}
+		}
+	}
+	if q.Get("location_id") != "" && !disposalUUID.MatchString(q.Get("location_id")) {
+		fail(w, 422, "Lokasi tidak valid")
+		return
+	}
+	sort := q.Get("sort")
+	direction := "ASC"
+	if strings.HasPrefix(sort, "-") {
+		direction = "DESC"
+		sort = strings.TrimPrefix(sort, "-")
+	}
+	if sort == "" {
+		sort = "record_date"
+		direction = "DESC"
+	}
+	if !map[string]bool{"title": true, "status": true, "unit": true, "category": true, "record_date": true}[sort] {
+		fail(w, 422, "Kolom pengurutan tidak tersedia")
+		return
+	}
+	ids := q["id"]
+	if ids == nil {
+		ids = []string{}
+	}
+	if len(ids) > 1000 {
+		fail(w, 422, "Maksimal 1.000 record terpilih")
+		return
+	}
+	for _, id := range ids {
+		if !disposalUUID.MatchString(id) {
+			fail(w, 422, "ID pilihan tidak valid")
+			return
+		}
+	}
+	filter := ` FROM records WHERE ($3='' OR search_text ILIKE '%'||$3||'%') AND ($4='' OR unit=$4) AND ($5='' OR status=$5) AND ($6='' OR category=$6) AND ($7='' OR department=$7) AND ($8='' OR (record_date AT TIME ZONE 'Asia/Makassar')::date>=nullif($8,'')::date) AND ($9='' OR (record_date AT TIME ZONE 'Asia/Makassar')::date<=nullif($9,'')::date) AND ($10='' OR location_id IN (WITH RECURSIVE tree(id) AS(SELECT nullif($10,'')::uuid UNION SELECT l.id FROM locations l JOIN tree ON l.parent_id=tree.id) SELECT id FROM tree)) AND (cardinality($11::uuid[])=0 OR id=ANY($11::uuid[]))`
+	args := []any{who(r).Role, who(r).ID, q.Get("q"), q.Get("unit"), q.Get("status"), q.Get("category"), q.Get("department"), q.Get("from"), q.Get("to"), q.Get("location_id"), ids}
+	order := ` ORDER BY ` + sort + ` ` + direction + ` NULLS LAST,id`
+	if q.Get("format") == "xlsx" {
+		rows, err := a.db.Query(r.Context(), `WITH records AS (`+source+`) SELECT data`+filter+order, args...)
+		if err != nil {
+			fail(w, 503, "Ekspor belum tersedia")
+			return
+		}
+		defer rows.Close()
+		book := excelize.NewFile()
+		defer book.Close()
+		sheet := book.GetSheetName(0)
+		stream, err := book.NewStreamWriter(sheet)
+		if err != nil {
+			fail(w, 503, "Workbook belum tersedia")
+			return
+		}
+		headers := []any{}
+		for _, column := range columns {
+			headers = append(headers, column.Label)
+		}
+		if stream.SetRow("A1", headers) != nil {
+			fail(w, 503, "Header ekspor gagal")
+			return
+		}
+		index := 2
+		for rows.Next() {
+			var raw []byte
+			if rows.Scan(&raw) != nil {
+				fail(w, 503, "Baris ekspor gagal")
+				return
+			}
+			var record map[string]any
+			if json.Unmarshal(raw, &record) != nil {
+				fail(w, 503, "Data ekspor gagal")
+				return
+			}
+			values := []any{}
+			for _, column := range columns {
+				value := record[column.Key]
+				if column.Number && value != nil {
+					number, err := strconv.ParseFloat(value.(string), 64)
+					if err != nil {
+						fail(w, 503, "Nilai ekspor tidak valid")
+						return
+					}
+					value = number
+				}
+				values = append(values, value)
+			}
+			if index > 1048576 {
+				fail(w, 413, "Hasil melebihi kapasitas XLSX. Persempit filter")
+				return
+			}
+			cell, _ := excelize.CoordinatesToCellName(1, index)
+			if stream.SetRow(cell, values) != nil {
+				fail(w, 503, "Penulisan ekspor gagal")
+				return
+			}
+			index++
+		}
+		if rows.Err() != nil || stream.Flush() != nil {
+			fail(w, 503, "Ekspor belum lengkap")
+			return
+		}
+		buffer, err := book.WriteToBuffer()
+		if err != nil {
+			fail(w, 503, "Workbook gagal dibuat")
+			return
+		}
+		w.Header().Set("Content-Type", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+		w.Header().Set("Content-Disposition", `attachment; filename="wbl-`+kind+`.xlsx"`)
+		w.Write(buffer.Bytes())
+		return
+	}
+	var data json.RawMessage
+	err := a.db.QueryRow(r.Context(), `WITH records AS (`+source+`),filtered AS (SELECT *`+filter+`),selected AS (SELECT * FROM filtered`+order+` LIMIT $12 OFFSET $13) SELECT jsonb_build_object('total',(SELECT count(*) FROM filtered),'page',$14::integer,'page_size',$12::integer,'facets',jsonb_build_object('unit',(SELECT coalesce(jsonb_agg(DISTINCT unit) FILTER(WHERE unit<>''),'[]') FROM records),'category',(SELECT coalesce(jsonb_agg(DISTINCT category) FILTER(WHERE category<>''),'[]') FROM records),'department',(SELECT coalesce(jsonb_agg(DISTINCT department) FILTER(WHERE department<>''),'[]') FROM records),'status',(SELECT coalesce(jsonb_agg(DISTINCT status),'[]') FROM records)),'items',coalesce((SELECT jsonb_agg(data`+order+`) FROM selected),'[]'))`, append(args, size, (page-1)*size, page)...).Scan(&data)
+	if err != nil {
+		fail(w, 503, "Register belum tersedia")
+		return
+	}
+	respond(w, 200, data)
+}

@@ -5,6 +5,7 @@ import (
 	_ "embed"
 	"fmt"
 	"net/http"
+	"strconv"
 	"strings"
 
 	"github.com/go-chi/chi/v5"
@@ -16,9 +17,10 @@ import (
 var reportFont []byte
 
 type reportSheet struct {
-	title, period string
-	columns       []string
-	rows          [][]string
+	title, period  string
+	columns        []string
+	rows           [][]string
+	numericColumns map[int]bool
 }
 
 var resultNames = map[string]string{"match": "Sesuai", "missing": "Tidak ditemukan", "location": "Lokasi berbeda", "condition": "Kondisi berbeda", "correction": "Data perlu diperbaiki", "unregistered": "Belum terdaftar", "draft": "Draf", "submitted": "Menunggu pemeriksaan", "accounting": "Review Accounting", "pending_approval": "Menunggu persetujuan", "revision": "Perlu revisi", "approved": "Disetujui", "completed": "Selesai", "rejected": "Ditolak", "cancelled": "Dibatalkan"}
@@ -85,6 +87,7 @@ func (a app) exportReport(w http.ResponseWriter, r *http.Request) {
 		if who(r).Role == "admin" {
 			sql += `,coalesce(f.book_value::text,''),coalesce(f.proceeds::text,''),coalesce(f.costs::text,'')`
 			sheet.columns = append(sheet.columns, "Nilai buku", "Hasil aktual", "Biaya")
+			sheet.numericColumns = map[int]bool{6: true, 7: true, 8: true}
 		}
 		sql += disposalAnalyticsFrom + ` ORDER BY d.created_at,d.id`
 		args = []any{who(r).ID, from, to, q.Get("unit"), q.Get("reason"), q.Get("status")}
@@ -111,7 +114,7 @@ func (a app) exportReport(w http.ResponseWriter, r *http.Request) {
 		if label, ok := resultNames[row[4]]; ok {
 			row[4] = label
 		}
-		if kind == "disposal" {
+		if kind == "disposal" && format == "pdf" {
 			for i := 6; i < len(row); i++ {
 				row[i] = rupiahText(row[i])
 			}
@@ -149,7 +152,16 @@ func (s reportSheet) excel(buf *bytes.Buffer) error {
 			if err != nil {
 				return err
 			}
-			if err = f.SetCellStr(sheet, cell, value); err != nil {
+			if i >= 4 && s.numericColumns[j] && value != "" {
+				number, parseErr := strconv.ParseFloat(value, 64)
+				if parseErr != nil {
+					return fmt.Errorf("invalid numeric report value in column %d", j+1)
+				}
+				err = f.SetCellFloat(sheet, cell, number, -1, 64)
+			} else {
+				err = f.SetCellStr(sheet, cell, value)
+			}
+			if err != nil {
 				return err
 			}
 		}

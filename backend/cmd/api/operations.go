@@ -18,6 +18,7 @@ func registerOperations(r chi.Router, a app) {
 	r.Get("/api/v1/storage/limits", uploadLimits)
 	r.Get("/api/v1/admin/audit-feed", a.auditFeed)
 	r.Get("/api/v1/admin/worker-status", a.workerStatus)
+	r.Get("/api/v1/registers/{kind}", a.operationRegister)
 	r.Get("/api/v1/locations/map", a.locationMap)
 	r.Patch("/api/v1/locations/{id}/coordinates", a.updateLocationCoordinates)
 	r.Put("/api/v1/assets/{id}", a.updateAsset)

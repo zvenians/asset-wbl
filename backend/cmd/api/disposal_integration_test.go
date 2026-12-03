@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/xuri/excelize/v2"
 )
 
 func TestDisposalLifecycle(t *testing.T) {
@@ -190,6 +191,36 @@ func TestDisposalLifecycle(t *testing.T) {
 		t.Fatal(err)
 	}
 	workRoute := "/api/v1/maintenance/work-orders/" + maintenanceOrder
+	if _, err = db.Exec(context.Background(), `INSERT INTO work_orders(asset_id,plan_id,title,status,requested_by) SELECT $1,$2,'Pagination simulasi '||n,'menunggu_persetujuan',$3 FROM generate_series(1,230)n`, asset, maintenancePlan, staff); err != nil {
+		t.Fatal(err)
+	}
+	registerStatus, registerPage := call(tokens["admin"], "GET", "/api/v1/registers/maintenance?q=Pagination%20simulasi&page_size=100&page=3", nil)
+	check(registerStatus, http.StatusOK, "server register beyond legacy 200-record cap")
+	if registerPage["total"] != float64(230) || len(registerPage["items"].([]any)) != 30 {
+		t.Fatal("server pagination truncated or miscounted", registerPage)
+	}
+	exportRequest := httptest.NewRequest("GET", "/api/v1/registers/maintenance?q=Pagination%20simulasi&format=xlsx", nil)
+	exportRequest.Header.Set("Authorization", "Bearer "+tokens["admin"])
+	exportResponse := httptest.NewRecorder()
+	handler.ServeHTTP(exportResponse, exportRequest)
+	check(exportResponse.Code, http.StatusOK, "filtered export includes all pages")
+	workbook, err := excelize.OpenReader(bytes.NewReader(exportResponse.Body.Bytes()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	exportRows, err := workbook.GetRows(workbook.GetSheetName(0))
+	workbook.Close()
+	if err != nil || len(exportRows) != 231 {
+		t.Fatal("filtered export silently truncated pages", len(exportRows), err)
+	}
+	for _, kind := range []string{"plans", "incidents", "notifications"} {
+		registerStatus, _ = call(tokens["admin"], "GET", "/api/v1/registers/"+kind+"?page_size=10", nil)
+		check(registerStatus, http.StatusOK, "server register "+kind)
+	}
+	registerStatus, _ = call(tokens["reporter"], "GET", "/api/v1/registers/maintenance", nil)
+	check(registerStatus, http.StatusForbidden, "reporter cannot read maintenance register")
+	registerStatus, _ = call(tokens["staff"], "GET", "/api/v1/registers/maintenance?sort=drop-table", nil)
+	check(registerStatus, http.StatusUnprocessableEntity, "register sorting whitelist")
 	requestStatus, requestData := call(tokens["staff"], "POST", "/api/v1/maintenance/requests", map[string]any{"kind": "preventive", "asset_id": asset, "title": "Inspeksi bulanan terpisah", "description": "Pemeriksaan dan pengujian berkala", "priority": "normal", "starts_on": "2031-01-01", "due_on": "2031-01-03", "interval_days": 30, "checklist": []string{"Periksa filter", "Uji aliran"}})
 	check(requestStatus, http.StatusCreated, "create recurring plan and actual work order")
 	requestRoute := "/api/v1/maintenance/work-orders/" + requestData["id"].(string)

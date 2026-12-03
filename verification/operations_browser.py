@@ -275,6 +275,20 @@ with sync_playwright() as pw:
     schedule = admin.get_by_role("region", name="Kalender pemeliharaan")
     expect(schedule.get_by_role("heading", name="Kalender pemeliharaan", exact=True)).to_be_visible()
     schedule.get_by_role("button", name="Agenda", exact=True).click()
+
+    register=admin.get_by_role("region",name="Tugas perbaikan",exact=True)
+    register.get_by_label("Cari",exact=True).fill("Pagination simulasi")
+    expect(register.get_by_text("230 record sesuai filter",exact=True)).to_be_visible()
+    register.get_by_label("Baris per halaman",exact=True).select_option("100")
+    register.get_by_role("button",name="Berikutnya",exact=True).click()
+    register.get_by_role("button",name="Berikutnya",exact=True).click()
+    expect(register.get_by_text("Halaman 3 dari 3",exact=True)).to_be_visible()
+    expect(register.locator("tbody tr")).to_have_count(30)
+    register.locator("tbody").get_by_role("checkbox").first.check()
+    with admin.expect_download() as selected_export:
+        register.get_by_role("button",name="Ekspor pilihan",exact=True).click()
+    assert selected_export.value.path().stat().st_size>1000
+    register.get_by_role("button",name="Reset filter",exact=True).click()
     expect(schedule.locator(".fc-list")).to_be_visible()
     admin.screenshot(path=out / "maintenance-calendar.png")
     print("Lebar halaman, koordinat dan kalender operasional lulus.", flush=True)
