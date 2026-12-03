@@ -22,6 +22,8 @@ Pola full-page record, breadcrumb, tab, konteks aksi dan form berkelompok ditera
 
 Grafik nilai buku menggunakan hasil jadwal API yang sama dengan tabel; konversi Number hanya menentukan posisi SVG, sedangkan nominal tetap string desimal database. Pemilihan periode lewat select mendukung keyboard dan menampilkan nominal serta beban sebenarnya. Garis tunggal memperjelas perubahan nilai tanpa grafik dekoratif. Status diproses ditentukan per aset/periode, bukan hanya checkpoint global; proyeksi, periode berjalan, kalkulasi historis dan periode terkunci ditampilkan terpisah. Ini tidak mengaktifkan posting jurnal.
 
+`NavigationGuard` menggabungkan perubahan identitas, koreksi keuangan, pengajuan serta hasil maintenance. Navigasi sidebar, keluar akun, mutasi dan tombol kembali dalam aplikasi memakai dialog Coss/Animate UI; penyimpanan aktif mencegah perpindahan. History aset diberi indeks agar pembatalan browser Back mengembalikan entry edit tanpa membuang field. Pengunggahan foto tetap transaksi terpisah dan tidak dibatalkan oleh discard formulir. Tidak ada window.confirm/prompt yang ditambahkan. Reload penuh tetap mengikuti siklus dokumen browser, tanpa menjanjikan penyimpanan draft otomatis.
+
 CI `47116961345` lulus Go/PostgreSQL/migrasi dan ketiga browser termasuk invoice privat serta verifikasi biaya. CI `47118235320` lulus backend, frontend, migrasi, Firefox dan WebKit tetapi Chromium masih menunggu dialog konfirmasi verifikasi. Penyimpanan status kini me-refresh pekerjaan, laporan dan notifikasi tanpa menunggu seluruh master/dashboard. Tes menunggu respons PATCH yang berhasil sebelum memeriksa hasil. Verifikasi perubahan ini masih menunggu CI berikutnya.
 
 ### Migrasi dan kontrak yang ditambahkan

@@ -1,4 +1,5 @@
 import {useEffect,useState} from 'react';
+import {useUnsavedForm} from './NavigationGuard';
 import {useForm,Controller} from 'react-hook-form';
 import {zodResolver} from '@hookform/resolvers/zod';
 import {z} from 'zod';
@@ -15,6 +16,7 @@ export function MaintenanceRequestForm({api,onSaved}:{api:(path:string,options?:
  const[open,setOpen]=useState(false),[search,setSearch]=useState(''),[assets,setAssets]=useState<AssetOption[]>([]),[reports,setReports]=useState<Report[]>([]),[error,setError]=useState(''),[selectedAsset,setSelectedAsset]=useState<AssetOption|null>(null),[reportQuery,setReportQuery]=useState(''),[reportPage,setReportPage]=useState(1),[reportTotal,setReportTotal]=useState(0);
  const day=new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Makassar',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
  const{register,control,watch,handleSubmit,reset,setValue,formState:{errors,isSubmitting,isDirty}}=useForm<Values>({resolver:zodResolver(schema),defaultValues:{scope:emptyMaintenanceScope,kind:'preventive',asset_id:'',report_id:'',title:'',description:'',priority:'normal',vendor:'',starts_on:day,due_on:day,interval_days:'30',checklist:''}});
+ useUnsavedForm(isDirty,isSubmitting,'pengajuan maintenance',()=>{reset();setSelectedAsset(null)});
  const kind=watch('kind'),assetID=watch('asset_id');
  useEffect(()=>{if(!open)return;const controller=new AbortController();const timer=setTimeout(()=>api('/assets?q='+encodeURIComponent(search),{signal:controller.signal}).then(result=>setAssets(result.items.map((asset:{id:string;name:string;inventory_no:string})=>({value:asset.id,label:asset.inventory_no+' · '+asset.name})))).catch(cause=>{if(!controller.signal.aborted)setError(cause.message)}),300);return()=>{clearTimeout(timer);controller.abort()}},[search,open]);
  useEffect(()=>{setValue('report_id','');setReportPage(1);setReportQuery('')},[assetID]);

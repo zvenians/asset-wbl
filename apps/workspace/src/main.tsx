@@ -1,3 +1,4 @@
+import {NavigationGuardProvider,useNavigationGuard} from './components/NavigationGuard';
 import wblLogo from '../../../packages/design-tokens/images/wbl-logo.png';
 import {LocationBrowser} from './components/LocationBrowser';
 import {Popover,PopoverTrigger,PopoverPopup} from './components/coss/popover';
@@ -158,9 +159,23 @@ function Dashboard({go,role,unitsMaster,categories,locations}:{unitsMaster:Maste
  </div>
 }
 function App(){
+ const navigation=useNavigationGuard();
  const[assetPath,setAssetPath]=useState(window.location.pathname);
- useEffect(()=>{const update=()=>setAssetPath(window.location.pathname);window.addEventListener('popstate',update);return()=>window.removeEventListener('popstate',update)},[]);
- function goAssetPath(path:string){window.history.pushState({},'',path);setAssetPath(path);if(path.startsWith('/assets/')&&!['Inventaris','Tanah dan bangunan','Kendaraan'].includes(page))setPage('Inventaris')}
+ const historyPosition=useRef({path:window.location.pathname,index:Number(window.history.state?.wblIndex)||0});
+ const restoringHistory=useRef<number|null>(null),permittedHistory=useRef(false);
+ useEffect(()=>{
+  window.history.replaceState({...window.history.state,wblIndex:historyPosition.current.index},'',window.location.href);
+  const update=()=>{
+   const target={path:window.location.pathname,index:Number(window.history.state?.wblIndex)||0};
+   if(restoringHistory.current!==null){const delta=restoringHistory.current;restoringHistory.current=null;navigation.run(()=>{permittedHistory.current=true;window.history.go(delta)});return}
+   const delta=target.index-historyPosition.current.index;
+   if(!permittedHistory.current&&navigation.pending()&&delta){restoringHistory.current=delta;window.history.go(-delta);return}
+   permittedHistory.current=false;historyPosition.current=target;setAssetPath(target.path);
+  };
+  window.addEventListener('popstate',update);return()=>window.removeEventListener('popstate',update);
+ },[navigation]);
+ function applyAssetPath(path:string){const next={path,index:historyPosition.current.index+1};window.history.pushState({wblIndex:next.index},'',path);historyPosition.current=next;setAssetPath(path);if(path.startsWith('/assets/')&&!['Inventaris','Tanah dan bangunan','Kendaraan'].includes(page))setPage('Inventaris')}
+ function goAssetPath(path:string){navigation.run(()=>applyAssetPath(path))}
  const[token,setToken]=useState(sessionStorage.getItem('wbl_token'));
  const [viewer,setViewer]=useState('');
  useEffect(()=>{if(!token){setViewer('');return}const req=new AbortController();api('/auth/me',{signal:req.signal}).then(me=>{if(!req.signal.aborted)setViewer(me.ID)}).catch(()=>{});return()=>req.abort()},[token]);
@@ -284,8 +299,9 @@ function App(){
   setPreview(value=>{if(value)URL.revokeObjectURL(value);return ''});
   setGallery('');
  }
- async function logout(){try{await api('/auth/logout',{method:'POST'})}catch{}finally{clearSession()}}
- function navigate(next:string,unit=''){if(window.location.pathname!=='/')goAssetPath('/');if(next!=='Disposal'){setIncidentStart(null);setDisposalStart(null)}setPage(next);setQuery('');setAssetFilters(emptyInventoryFilters);setAssetSize(25);setUnitFilter(unit);setAssetPageNumber(1);setDetail(null);setError('');setMobileMenu(false)}
+ function logout(){navigation.run(()=>void logoutConfirmed())}
+ async function logoutConfirmed(){try{await api('/auth/logout',{method:'POST'})}catch{}finally{clearSession()}}
+ function navigate(next:string,unit=''){navigation.run(()=>{if(window.location.pathname!=='/')applyAssetPath('/');if(next!=='Disposal'){setIncidentStart(null);setDisposalStart(null)}setPage(next);setQuery('');setAssetFilters(emptyInventoryFilters);setAssetSize(25);setUnitFilter(unit);setAssetPageNumber(1);setDetail(null);setError('');setMobileMenu(false)})}
 
  async function loadDepreciation(){try{const [p,pol]=await Promise.all([api('/depreciation/periods'),api('/depreciation/policies')]);setPeriods(p);setPolicies(pol)}catch(e){setError((e as Error).message)}}
  async function generatePeriod(){setError('');try{await api('/depreciation/periods',{method:'POST',body:JSON.stringify({period:periodInput})});await loadDepreciation()}catch(e){setError((e as Error).message)}}
@@ -298,7 +314,8 @@ function App(){
  }
  function startDisposal(){if(!detail)return;setDisposalStart(detail);navigate('Disposal')}
  function editAsset(){if(!detail||!registration)return;const id=detail.id;setAction({title:'Ubah aset',description:detail.inventory_no,confirm:'Simpan perubahan',fields:[{name:'name',label:'Nama aset',value:detail.name,required:true},{name:'condition',label:'Kondisi',kind:'select',value:detail.condition,required:true,options:[{value:'baik',label:'Baik'},{value:'perlu_perbaikan',label:'Perlu perbaikan'},{value:'rusak',label:'Rusak'}]},{name:'usage_status',label:'Status penggunaan',value:detail.usage_status,required:true}],onSubmit:async values=>{await api('/assets/'+id,{method:'PUT',body:JSON.stringify({...values,expected_updated_at:registration.updated_at})});setDetail(null);await load()}})}
- async function transferAsset(asset:Asset|null=detail){
+ function transferAsset(asset:Asset|null=detail){navigation.run(()=>void openTransferAsset(asset))}
+ async function openTransferAsset(asset:Asset|null){
   if(!asset)return;
   const id=asset.id;
   try{
@@ -383,7 +400,7 @@ function App(){
  ]}/>}
  {page==='Perawatan'&&<><MaintenanceRequestForm api={api} onSaved={load}/><MaintenanceRecord getFile={evidenceFile} selectedID={maintenanceID} orders={orders} api={api} onSaved={load}/><MaintenanceCalendar api={api} units={units}/><OperationRegister remote={{api,path:'/registers/maintenance',download:evidenceFile,refresh:orders}} title="Tugas perbaikan" items={orders} loading={loading} searchText={o=>[o.asset,o.status,o.diagnosis].join(' ')} columns={[
   {name:'Aset',render:o=><strong>{o.asset}</strong>},{name:'Diagnosis',render:o=>o.diagnosis||'Belum diperiksa'},{name:'Tahap',render:o=>label(o.status)},
-  {name:'Dibuat',render:o=>localDate(o.created_at)},{name:'Tindakan',render:o=><div className="row-actions">{o.can_approve&&<MaintenanceApprovals compact orders={[o]} api={api} onSaved={load}/>} {o.can_execute&&o.status==='terjadwal'&&<button onClick={()=>changeOrder(o,'dikerjakan')}>Mulai</button>}<button onClick={()=>{setMaintenanceID(o.id);document.getElementById('maintenance-order-selector')?.scrollIntoView({block:'center'})}}>Rincian dan hasil</button>{o.can_verify&&o.status==='verifikasi'&&<><button onClick={()=>changeOrder(o,'selesai')}>Selesaikan</button><button onClick={()=>changeOrder(o,'dikerjakan')}>Kembalikan</button></>}{o.can_execute&&o.status==='menunggu_material'&&<button onClick={()=>changeOrder(o,'dikerjakan')}>Lanjutkan</button>}</div>}
+  {name:'Dibuat',render:o=>localDate(o.created_at)},{name:'Tindakan',render:o=><div className="row-actions">{o.can_approve&&<MaintenanceApprovals compact orders={[o]} api={api} onSaved={load}/>} {o.can_execute&&o.status==='terjadwal'&&<button onClick={()=>changeOrder(o,'dikerjakan')}>Mulai</button>}<button onClick={()=>navigation.run(()=>{setMaintenanceID(o.id);document.getElementById('maintenance-order-selector')?.scrollIntoView({block:'center'})})}>Rincian dan hasil</button>{o.can_verify&&o.status==='verifikasi'&&<><button onClick={()=>changeOrder(o,'selesai')}>Selesaikan</button><button onClick={()=>changeOrder(o,'dikerjakan')}>Kembalikan</button></>}{o.can_execute&&o.status==='menunggu_material'&&<button onClick={()=>changeOrder(o,'dikerjakan')}>Lanjutkan</button>}</div>}
  ]}/><OperationRegister remote={{api,path:'/registers/plans',download:evidenceFile,refresh:plans}} title="Jadwal preventive" items={plans} loading={loading} searchText={p=>p.title+' '+p.asset} columns={[
   {name:'Pekerjaan',render:p=><strong>{p.title}</strong>},{name:'Aset',render:p=>p.asset},{name:'Jatuh tempo',render:p=>localDate(p.next_due)},{name:'Status',render:p=>p.active?'Aktif':'Nonaktif'}
  ]}/></>}
@@ -393,7 +410,7 @@ function App(){
   {name:'Pemberitahuan',render:n=><><strong>{n.title}</strong><p>{n.body}</p></>},{name:'Diterima',render:n=>localDate(n.created_at,true)},
   {name:'Status',render:n=>n.read_at?'Sudah dibaca':<button onClick={()=>readNotice(n.id)}>Tandai sudah dibaca</button>}
  ]}/>}
- {assetRoute&&<div className="full-record"><h1 className="sr-only">{assetRoute[2]?'Ubah aset':'Detail aset'}</h1><AssetRecordPage key={assetPath+':'+recordRevision} id={assetRoute[1]} editing={!!assetRoute[2]} onMove={transferAsset} api={api} go={goAssetPath} admin={role==='admin'} getFile={evidenceFile} vehicle={role==='admin'?<VehicleDocuments asset={assetRoute[1]} api={api} download={evidenceFile}/>:undefined} onBack={()=>{goAssetPath('/');setDetail(null);void load()}}/></div>}
+ {assetRoute&&<div className="full-record"><h1 className="sr-only">{assetRoute[2]?'Ubah aset':'Detail aset'}</h1><AssetRecordPage key={assetPath+':'+recordRevision} id={assetRoute[1]} editing={!!assetRoute[2]} onMove={transferAsset} api={api} go={goAssetPath} admin={role==='admin'} getFile={evidenceFile} vehicle={role==='admin'?<VehicleDocuments asset={assetRoute[1]} api={api} download={evidenceFile}/>:undefined} onBack={()=>navigation.run(()=>{applyAssetPath('/');setDetail(null);void load()})}/></div>}
  </section></React.Suspense></main>
  <React.Suspense fallback={<p role="status">Memuat detail…</p>}>
  <ActionDialog config={action} onClose={()=>setAction(null)}/>
@@ -409,4 +426,4 @@ function App(){
  {policyOpen&&<div className="overlay" onMouseDown={()=>setPolicyOpen(false)}><form className="drawer" onMouseDown={e=>e.stopPropagation()} onSubmit={savePolicy}><button type="button" className="close" onClick={()=>setPolicyOpen(false)} aria-label="Tutup kebijakan">×</button><p className="eyebrow">PENYUSUTAN / SIMULASI</p><h2>Versi kebijakan baru</h2><p>Kebijakan ini hanya untuk simulasi dan berlaku setelah periode yang telah dikunci.</p><label>Kategori<select required value={policyForm.category_id} onChange={e=>setPolicyForm({...policyForm,category_id:e.target.value})}><option value="">Pilih kategori</option>{categories.map(c=><option key={c.id} value={c.id}>{c.name}</option>)}</select></label><label>Metode<select value={policyForm.method} onChange={e=>setPolicyForm({...policyForm,method:e.target.value})}><option value="straight_line">Garis lurus</option><option value="declining">Saldo menurun</option><option value="double_declining">Saldo menurun ganda</option><option value="none">Tanpa penyusutan</option></select></label>{policyForm.method!=='none'&&<label>Umur manfaat (bulan)<input required type="number" min="1" value={policyForm.life_months} onChange={e=>setPolicyForm({...policyForm,life_months:e.target.value})}/></label>}<label>Nilai residu (Rp)<input required inputMode="decimal" value={policyForm.residual} onChange={e=>setPolicyForm({...policyForm,residual:e.target.value})}/></label><label>Berlaku mulai<input required type="date" value={policyForm.effective_on} onChange={e=>setPolicyForm({...policyForm,effective_on:e.target.value})}/></label>{error&&<p className="error" role="alert">{error}</p>}<button className="primary">Simpan versi simulasi</button></form></div>}
  </React.Suspense></div>;
 }
-createRoot(document.getElementById('root')!).render(<App/>);
+createRoot(document.getElementById('root')!).render(<NavigationGuardProvider><App/></NavigationGuardProvider>);

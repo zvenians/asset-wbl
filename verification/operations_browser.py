@@ -126,6 +126,9 @@ with sync_playwright() as pw:
         };
     }""", qr_image)
     staff.get_by_role("button", name="Pindai QR").click()
+    staff.wait_for_function("""() => window.testCameraTrack && (
+        window.testCameraTrack.readyState === 'ended' ||
+        [...document.querySelectorAll('video')].some(video => video.readyState >= 2 && video.videoWidth > 0))""")
     expect(inventory_input).to_have_value(number)
     staff.wait_for_function("window.testCameraTrack.readyState === 'ended'")
     staff.get_by_label("Hasil", exact=True).select_option("location")
