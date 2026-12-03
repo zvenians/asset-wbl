@@ -267,7 +267,7 @@ with sync_playwright() as pw:
         coordinates.get_by_role("button", name="Simpan koordinat", exact=True).click()
     assert coordinate_saved.value.ok, coordinate_saved.value.text()
     expect(coordinates.get_by_role("link", name="Buka Google Maps")).to_have_attribute("href", re.compile(r"query=-1\.2345(?:000)?%2C116\.8001(?:000)?$"))
-    admin.evaluate("navigator.geolocation.getCurrentPosition = (success, failure) => failure({code:1})")
+    admin.evaluate("() => { navigator.geolocation.getCurrentPosition = (success, failure) => failure({code:1}); }")
     coordinates.get_by_role("button", name="Gunakan lokasi perangkat", exact=True).click()
     expect(coordinates.get_by_text("Lokasi perangkat tidak diperoleh.", exact=False)).to_be_visible()
     admin.screenshot(path=out / "location-coordinates.png")
