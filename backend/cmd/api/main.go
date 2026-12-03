@@ -312,6 +312,9 @@ func NewHandler(db *pgxpool.Pool) http.Handler {
 	r.Use(middleware.Recoverer, middleware.RequestID)
 	r.Use(func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+			if token := req.Header.Get("x-vercel-oidc-token"); os.Getenv("VERCEL") != "" && token != "" {
+				req = req.WithContext(context.WithValue(req.Context(), storageIdentityKey{}, token))
+			}
 			origin := req.Header.Get("Origin")
 			if origin != "" && slices.ContainsFunc(strings.Split(os.Getenv("WEB_ORIGIN"), ","), func(allowed string) bool { return strings.TrimSpace(allowed) == origin }) {
 				w.Header().Add("Vary", "Origin")

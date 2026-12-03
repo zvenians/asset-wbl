@@ -39,10 +39,17 @@ export default async function handler(request: FunctionRequest, response: Server
     return
   }
 
+  const prefix = process.env.WBL_STORAGE_PREFIX || 'wbl-demo'
+  if (!/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,79}$/.test(prefix)) {
+    send(response, 503, JSON.stringify({ error: 'Invalid storage namespace' }))
+    return
+  }
+  const ownedPath = (pathname: string): boolean => pathname.startsWith(prefix + '/') && /^[a-zA-Z0-9._-]+$/.test(pathname.slice(prefix.length + 1))
+
   if (request.method === 'POST') {
     const pathname = firstHeader(request, 'x-blob-path')
     const body = await readBody(request)
-    if (!pathname || body.length === 0) {
+    if (!ownedPath(pathname) || body.length === 0) {
       send(response, 400, JSON.stringify({ error: 'Invalid upload' }))
       return
     }
@@ -59,6 +66,13 @@ export default async function handler(request: FunctionRequest, response: Server
     const body = JSON.parse((await readBody(request)).toString('utf8')) as { url?: string }
     if (!body.url) {
       send(response, 400, JSON.stringify({ error: 'Invalid delete' }))
+      return
+    }
+    let pathname: string
+    try { pathname = decodeURIComponent(new URL(body.url).pathname).replace(/^\//, '') }
+    catch { send(response, 400, JSON.stringify({ error: 'Invalid URL' })); return }
+    if (!ownedPath(pathname)) {
+      send(response, 403, JSON.stringify({ error: 'Storage namespace does not match' }))
       return
     }
     await del(body.url)

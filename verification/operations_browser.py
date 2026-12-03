@@ -658,7 +658,7 @@ with sync_playwright() as pw:
     expect(report_center.get_by_label("Jenis laporan",exact=True).locator("option")).to_have_count(11)
     report_center.get_by_label("Jenis laporan",exact=True).select_option("maintenance-cost")
     report_table=report_center.get_by_role("region",name="Biaya maintenance",exact=True)
-    report_table.get_by_label("Cari",exact=True).fill("SIMULASI material pemeriksaan")
+    report_table.get_by_label("Cari",exact=True).fill(job_title)
     expect(report_table.locator("tbody tr")).to_have_count(1)
     with admin.expect_download() as cost_report:
         report_table.get_by_role("button",name="Ekspor hasil filter",exact=True).click()
