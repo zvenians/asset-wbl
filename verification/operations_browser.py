@@ -325,6 +325,7 @@ with sync_playwright() as pw:
     work_table.get_by_role("button",name="Rincian dan hasil",exact=True).click()
     work_detail=staff.locator(".maintenance-record").filter(has=staff.get_by_role("heading",name="Rincian pekerjaan dan biaya",exact=True))
     evidence_panel=work_detail.locator(".maintenance-evidence")
+    work_detail.get_by_label("Diagnosis",exact=True).fill("Filter perlu dibersihkan")
     invoice_data=api.get("reports/export/verification/pdf?session="+session).body()
     assert invoice_data.startswith(b"%PDF"),"Simulation evidence must use an actual generated PDF"
     evidence_panel.get_by_label("File PDF / JPEG / PNG",exact=True).set_input_files({"name":"invoice-simulasi.pdf","mimeType":"application/pdf","buffer":invoice_data})
@@ -343,7 +344,7 @@ with sync_playwright() as pw:
     with staff.expect_response(lambda response: response.request.method=="POST" and response.url.endswith("/costs")) as cost_saved:
         work_detail.get_by_role("button",name="Simpan biaya",exact=True).click()
     assert cost_saved.value.ok,cost_saved.value.text()
-    work_detail.get_by_label("Diagnosis",exact=True).fill("Filter perlu dibersihkan")
+    expect(work_detail.get_by_label("Diagnosis",exact=True)).to_have_value("Filter perlu dibersihkan")
     work_detail.get_by_label("Akar penyebab",exact=True).fill("Debu pada media filter")
     work_detail.get_by_label("Tindakan perbaikan",exact=True).fill("Pembersihan dan pemasangan ulang filter")
     work_detail.get_by_label("Hasil pengujian",exact=True).fill("Aliran stabil setelah pengujian")
