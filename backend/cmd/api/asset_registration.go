@@ -147,9 +147,16 @@ func (a app) assetRecord(w http.ResponseWriter, r *http.Request, id string) {
 	 'condition',a.condition,'usage_status',a.usage_status,'serial_number',a.serial_number,'custodian',a.custodian,
 	 'building',coalesce(b.name,l.name),'area',CASE WHEN b.id IS NOT NULL THEN l.name END,
 	 'location_detail',a.location_detail,'has_photo',p.asset_id IS NOT NULL,
-     'purchase_cost',CASE WHEN $2='admin' THEN a.purchase_cost::text END)
+     'purchase_cost',CASE WHEN $2='admin' THEN a.purchase_cost::text END,
+     'financial_period',to_char((now() AT TIME ZONE 'Asia/Makassar')::date,'YYYY-MM'),
+     'book_value',CASE WHEN $2='admin' THEN m.closing_value::text END,
+     'accumulated_depreciation',CASE WHEN $2='admin' THEN m.accumulated::text END,
+     'monthly_expense',CASE WHEN $2='admin' THEN m.expense::text END,
+     'life_months',CASE WHEN $2='admin' THEN a.wbl_life_months END,
+     'residual',CASE WHEN $2='admin' THEN a.wbl_residual::text END)
 	 FROM assets a JOIN categories c ON c.id=a.category_id JOIN business_units u ON u.id=a.unit_id
 	 LEFT JOIN locations l ON l.id=a.location_id LEFT JOIN locations b ON b.id=l.parent_id
+	 LEFT JOIN wbl_asset_movement(date_trunc('month',now() AT TIME ZONE 'Asia/Makassar')::date) m ON m.asset_id=a.id
 	 LEFT JOIN asset_photos p ON p.asset_id=a.id WHERE a.id::text=$1 AND a.archived_at IS NULL`, id, who(r).Role).Scan(&data)
 	if err != nil {
 		fail(w, 404, "Aset tidak ditemukan")

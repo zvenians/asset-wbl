@@ -41,6 +41,8 @@ func registerOperations(r chi.Router, a app) {
 	r.Get("/api/v1/reports/{id}/photos", a.listReportPhotos)
 	r.Get("/api/v1/reports/{id}/photos/{photoId}", a.downloadReportPhoto)
 	r.Patch("/api/v1/maintenance/work-orders/{id}", a.updateWorkOrder)
+	r.Post("/api/v1/maintenance/work-orders/{id}/approval", a.maintenanceApproval)
+	r.Get("/api/v1/maintenance/assignees", a.maintenanceAssignees)
 	r.Get("/api/v1/notifications", a.notifications)
 	r.Patch("/api/v1/notifications/{id}/read", a.readNotification)
 	r.Get("/api/v1/documents", a.documents)
@@ -54,6 +56,7 @@ func registerOperations(r chi.Router, a app) {
 	r.Post("/api/v1/asset-accounting/revaluations", a.draftRevaluation)
 	r.Post("/api/v1/asset-accounting/revaluations/{id}/approve", a.approveRevaluation)
 	r.Get("/api/v1/assets/{id}/photo", a.assetPhoto)
+	r.Get("/api/v1/assets/{id}/financial-summary", a.assetFinancialSummary)
 	r.Get("/api/v1/assets/{id}/photos", a.assetGallery)
 	r.Post("/api/v1/assets/{id}/photos", a.uploadAssetGallery)
 	r.Get("/api/v1/assets/{id}/photos/{photoId}", a.assetGalleryFile)
@@ -112,7 +115,11 @@ func (a app) workOrders(w http.ResponseWriter, r *http.Request) {
 	if !staff(w, r) {
 		return
 	}
-	rows, err := a.db.Query(r.Context(), `SELECT w.id,a.name,w.status,w.created_at,w.diagnosis,w.action_taken FROM work_orders w JOIN assets a ON a.id=w.asset_id ORDER BY w.created_at DESC LIMIT 100`)
+	rows, err := a.db.Query(r.Context(), `SELECT w.id,a.name,w.status,w.created_at,w.diagnosis,w.action_taken,w.approval_status,
+ wbl_maintenance_granted($1,w.asset_id,'approve') AND w.requested_by IS DISTINCT FROM $1::uuid AND w.approval_status='pending' AS can_approve,
+ w.assignee_id=$1::uuid AND w.approval_status='approved' AS can_execute,
+ wbl_maintenance_granted($1,w.asset_id,'verify') AND w.assignee_id IS DISTINCT FROM $1::uuid AND w.requested_by IS DISTINCT FROM $1::uuid AND w.approval_status='approved' AS can_verify
+ FROM work_orders w JOIN assets a ON a.id=w.asset_id WHERE w.requested_by=$1 OR w.assignee_id=$1 OR wbl_maintenance_granted($1,w.asset_id,'approve') OR wbl_maintenance_granted($1,w.asset_id,'verify') ORDER BY w.created_at DESC LIMIT 100`,who(r).ID)
 	if err != nil {
 		fail(w, 500, "Gagal memuat pekerjaan")
 		return
@@ -120,11 +127,13 @@ func (a app) workOrders(w http.ResponseWriter, r *http.Request) {
 	defer rows.Close()
 	items := []any{}
 	for rows.Next() {
-		var id, name, status string
+		var id, name, status,approval string
+		var canApprove,canVerify bool
+		var canExecute *bool
 		var created time.Time
 		var diagnosis, action *string
-		if rows.Scan(&id, &name, &status, &created, &diagnosis, &action) == nil {
-			items = append(items, map[string]any{"id": id, "asset": name, "status": status, "created_at": created, "diagnosis": diagnosis, "action_taken": action})
+		if rows.Scan(&id, &name, &status, &created, &diagnosis, &action,&approval,&canApprove,&canExecute,&canVerify) == nil {
+			items = append(items, map[string]any{"id": id, "asset": name, "status": status, "created_at": created, "diagnosis": diagnosis, "action_taken": action,"approval_status":approval,"can_approve":canApprove,"can_execute":canExecute,"can_verify":canVerify})
 		}
 	}
 	respond(w, 200, items)
@@ -189,7 +198,7 @@ func (a app) reviewReport(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if input.Accept && incidentType == "damage" {
-		_, err = tx.Exec(r.Context(), `INSERT INTO work_orders(asset_id,report_id,status) VALUES($1,$2,'terjadwal')`, assetID, chi.URLParam(r, "id"))
+		_, err = tx.Exec(r.Context(), `INSERT INTO work_orders(asset_id,report_id,status,requested_by) VALUES($1,$2,'menunggu_persetujuan',$3)`, assetID, chi.URLParam(r, "id"),who(r).ID)
 		if err != nil {
 			fail(w, 409, "Work order sudah ada")
 			return
@@ -248,6 +257,14 @@ func (a app) updateWorkOrder(w http.ResponseWriter, r *http.Request) {
 		fail(w, 409, "Transisi status tidak diizinkan")
 		return
 	}
+	var approval string
+	var assignee,owner *string
+	var canVerify bool
+	if err=tx.QueryRow(r.Context(),`SELECT approval_status,assignee_id,requested_by,wbl_maintenance_granted($2,asset_id,'verify') FROM work_orders WHERE id=$1`,chi.URLParam(r,"id"),who(r).ID).Scan(&approval,&assignee,&owner,&canVerify);err!=nil{fail(w,503,"Izin pekerjaan belum tersedia");return}
+	if approval!="approved"{fail(w,403,"Pekerjaan memerlukan persetujuan Pengelola Aset");return}
+	if current=="verifikasi" {
+		if !canVerify||(assignee!=nil&&*assignee==who(r).ID)||(owner!=nil&&*owner==who(r).ID){fail(w,403,"Verifikasi memerlukan petugas berwenang yang independen");return}
+	}else if assignee==nil||*assignee!=who(r).ID{fail(w,403,"Hanya teknisi yang ditugaskan dapat menjalankan pekerjaan");return}
 	if input.Status == "verifikasi" && (input.Diagnosis == "" || input.Action == "") {
 		fail(w, 422, "Diagnosis dan tindakan wajib diisi")
 		return
@@ -264,6 +281,8 @@ func (a app) updateWorkOrder(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	if input.Status=="selesai" {if _,err=tx.Exec(r.Context(),`UPDATE work_orders SET verified_by=$2,verified_at=now() WHERE id=$1`,chi.URLParam(r,"id"),who(r).ID);err!=nil{fail(w,503,"Verifikasi belum tersimpan");return}}
+	if _,err=tx.Exec(r.Context(),`INSERT INTO maintenance_events(work_order_id,actor_id,action,from_status,to_status) VALUES($1,$2,'status',$3,$4)`,chi.URLParam(r,"id"),who(r).ID,current,input.Status);err!=nil{fail(w,503,"Riwayat pekerjaan belum tersimpan");return}
 	_, err = tx.Exec(r.Context(), `INSERT INTO audit_log(actor_id,action,entity_type,entity_id,changes) VALUES($1,'status','work_order',$2,jsonb_build_object('from',$3::text,'to',$4::text))`, who(r).ID, chi.URLParam(r, "id"), current, input.Status)
 	if err != nil {
 		fail(w, 500, "Audit gagal")

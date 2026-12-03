@@ -73,6 +73,35 @@ func TestDisposalLifecycle(t *testing.T) {
  check:=func(got,want int,msg string){t.Helper();if got!=want { t.Fatalf("%s: got %d want %d",msg,got,want) }}
  financialStatus,_:=call(tokens["staff"],"PUT","/api/v1/assets/"+asset,map[string]any{"name":"Uji","condition":"baik","usage_status":"aktif","purchase_cost":"1.00"})
  check(financialStatus,http.StatusUnprocessableEntity,"asset edit rejects direct financial modification")
+ summaryStatus,summaryData:=call(tokens["admin"],"GET","/api/v1/assets/"+asset+"/financial-summary?period=2026-12",nil)
+ check(summaryStatus,http.StatusOK,"financial summary")
+ var expectedBook,expectedExpense string
+ if err=db.QueryRow(context.Background(),`SELECT closing_value::text,expense::text FROM wbl_asset_movement('2026-12-01') WHERE asset_id=$1`,asset).Scan(&expectedBook,&expectedExpense);err!=nil{t.Fatal(err)}
+ if summaryData["book_value"]!=expectedBook||summaryData["monthly_expense"]!=expectedExpense{t.Fatal("asset summary must match authoritative register",summaryData)}
+ summaryStatus,_=call(tokens["staff"],"GET","/api/v1/assets/"+asset+"/financial-summary",nil)
+ check(summaryStatus,http.StatusForbidden,"staff cannot read financial summary")
+ summaryStatus,_=call(tokens["admin"],"GET","/api/v1/assets/"+asset+"/financial-summary?period=2026-13",nil)
+ check(summaryStatus,http.StatusUnprocessableEntity,"invalid financial period")
+ var maintenancePlan,maintenanceOrder string
+ if err=db.QueryRow(context.Background(),`INSERT INTO maintenance_plans(asset_id,title,next_due) VALUES($1,'Pemeriksaan integrasi',current_date) RETURNING id`,asset).Scan(&maintenancePlan);err!=nil{t.Fatal(err)}
+ if err=db.QueryRow(context.Background(),`INSERT INTO work_orders(asset_id,plan_id,status,requested_by) VALUES($1,$2,'terjadwal',$3) RETURNING id`,asset,maintenancePlan,staff).Scan(&maintenanceOrder);err!=nil{t.Fatal(err)}
+ workRoute:="/api/v1/maintenance/work-orders/"+maintenanceOrder
+ maintenanceStatus,_:=call(tokens["staff"],"PATCH",workRoute,map[string]any{"status":"dikerjakan"})
+ check(maintenanceStatus,http.StatusForbidden,"cannot start before approval")
+ maintenanceStatus,_=call(tokens["staff"],"POST",workRoute+"/approval",map[string]any{"action":"approve","assignee_id":staff})
+ check(maintenanceStatus,http.StatusForbidden,"staff lacks approval capability")
+ maintenanceStatus,_=call(tokens["admin"],"POST",workRoute+"/approval",map[string]any{"action":"approve","assignee_id":staff})
+ check(maintenanceStatus,http.StatusOK,"independent scoped approval")
+ maintenanceStatus,_=call(tokens["admin"],"PATCH",workRoute,map[string]any{"status":"dikerjakan"})
+ check(maintenanceStatus,http.StatusForbidden,"approver cannot impersonate technician")
+ maintenanceStatus,_=call(tokens["staff"],"PATCH",workRoute,map[string]any{"status":"dikerjakan"})
+ check(maintenanceStatus,http.StatusOK,"assigned technician starts approved work")
+ maintenanceStatus,_=call(tokens["staff"],"PATCH",workRoute,map[string]any{"status":"verifikasi","diagnosis":"Pemeriksaan unit selesai","action_taken":"Membersihkan filter dan pengujian"})
+ check(maintenanceStatus,http.StatusOK,"technician submits verification")
+ maintenanceStatus,_=call(tokens["staff"],"PATCH",workRoute,map[string]any{"status":"selesai"})
+ check(maintenanceStatus,http.StatusForbidden,"technician cannot verify own work")
+ maintenanceStatus,_=call(tokens["admin"],"PATCH",workRoute,map[string]any{"status":"selesai"})
+ check(maintenanceStatus,http.StatusOK,"independent verifier completes work")
  galleryStatus,_:=call(tokens["reporter"],"GET","/api/v1/assets/"+asset+"/photos",nil)
  check(galleryStatus,http.StatusForbidden,"reporter cannot access asset gallery")
  archiveStatus,archiveData:=call(tokens["staff"],"GET","/api/v1/document-archive?q=Berita%20acara%20kerusakan%20uji&page_size=10",nil)

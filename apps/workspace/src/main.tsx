@@ -13,6 +13,8 @@ import {Input} from './components/coss/input';
 import {Button} from './components/coss/button';
 import {AssetRecordPage} from './components/AssetRecordPage';
 import {AssetPhotos} from './components/AssetPhotos';
+import {FinancialSummary} from './components/FinancialSummary';
+import {MaintenanceApprovals} from './components/MaintenanceApprovals';
 
 import{createRoot}from'react-dom/client';
 import{KeyRound,Landmark,ClipboardCheck,LayoutDashboard,Package,Building2,CarFront,ChartNoAxesCombined,Wrench,Files,Search,Plus,LogOut,Bell,PanelLeftClose,PanelLeftOpen,Command,ChevronRight,Menu,ScanLine,MapPinned,ArrowLeftRight,X,Fingerprint,UsersRound,Archive}from'lucide-react';
@@ -37,7 +39,7 @@ const PropertyLegal=React.lazy(()=>import('./components/PropertyLegal'));
 const VerificationWorkspace=React.lazy(()=>import('./components/VerificationWorkspace'));
 type Master={id:string;name:string;kind:string};
 type Report={id:string;incident_type:string;has_photo:boolean;asset_id:string|null;description:string;location:string;urgency:string;status:string;created_at:string};
-type Order={id:string;asset:string;status:string;created_at:string;diagnosis?:string;action_taken?:string};
+type Order={id:string;asset:string;status:string;created_at:string;diagnosis?:string;action_taken?:string;can_execute?:boolean;can_verify?:boolean;can_approve?:boolean};
 type Plan={id:string;asset:string;title:string;next_due:string;active:boolean};
 type Notice={id:string;title:string;body:string;read_at:string|null;created_at:string};
 type Document={id:string;number:string;title:string;category:string;expires_on:string};
@@ -269,7 +271,7 @@ function App(){
   setGallery('');
  }
  async function logout(){try{await api('/auth/logout',{method:'POST'})}catch{}finally{clearSession()}}
- function navigate(next:string,unit=''){if(next!=='Disposal'){setIncidentStart(null);setDisposalStart(null)}setPage(next);setQuery('');setUnitFilter(unit);setAssetPageNumber(1);setDetail(null);setError('');setMobileMenu(false)}
+ function navigate(next:string,unit=''){if(window.location.pathname!=='/')goAssetPath('/');if(next!=='Disposal'){setIncidentStart(null);setDisposalStart(null)}setPage(next);setQuery('');setUnitFilter(unit);setAssetPageNumber(1);setDetail(null);setError('');setMobileMenu(false)}
 
  async function loadDepreciation(){try{const [p,pol]=await Promise.all([api('/depreciation/periods'),api('/depreciation/policies')]);setPeriods(p);setPolicies(pol)}catch(e){setError((e as Error).message)}}
  async function generatePeriod(){setError('');try{await api('/depreciation/periods',{method:'POST',body:JSON.stringify({period:periodInput})});await loadDepreciation()}catch(e){setError((e as Error).message)}}
@@ -316,7 +318,6 @@ function App(){
  function viewDisposalPhotos(id:string){setGallery('/disposals/'+id+'/photos')}
  if(!token)return <WorkspaceLogin email={email} password={password} busy={signingIn} error={error} setEmail={setEmail} setPassword={setPassword} onSubmit={login}/>;
  const assetRoute=assetPath.match(/^\/assets\/([0-9a-f-]{36})(\/edit)?$/i);
- if(assetRoute)return <><AssetRecordPage key={assetPath} id={assetRoute[1]} editing={!!assetRoute[2]} api={api} go={goAssetPath} onBack={()=>{goAssetPath('/');setDetail(null);void load()}}/><div className="asset-record-page asset-gallery-page"><AssetPhotos id={assetRoute[1]} api={api} getFile={evidenceFile}/></div></>;
  const assetPage=['Dashboard','Inventaris','Tanah dan bangunan','Kendaraan'].includes(page);
  const visibleNav=nav.filter(([label])=>!['Hak akses','Legalitas','Penyusutan','Revaluasi','Pengguna','Riwayat aktivitas'].includes(label)||role==='admin');
  const filtered=assets.filter(a=>page==='Kendaraan'?a.kind==='vehicle':page==='Tanah dan bangunan'?['land','building'].includes(a.kind):true);
@@ -358,9 +359,9 @@ function App(){
   {name:'Status',render:r=>label(r.status)},{name:'Urgensi',render:r=>label(r.urgency)},{name:'Dilaporkan',render:r=>localDate(r.created_at)},
   {name:'Tindakan',render:r=><div className="row-actions">{r.has_photo&&<button onClick={()=>viewReportPhoto(r.id)}>Lihat foto</button>}{r.status==='diterima'&&r.asset_id&&(r.incident_type==='loss'||(r.incident_type==='damage'&&r.has_photo))&&<button onClick={()=>void startIncidentDisposal(r)}>Ajukan disposal</button>}{r.status==='baru'&&<><button onClick={()=>review(r,true)}>Terima laporan</button><button onClick={()=>review(r,false)}>Tolak</button></>}</div>}
  ]}/>}
- {page==='Perawatan'&&<><OperationRegister title="Tugas perbaikan" items={orders} loading={loading} searchText={o=>[o.asset,o.status,o.diagnosis].join(' ')} columns={[
+ {page==='Perawatan'&&<><MaintenanceApprovals orders={orders} api={api} onSaved={load}/><OperationRegister title="Tugas perbaikan" items={orders} loading={loading} searchText={o=>[o.asset,o.status,o.diagnosis].join(' ')} columns={[
   {name:'Aset',render:o=><strong>{o.asset}</strong>},{name:'Diagnosis',render:o=>o.diagnosis||'Belum diperiksa'},{name:'Tahap',render:o=>label(o.status)},
-  {name:'Dibuat',render:o=>localDate(o.created_at)},{name:'Tindakan',render:o=><div className="row-actions">{o.status==='terjadwal'&&<button onClick={()=>changeOrder(o,'dikerjakan')}>Mulai</button>}{o.status==='dikerjakan'&&<button onClick={()=>changeOrder(o,'verifikasi')}>Ajukan verifikasi</button>}{o.status==='verifikasi'&&<><button onClick={()=>changeOrder(o,'selesai')}>Selesaikan</button><button onClick={()=>changeOrder(o,'dikerjakan')}>Kembalikan</button></>}{o.status==='menunggu_material'&&<button onClick={()=>changeOrder(o,'dikerjakan')}>Lanjutkan</button>}</div>}
+  {name:'Dibuat',render:o=>localDate(o.created_at)},{name:'Tindakan',render:o=><div className="row-actions">{o.can_execute&&o.status==='terjadwal'&&<button onClick={()=>changeOrder(o,'dikerjakan')}>Mulai</button>}{o.can_execute&&o.status==='dikerjakan'&&<button onClick={()=>changeOrder(o,'verifikasi')}>Ajukan verifikasi</button>}{o.can_verify&&o.status==='verifikasi'&&<><button onClick={()=>changeOrder(o,'selesai')}>Selesaikan</button><button onClick={()=>changeOrder(o,'dikerjakan')}>Kembalikan</button></>}{o.can_execute&&o.status==='menunggu_material'&&<button onClick={()=>changeOrder(o,'dikerjakan')}>Lanjutkan</button>}</div>}
  ]}/><OperationRegister title="Jadwal preventive" items={plans} loading={loading} searchText={p=>p.title+' '+p.asset} columns={[
   {name:'Pekerjaan',render:p=><strong>{p.title}</strong>},{name:'Aset',render:p=>p.asset},{name:'Jatuh tempo',render:p=>localDate(p.next_due)},{name:'Status',render:p=>p.active?'Aktif':'Nonaktif'}
  ]}/></>}
@@ -369,13 +370,14 @@ function App(){
   {name:'Pemberitahuan',render:n=><><strong>{n.title}</strong><p>{n.body}</p></>},{name:'Diterima',render:n=>localDate(n.created_at,true)},
   {name:'Status',render:n=>n.read_at?'Sudah dibaca':<button onClick={()=>readNotice(n.id)}>Tandai sudah dibaca</button>}
  ]}/>}
+ {assetRoute&&<div className="full-record"><h1 className="sr-only">{assetRoute[2]?'Ubah aset':'Detail aset'}</h1><AssetRecordPage key={assetPath} id={assetRoute[1]} editing={!!assetRoute[2]} api={api} go={goAssetPath} onBack={()=>{goAssetPath('/');setDetail(null);void load()}}/><div className="asset-record-page asset-gallery-page">{role==='admin'&&<FinancialSummary id={assetRoute[1]} api={api}/>}<AssetPhotos id={assetRoute[1]} api={api} getFile={evidenceFile}/></div></div>}
  </section></React.Suspense></main>
  <React.Suspense fallback={<p role="status">Memuat detail…</p>}>
  <ActionDialog config={action} onClose={()=>setAction(null)}/>
  {page==='Disposal'&&preview&&<div className="overlay document-modal" onMouseDown={closePreview}><div className="document-modal-content" role="dialog" aria-modal="true" aria-label="Pratinjau dokumen disposal" onMouseDown={event=>event.stopPropagation()}><div><strong>Dokumen pendukung</strong><div><a href={preview} download={'bukti-disposal'+(previewMime==='application/pdf'?'.pdf':previewMime==='image/png'?'.png':'.jpg')}>Unduh</a><button onClick={closePreview}>Tutup</button></div></div><iframe title="Pratinjau dokumen disposal" src={preview}/></div></div>}
   <Dialog.Root open={commandOpen} onOpenChange={setCommandOpen}><Dialog.Portal><Dialog.Backdrop className="command-backdrop"/><div className="command-viewport"><Dialog.Popup className="command-dialog" aria-label="Cari halaman atau aset"><div className="command-input"><Search size={21}/><input autoFocus aria-label="Cari aset atau buka modul" placeholder="Cari aset atau buka modul…" value={commandQuery} onChange={e=>setCommandQuery(e.target.value)}/><button aria-label="Tutup pencarian" onClick={()=>setCommandOpen(false)}><X size={18}/></button></div>{commandQuery.length>1&&<button className="command-result" onClick={()=>{navigate('Inventaris');setQuery(commandQuery);setCommandOpen(false)}}><Search size={18}/> Cari “{commandQuery}” di inventaris <ChevronRight size={16}/></button>}{commandAssets.map(asset=><button className="command-result" key={asset.id} onClick={()=>{navigate('Inventaris');setDetail(asset);setCommandOpen(false);setCommandQuery('')}}><Package size={18}/><span>{asset.name} · {asset.inventory_no}</span><ChevronRight size={16}/></button>)}{commandFeedback&&<p role="status">{commandFeedback}</p>}<div className="command-section">Halaman</div>{visibleNav.filter(([label])=>label.toLowerCase().includes(commandQuery.toLowerCase())).map(([label,Icon])=><button key={label} className="command-result" onClick={()=>{navigate(label);setCommandOpen(false);setCommandQuery('')}}><Icon size={18}/>{label}<ChevronRight size={16}/></button>)}<div className="command-footer"><Command size={14}/> Ctrl/Cmd + K untuk membuka · Esc untuk menutup</div></Dialog.Popup></div></Dialog.Portal></Dialog.Root>
  {gallery && <EvidenceGallery key={gallery} path={gallery} read={api} getFile={evidenceFile} onClose={()=>setGallery('')}/>}
- {detail&&<AssetDetail key={detail.id} asset={detail} record={registration} photo={assetImage} qr={qrData} onOpenPage={()=>goAssetPath('/assets/'+detail.id)}
+ {detail&&!assetRoute&&<AssetDetail key={detail.id} asset={detail} record={registration} photo={assetImage} qr={qrData} onOpenPage={()=>goAssetPath('/assets/'+detail.id)}
   busy={recordBusy} error={recordError||error} onClose={()=>setDetail(null)} onEdit={editAsset}
   onMove={transferAsset} onArchive={startDisposal} onDocument={()=>{setDocAsset(detail);setDocOpen(true)}} getHistory={transferHistory}
   vehicle={detail.kind==='vehicle'?<><VehicleRenewals id={detail.id}/>{role==='admin'&&<VehicleDocuments key={detail.id} asset={detail.id} api={api} download={evidenceFile}/>}</>:undefined}/>}

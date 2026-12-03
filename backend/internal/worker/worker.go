@@ -46,10 +46,14 @@ func Run(ctx context.Context, db *pgxpool.Pool) error {
 	}
 	for _, p := range plans {
 		key := p.id + ":" + p.due.Format("2006-01-02")
-		if _, err = tx.Exec(ctx, `INSERT INTO work_orders(asset_id,plan_id,occurrence_key,status,due_on,checklist) VALUES($1,$2,$3,'terjadwal',$4,$5) ON CONFLICT(occurrence_key) DO NOTHING`, p.asset, p.id, key, p.due, p.checklist); err != nil {
+		if _, err = tx.Exec(ctx, `INSERT INTO work_orders(asset_id,plan_id,occurrence_key,status,due_on,checklist) VALUES($1,$2,$3,'menunggu_persetujuan',$4,$5) ON CONFLICT(occurrence_key) DO NOTHING`, p.asset, p.id, key, p.due, p.checklist); err != nil {
 			return err
 		}
-		if _, err = tx.Exec(ctx, `WITH created AS (INSERT INTO notifications(recipient_id,event_key,title,body,entity_type,entity_id) SELECT u.id,$1,'Preventive maintenance jatuh tempo','Work order terjadwal untuk aset simulasi','asset',$2 FROM users u WHERE u.role IN ('admin','staff') ON CONFLICT(recipient_id,event_key) DO NOTHING RETURNING id) INSERT INTO email_deliveries(notification_id) SELECT id FROM created ON CONFLICT DO NOTHING`, "preventive:"+key, p.asset); err != nil {
+		if _, err = tx.Exec(ctx, `WITH created AS (INSERT INTO notifications(recipient_id,event_key,title,body,entity_type,entity_id)
+ SELECT u.id,$1,'Persetujuan preventive maintenance',a.name||' ('||a.inventory_no||') · '||p.title||' · Jadwal '||$3::text||' · PIC belum ditugaskan','asset',a.id
+ FROM assets a JOIN maintenance_plans p ON p.id=$4 JOIN users u ON u.active
+ WHERE a.id=$2 AND wbl_maintenance_granted(u.id,a.id,'approve')
+ ON CONFLICT(recipient_id,event_key) DO NOTHING RETURNING id) INSERT INTO email_deliveries(notification_id) SELECT id FROM created ON CONFLICT DO NOTHING`, "preventive:"+key, p.asset,p.due.Format("2006-01-02"),p.id); err != nil {
 			return err
 		}
 		if _, err = tx.Exec(ctx, `UPDATE maintenance_plans SET next_due=next_due+$2::integer WHERE id=$1`, p.id, p.days); err != nil {
