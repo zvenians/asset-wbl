@@ -17,9 +17,9 @@ func (a app) verificationPhotos(w http.ResponseWriter, r *http.Request) {
 		fail(w, 404, "Aset sesi tidak ditemukan.")
 		return
 	}
-	const scope = ` FROM verification_items i JOIN verification_sessions s ON s.id=i.session_id WHERE i.id=$1 AND (s.assignee=$2 OR $3='admin')`
+	const scope = ` FROM verification_items i JOIN verification_sessions s ON s.id=i.session_id WHERE i.id=$1 AND (wbl_verification_assigned($2,s.id) OR $3='admin')`
 	var assigned, open bool
-	if err := a.db.QueryRow(r.Context(), `SELECT s.assignee=$2,s.status='open'`+scope, item, who(r).ID, who(r).Role).Scan(&assigned, &open); err != nil {
+	if err := a.db.QueryRow(r.Context(), `SELECT wbl_verification_assigned($2,s.id),s.status='open'`+scope, item, who(r).ID, who(r).Role).Scan(&assigned, &open); err != nil {
 		fail(w, 404, "Aset sesi tidak ditemukan.")
 		return
 	}
@@ -76,7 +76,7 @@ func (a app) verificationPhotos(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer tx.Rollback(r.Context())
-	if err = tx.QueryRow(r.Context(), `SELECT s.assignee=$2,s.status='open'`+scope+` FOR UPDATE OF s`, item, who(r).ID, who(r).Role).Scan(&assigned, &open); err != nil || !assigned || !open {
+	if err = tx.QueryRow(r.Context(), `SELECT wbl_verification_assigned($2,s.id),s.status='open'`+scope+` FOR UPDATE OF s`, item, who(r).ID, who(r).Role).Scan(&assigned, &open); err != nil || !assigned || !open {
 		fail(w, 409, "Sesi telah berubah.")
 		return
 	}

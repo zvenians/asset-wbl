@@ -65,7 +65,7 @@ func (a app) exportReport(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		var name, period string
-		err := a.db.QueryRow(r.Context(), `SELECT name,to_char(starts_on,'DD/MM/YYYY')||' – '||to_char(due_on,'DD/MM/YYYY') FROM verification_sessions WHERE id=$1 AND ($2='admin' OR assignee=$3)`, q.Get("session"), who(r).Role, who(r).ID).Scan(&name, &period)
+		err := a.db.QueryRow(r.Context(), `SELECT name,to_char(starts_on,'DD/MM/YYYY')||' – '||to_char(due_on,'DD/MM/YYYY') FROM verification_sessions WHERE id=$1 AND ($2='admin' OR wbl_verification_assigned($3,id))`, q.Get("session"), who(r).Role, who(r).ID).Scan(&name, &period)
 		if err != nil {
 			fail(w, 404, "Sesi tidak ditemukan.")
 			return

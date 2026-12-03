@@ -70,6 +70,8 @@ with sync_playwright() as pw:
     expect(admin.get_by_label("Uraian",exact=True)).to_have_value("Meja belum ditemukan di " + number)
     expect(admin.get_by_role("combobox",name="Laporan kehilangan",exact=True)).to_have_value(incident)
     expect(admin.get_by_role("combobox",name="Alasan",exact=True)).to_have_value("hilang")
+    additional_name="Petugas tambahan "+number
+    additional=create("admin/users",{"name":additional_name,"email":number.lower()+"@demo.wbl.test","password":uuid4().hex+"!","role":"staff"})
     nav(admin, "Stock opname")
     admin.get_by_role("button", name="Buat sesi").click()
     admin.get_by_label("Nama sesi").fill(number)
@@ -89,6 +91,16 @@ with sync_playwright() as pw:
     assert response.value.ok, response.value.text()
     session = response.value.json()["id"]
     assert response.value.json()["expected"] == 1
+    team_panel=admin.get_by_role("region",name="Tim stock opname",exact=True)
+    team_panel.get_by_role("button",name="Tambah petugas",exact=True).click()
+    assignment_dialog=admin.get_by_role("dialog",name="Tambah petugas stock opname",exact=True)
+    assignment_dialog.get_by_role("combobox",name="Petugas tambahan",exact=True).fill(additional_name)
+    admin.get_by_role("option",name=additional_name,exact=True).click()
+    assignment_dialog.get_by_label("Alasan penugasan",exact=True).fill("Pemeriksaan tambahan pada area simulasi")
+    with admin.expect_response(lambda response: response.request.method=="POST" and response.url.endswith("/assignments")) as assigned:
+        assignment_dialog.get_by_role("button",name="Simpan penugasan",exact=True).click()
+    assert assigned.value.ok,assigned.value.text()
+    expect(team_panel.get_by_text(additional_name,exact=True)).to_be_visible()
     create("assets", {**asset, "inventory_no": number + "-late"})
     assert len(api.get("verification/sessions/" + session).json()["items"]) == 1
     nav(staff, "Stock opname")
@@ -141,6 +153,16 @@ with sync_playwright() as pw:
     with staff.expect_response(lambda r: r.url.endswith("/observation")) as observation:
         staff.get_by_role("button", name="Simpan hasil").click()
     assert observation.value.ok, observation.value.text()
+    staff.get_by_role("button",name="Riwayat hasil",exact=True).click()
+    history_panel=staff.get_by_role("region",name="Histori observasi",exact=True)
+    expect(history_panel.locator('[data-slot="timeline-title"]').first).to_contain_text("Versi 1")
+    staff.locator(".verification-detail").get_by_role("button",name=number,exact=True).click()
+    staff.get_by_label("Catatan",exact=True).fill("Lokasi diperiksa ulang bersama petugas tambahan.")
+    with staff.expect_response(lambda response: response.url.endswith("/observation")) as revised_observation:
+        staff.get_by_role("button",name="Simpan hasil",exact=True).click()
+    assert revised_observation.value.ok,revised_observation.value.text()
+    expect(history_panel.locator('[data-slot="timeline-title"]').first).to_contain_text("Versi 2")
+    staff.screenshot(path=out/"stocktake-observation-history.png",animations="disabled")
     staff.get_by_role("button",name="Tambah foto",exact=True).click()
     sample = base64.b64decode(qr_image.split(",",1)[1])
     field_file = {"name":"pemeriksaan.png","mimeType":"image/png","buffer":sample}

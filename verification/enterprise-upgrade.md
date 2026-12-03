@@ -47,6 +47,12 @@ Workspace maintenance kini memiliki tujuh tab berdasarkan pekerjaan: ringkasan, 
 
 Kontrak baru meliputi `/assets/{id}/financial-summary`, `/assets/{id}/financial-corrections`, `/assets/{id}/history`, `/assets/{id}/maintenance`, `/maintenance/requests`, `/maintenance/work-orders/{id}/detail`, `/approval`, `/revision`, `/costs`, `/maintenance/calendar`, `/admin/maintenance-responsibilities`, `/admin/audit-feed`, `/admin/worker-status`, `/registers/{kind}`, `/locations/map` dan `/locations/{id}/coordinates`. Seluruh path memakai prefix `/api/v1` dan autentikasi yang sama. Endpoint register mengembalikan `items`, `total`, `page`, `page_size` dan `facets`; ekspor memakai `format=xlsx` serta filter yang sama. Tipe register yang sudah dihubungkan: maintenance, plans, incidents, notifications, users dan legal.
 
+### Tim dan histori stock opname
+
+Migrasi 00046 menambahkan penugasan beberapa petugas, pencabutan dengan histori tetap, revisi observasi dan event append-only. Petugas utama historis tidak diganti diam-diam. Helper `wbl_verification_assigned` dipakai pada sesi, hasil, foto privat, ekspor, histori aset dan ringkasan dashboard. Pengguna yang pernah menjadi anggota tim tidak dapat meninjau sesi sendiri setelah penugasannya dicabut.
+
+Observasi yang sudah tersimpan membutuhkan `expected_revision` ketika diperbarui; konflik menghasilkan 409 agar form tidak menimpa hasil petugas lain. UI menyimpan versi ketika record dipilih atau kode inventaris dikenali, bukan mengambil versi terbaru saat submit. Progress dikelompokkan menurut lokasi snapshot. Penutupan sesi tetap tidak mengubah master aset; rekonsiliasi dan persetujuan perubahan master masih merupakan pekerjaan terpisah. Build React dan Go lokal lulus; pengujian PostgreSQL/browser perubahan ini masih menunggu CI.
+
 ### Konfigurasi scheduler dan pengamanan simulasi
 
 Worker dapat dijalankan dengan `go run ./cmd/worker -once` dari `backend`, atau tanpa `-once` untuk interval satu menit. `WBL_MAINTENANCE_REMINDER_DAYS=30,14,7,3,1,0` mengatur interval pengingat; pekerjaan terlambat dideduplikasi per penerima/pekerjaan/status/tanggal. Pemohon, teknisi, approver atau verifier dipilih sesuai tahap dan capability. Run scheduler tercatat di `worker_executions`; antrean email memakai lease dua menit dan maksimum lima percobaan. Alamat di luar `DEMO_EMAIL_ALLOWLIST` dilewati. Kredensial SMTP tetap di environment.
