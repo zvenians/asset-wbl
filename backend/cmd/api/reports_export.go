@@ -212,10 +212,23 @@ func (s reportSheet) pdf(buf *bytes.Buffer) error {
 		pdf.SetFontSize(9)
 		pdf.CellFormat(0, 7, fmt.Sprintf("%s   ·   %d catatan   ·   Data simulasi", s.period, len(s.rows)), "", 1, "L", false, 0, "")
 		pdf.SetFillColor(237, 241, 255)
+		headerLines := 1
+		headerCells := make([][]string, len(s.columns))
 		for i, name := range s.columns {
-			pdf.CellFormat(widths[i], 7, name, "", 0, alignment(i), true, 0, "")
+			headerCells[i] = pdf.SplitText(name, widths[i]-2)
+			headerLines = max(headerLines, len(headerCells[i]))
 		}
-		pdf.Ln(-1)
+		for line := 0; line < headerLines; line++ {
+			for i, cell := range headerCells {
+				value := ""
+				if line < len(cell) {
+					value = cell[line]
+				}
+				pdf.CellFormat(widths[i], 4.8, value, "", 0, alignment(i), true, 0, "")
+			}
+			pdf.Ln(4.8)
+		}
+		pdf.Ln(2)
 	})
 	pdf.SetFooterFunc(func() {
 		pdf.SetY(-11)

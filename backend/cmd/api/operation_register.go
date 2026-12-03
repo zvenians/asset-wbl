@@ -1,7 +1,9 @@
 package apiapp
 
 import (
+	"bytes"
 	"encoding/json"
+	"fmt"
 	"github.com/go-chi/chi/v5"
 	"github.com/xuri/excelize/v2"
 	"net/http"
@@ -49,14 +51,14 @@ func operationSource(kind string) (string, []registerColumn) {
 		return `SELECT n.id,n.title,CASE WHEN n.read_at IS NULL THEN 'unread' ELSE 'read' END AS status,''::text AS unit,''::text AS category,''::text AS department,NULL::uuid AS location_id,n.created_at AS record_date,concat_ws(' ',n.title,n.body) AS search_text,
  jsonb_build_object('id',n.id,'title',n.title,'body',n.body,'read_at',n.read_at,'created_at',n.created_at,'status',CASE WHEN n.read_at IS NULL THEN 'unread' ELSE 'read' END) AS data FROM notifications n WHERE recipient_id=$2 AND $1::text<>''`, []registerColumn{{"title", "Pemberitahuan", false}, {"body", "Isi", false}, {"status", "Status", false}, {"created_at", "Diterima", false}}
 	}
-	return "", nil
+	return operationalReportSource(kind)
 }
 func (a app) operationRegister(w http.ResponseWriter, r *http.Request) {
 	if !staff(w, r) {
 		return
 	}
 	kind := chi.URLParam(r, "kind")
-	if (kind == "users" || kind == "legal") && !adminOnly(w, r) {
+	if financialRegister(kind) && !adminOnly(w, r) {
 		return
 	}
 	source, columns := operationSource(kind)
@@ -88,6 +90,19 @@ func (a app) operationRegister(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 		}
+	}
+	if q.Get("from") != "" && q.Get("to") != "" && q.Get("from") > q.Get("to") {
+		fail(w, 422, "Rentang tanggal tidak valid")
+		return
+	}
+	period := q.Get("period")
+	if period == "" {
+		period = time.Now().In(time.FixedZone("Asia/Makassar", 8*3600)).Format("2006-01")
+	}
+	month, err := time.Parse("2006-01", period)
+	if err != nil || month.Year() < 1900 || month.Year() > 2200 {
+		fail(w, 422, "Periode kalkulasi tidak valid")
+		return
 	}
 	if q.Get("location_id") != "" && !disposalUUID.MatchString(q.Get("location_id")) {
 		fail(w, 422, "Lokasi tidak valid")
@@ -121,9 +136,73 @@ func (a app) operationRegister(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	filter := ` FROM records WHERE ($3='' OR search_text ILIKE '%'||$3||'%') AND ($4='' OR unit=$4) AND ($5='' OR status=$5) AND ($6='' OR category=$6) AND ($7='' OR department=$7) AND ($8='' OR (record_date AT TIME ZONE 'Asia/Makassar')::date>=nullif($8,'')::date) AND ($9='' OR (record_date AT TIME ZONE 'Asia/Makassar')::date<=nullif($9,'')::date) AND ($10='' OR location_id IN (WITH RECURSIVE tree(id) AS(SELECT nullif($10,'')::uuid UNION SELECT l.id FROM locations l JOIN tree ON l.parent_id=tree.id) SELECT id FROM tree)) AND (cardinality($11::uuid[])=0 OR id=ANY($11::uuid[]))`
-	args := []any{who(r).Role, who(r).ID, q.Get("q"), q.Get("unit"), q.Get("status"), q.Get("category"), q.Get("department"), q.Get("from"), q.Get("to"), q.Get("location_id"), ids}
+	filter := ` FROM records WHERE ($3='' OR search_text ILIKE '%'||$3||'%') AND ($4='' OR unit=$4) AND ($5='' OR status=$5) AND ($6='' OR category=$6) AND ($7='' OR department=$7) AND ($8='' OR (record_date AT TIME ZONE 'Asia/Makassar')::date>=nullif($8,'')::date) AND ($9='' OR (record_date AT TIME ZONE 'Asia/Makassar')::date<=nullif($9,'')::date) AND ($10='' OR location_id IN (WITH RECURSIVE tree(id) AS(SELECT nullif($10,'')::uuid UNION SELECT l.id FROM locations l JOIN tree ON l.parent_id=tree.id) SELECT id FROM tree)) AND (cardinality($11::uuid[])=0 OR id=ANY($11::uuid[])) AND $12::date IS NOT NULL`
+	args := []any{who(r).Role, who(r).ID, q.Get("q"), q.Get("unit"), q.Get("status"), q.Get("category"), q.Get("department"), q.Get("from"), q.Get("to"), q.Get("location_id"), ids, month}
+	if who(r).Role != "admin" {
+		visible := []registerColumn{}
+		for _, column := range columns {
+			if column.Key != "purchase_cost" && column.Key != "book_value" && column.Key != "proceeds" && column.Key != "disposal_cost" {
+				visible = append(visible, column)
+			}
+		}
+		columns = visible
+	}
 	order := ` ORDER BY ` + sort + ` ` + direction + ` NULLS LAST,id`
+	if q.Get("format") == "pdf" {
+		rows, err := a.db.Query(r.Context(), `WITH records AS (`+source+`) SELECT data`+filter+order, args...)
+		if err != nil {
+			fail(w, 503, "Laporan belum tersedia")
+			return
+		}
+		defer rows.Close()
+		sheet := reportSheet{title: "Laporan operasional", period: "Periode kalkulasi " + period + " · Tanggal " + q.Get("from") + " / " + q.Get("to")}
+		for _, definition := range operationalReports {
+			if definition.Kind == kind {
+				sheet.title = definition.Name
+			}
+		}
+		for _, column := range columns {
+			sheet.columns = append(sheet.columns, column.Label)
+		}
+		for rows.Next() {
+			var raw []byte
+			if rows.Scan(&raw) != nil {
+				fail(w, 503, "Baris laporan belum tersedia")
+				return
+			}
+			var record map[string]any
+			if json.Unmarshal(raw, &record) != nil {
+				fail(w, 503, "Isi laporan tidak valid")
+				return
+			}
+			line := []string{}
+			for _, column := range columns {
+				value := ""
+				if record[column.Key] != nil {
+					value = fmt.Sprint(record[column.Key])
+				}
+				line = append(line, value)
+			}
+			sheet.rows = append(sheet.rows, line)
+			if len(sheet.rows) > 10000 {
+				fail(w, 413, "PDF melebihi 10.000 record. Persempit filter atau gunakan XLSX")
+				return
+			}
+		}
+		if rows.Err() != nil {
+			fail(w, 503, "Laporan belum lengkap")
+			return
+		}
+		var buffer bytes.Buffer
+		if sheet.pdf(&buffer) != nil {
+			fail(w, 503, "PDF belum dapat dibuat")
+			return
+		}
+		w.Header().Set("Content-Type", "application/pdf")
+		w.Header().Set("Content-Disposition", `attachment; filename="wbl-`+kind+`.pdf"`)
+		w.Write(buffer.Bytes())
+		return
+	}
 	if q.Get("format") == "xlsx" {
 		rows, err := a.db.Query(r.Context(), `WITH records AS (`+source+`) SELECT data`+filter+order, args...)
 		if err != nil {
@@ -198,7 +277,7 @@ func (a app) operationRegister(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var data json.RawMessage
-	err := a.db.QueryRow(r.Context(), `WITH records AS (`+source+`),filtered AS (SELECT *`+filter+`),selected AS (SELECT * FROM filtered`+order+` LIMIT $12 OFFSET $13) SELECT jsonb_build_object('total',(SELECT count(*) FROM filtered),'page',$14::integer,'page_size',$12::integer,'facets',jsonb_build_object('unit',(SELECT coalesce(jsonb_agg(DISTINCT unit) FILTER(WHERE unit<>''),'[]') FROM records),'category',(SELECT coalesce(jsonb_agg(DISTINCT category) FILTER(WHERE category<>''),'[]') FROM records),'department',(SELECT coalesce(jsonb_agg(DISTINCT department) FILTER(WHERE department<>''),'[]') FROM records),'status',(SELECT coalesce(jsonb_agg(DISTINCT status),'[]') FROM records)),'items',coalesce((SELECT jsonb_agg(data`+order+`) FROM selected),'[]'))`, append(args, size, (page-1)*size, page)...).Scan(&data)
+	err = a.db.QueryRow(r.Context(), `WITH records AS (`+source+`),filtered AS (SELECT *`+filter+`),selected AS (SELECT * FROM filtered`+order+` LIMIT $13 OFFSET $14) SELECT jsonb_build_object('total',(SELECT count(*) FROM filtered),'page',$15::integer,'page_size',$13::integer,'facets',jsonb_build_object('unit',(SELECT coalesce(jsonb_agg(DISTINCT unit) FILTER(WHERE unit<>''),'[]') FROM records),'category',(SELECT coalesce(jsonb_agg(DISTINCT category) FILTER(WHERE category<>''),'[]') FROM records),'department',(SELECT coalesce(jsonb_agg(DISTINCT department) FILTER(WHERE department<>''),'[]') FROM records),'status',(SELECT coalesce(jsonb_agg(DISTINCT status),'[]') FROM records)),'items',coalesce((SELECT jsonb_agg(data||jsonb_build_object('id',id)`+order+`) FROM selected),'[]'))`, append(args, size, (page-1)*size, page)...).Scan(&data)
 	if err != nil {
 		fail(w, 503, "Register belum tersedia")
 		return

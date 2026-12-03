@@ -396,4 +396,22 @@ with sync_playwright() as pw:
     assert verified.ok and verified.json()["all_time"]=="15000.00",verified.text()
     admin.screenshot(path=out/"maintenance-verified-with-evidence.png")
     print("Pengajuan, persetujuan, pelaksanaan, invoice privat, biaya dan verifikasi maintenance lulus.",flush=True)
+    nav(admin,"Pusat laporan")
+    report_center=admin.get_by_role("region",name="Pusat laporan",exact=True)
+    expect(report_center.get_by_label("Jenis laporan",exact=True).locator("option")).to_have_count(11)
+    report_center.get_by_label("Jenis laporan",exact=True).select_option("maintenance-cost")
+    report_table=report_center.get_by_role("region",name="Biaya maintenance",exact=True)
+    report_table.get_by_label("Cari",exact=True).fill("SIMULASI material pemeriksaan")
+    expect(report_table.locator("tbody tr")).to_have_count(1)
+    with admin.expect_download() as cost_report:
+        report_table.get_by_role("button",name="Ekspor hasil filter",exact=True).click()
+    assert cost_report.value.suggested_filename.endswith(".xlsx")
+    with admin.expect_download() as cost_pdf:
+        report_table.get_by_role("button",name="Ekspor PDF",exact=True).click()
+    assert cost_pdf.value.path().read_bytes().startswith(b"%PDF")
+    for width in (1366,768,390):
+        admin.set_viewport_size({"width":width,"height":844 if width==390 else 768})
+        assert admin.evaluate("document.documentElement.scrollWidth<=innerWidth"),("report center",width)
+        admin.screenshot(path=out/("reporting-center-"+str(width)+".png"),animations="disabled")
+    print("Pusat laporan, filter biaya dan ekspor XLSX/PDF lulus.",flush=True)
     browser.close()
