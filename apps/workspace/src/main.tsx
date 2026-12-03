@@ -170,6 +170,7 @@ function App(){
  const[reports,setReports]=useState<Report[]>([]),[orders,setOrders]=useState<Order[]>([]),[plans,setPlans]=useState<Plan[]>([]),[documents,setDocuments]=useState<Document[]>([]),[notices,setNotices]=useState<Notice[]>([]);
  const[assetSort,setAssetSort]=useState('');
  const[maintenanceID,setMaintenanceID]=useState('');
+ const[recordRevision,setRecordRevision]=useState(0);
  const[unitFilter,setUnitFilter]=useState('');
  const[query,setQuery]=useState(''),[assetPageNumber,setAssetPageNumber]=useState(1),[assetTotal,setAssetTotal]=useState(0),[loading,setLoading]=useState(false),[error,setError]=useState(''),[open,setOpen]=useState(false),[detail,setDetail]=useState<Asset|null>(null),[collapsed,setCollapsed]=useState(false);
  const[email,setEmail]=useState(''),[password,setPassword]=useState(''),[signingIn,setSigningIn]=useState(false);
@@ -183,7 +184,7 @@ function App(){
  const[policyOpen,setPolicyOpen]=useState(false),[policyForm,setPolicyForm]=useState({category_id:'',method:'straight_line',life_months:'60',residual:'0.00',effective_on:''});
  const[action,setAction]=useState<ActionConfig|null>(null);
  const[qrData,setQrData]=useState('');
- const[registration,setRegistration]=useState<{building:string|null;area:string|null;location_detail:string;serial_number:string;custodian:string;purchase_cost:string|null}|null>(null);
+ const[registration,setRegistration]=useState<{updated_at:string;building:string|null;area:string|null;location_detail:string;serial_number:string;custodian:string;purchase_cost:string|null}|null>(null);
  const[assetImage,setAssetImage]=useState('');
  const[recordBusy,setRecordBusy]=useState(false),[recordError,setRecordError]=useState('');
  useEffect(()=>{
@@ -292,14 +293,19 @@ function App(){
   catch(e){setError((e as Error).message)}
  }
  function startDisposal(){if(!detail)return;setDisposalStart(detail);navigate('Disposal')}
- function editAsset(){if(!detail)return;const id=detail.id;setAction({title:'Ubah aset',description:detail.inventory_no,confirm:'Simpan perubahan',fields:[{name:'name',label:'Nama aset',value:detail.name,required:true},{name:'condition',label:'Kondisi',kind:'select',value:detail.condition,required:true,options:[{value:'baik',label:'Baik'},{value:'perlu_perbaikan',label:'Perlu perbaikan'},{value:'rusak',label:'Rusak'}]},{name:'usage_status',label:'Status penggunaan',value:detail.usage_status,required:true}],onSubmit:async values=>{await api('/assets/'+id,{method:'PUT',body:JSON.stringify(values)});setDetail(null);await load()}})}
- function transferAsset(asset:Asset|null=detail){
+ function editAsset(){if(!detail||!registration)return;const id=detail.id;setAction({title:'Ubah aset',description:detail.inventory_no,confirm:'Simpan perubahan',fields:[{name:'name',label:'Nama aset',value:detail.name,required:true},{name:'condition',label:'Kondisi',kind:'select',value:detail.condition,required:true,options:[{value:'baik',label:'Baik'},{value:'perlu_perbaikan',label:'Perlu perbaikan'},{value:'rusak',label:'Rusak'}]},{name:'usage_status',label:'Status penggunaan',value:detail.usage_status,required:true}],onSubmit:async values=>{await api('/assets/'+id,{method:'PUT',body:JSON.stringify({...values,expected_updated_at:registration.updated_at})});setDetail(null);await load()}})}
+ async function transferAsset(asset:Asset|null=detail){
   if(!asset)return;
   const id=asset.id;
-  setAction({title:'Pindahkan aset',description:asset.inventory_no+' · '+asset.name,confirm:'Simpan lokasi baru',
-   fields:[{name:'location_id',label:'Lokasi tujuan',kind:'combobox',required:true,options:locations.map(location=>({value:location.id,label:location.name}))},
-    {name:'reason',label:'Alasan pemindahan',kind:'textarea',required:true}],
-   onSubmit:async values=>{await api('/assets/'+id+'/transfer',{method:'POST',body:JSON.stringify(values)});setDetail(null);await load()}});
+  try{
+   const[current,departments]=await Promise.all([api('/assets/'+id),api('/master/departments')]);
+   setAction({title:'Pindahkan aset',description:asset.inventory_no+' · '+asset.name,confirm:'Simpan mutasi',
+    fields:[{name:'unit_id',label:'Unit bisnis tujuan',kind:'combobox',required:true,value:current.unit_id,options:units.map(unit=>({value:unit.id,label:unit.name}))},
+     {name:'department_id',label:'Departemen tujuan',kind:'combobox',value:current.department_id||'',options:[{value:'',label:'Tanpa departemen'},...departments.map((department:Master)=>({value:department.id,label:department.name}))]},
+     {name:'location_id',label:'Lokasi tujuan',kind:'combobox',required:true,options:locations.map(location=>({value:location.id,label:location.name}))},
+     {name:'reason',label:'Alasan pemindahan',kind:'textarea',required:true,minLength:8}],
+    onSubmit:async values=>{await api('/assets/'+id+'/transfer',{method:'POST',body:JSON.stringify(values)});setDetail(null);setRecordRevision(value=>value+1);await load()}});
+  }catch(cause){setError((cause as Error).message)}
  }
  async function exportAssets(ids:string[]=[]){try{const response=await fetch(apiBase+'/assets/export.xlsx?'+new URLSearchParams(ids.map(id=>['id',id])),{headers:{Authorization:'Bearer '+token}});if(!response.ok)throw Error('Ekspor gagal');const url=URL.createObjectURL(await response.blob());const a=document.createElement('a');a.href=url;a.download='wbl-aset-simulasi.xlsx';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)}catch(e){setError((e as Error).message)}}
  async function importAssets(commit:boolean){if(!importFile)return;setError('');const body=new FormData();body.append('file',importFile);try{await checkUpload(importFile,'spreadsheet');const response=await fetch(apiBase+'/assets/import.xlsx'+(commit?'?commit=1':''),{method:'POST',headers:{Authorization:'Bearer '+token},body});const v=await response.json();if(v.rows)setImportReview(v);if(!response.ok)throw Error(v.error||'Import gagal');if(commit){setImportFile(null);setImportReview(null);await load()}}catch(e){setError((e as Error).message)}}
@@ -383,7 +389,7 @@ function App(){
   {name:'Pemberitahuan',render:n=><><strong>{n.title}</strong><p>{n.body}</p></>},{name:'Diterima',render:n=>localDate(n.created_at,true)},
   {name:'Status',render:n=>n.read_at?'Sudah dibaca':<button onClick={()=>readNotice(n.id)}>Tandai sudah dibaca</button>}
  ]}/>}
- {assetRoute&&<div className="full-record"><h1 className="sr-only">{assetRoute[2]?'Ubah aset':'Detail aset'}</h1><AssetRecordPage key={assetPath} id={assetRoute[1]} editing={!!assetRoute[2]} onMove={transferAsset} api={api} go={goAssetPath} admin={role==='admin'} getFile={evidenceFile} vehicle={role==='admin'?<VehicleDocuments asset={assetRoute[1]} api={api} download={evidenceFile}/>:undefined} onBack={()=>{goAssetPath('/');setDetail(null);void load()}}/></div>}
+ {assetRoute&&<div className="full-record"><h1 className="sr-only">{assetRoute[2]?'Ubah aset':'Detail aset'}</h1><AssetRecordPage key={assetPath+':'+recordRevision} id={assetRoute[1]} editing={!!assetRoute[2]} onMove={transferAsset} api={api} go={goAssetPath} admin={role==='admin'} getFile={evidenceFile} vehicle={role==='admin'?<VehicleDocuments asset={assetRoute[1]} api={api} download={evidenceFile}/>:undefined} onBack={()=>{goAssetPath('/');setDetail(null);void load()}}/></div>}
  </section></React.Suspense></main>
  <React.Suspense fallback={<p role="status">Memuat detail…</p>}>
  <ActionDialog config={action} onClose={()=>setAction(null)}/>

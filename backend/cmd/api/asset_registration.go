@@ -146,6 +146,7 @@ func (a app) assetRecord(w http.ResponseWriter, r *http.Request, id string) {
 	 'id',a.id,'inventory_no',a.inventory_no,'name',a.name,'category',c.name,'kind',c.kind,'unit',u.name,
 	 'condition',a.condition,'usage_status',a.usage_status,'serial_number',a.serial_number,'custodian',a.custodian,
 	 'brand',a.brand,'model',a.model,'description',a.description,
+	 'category_id',a.category_id,'subcategory_id',a.subcategory_id,'subcategory',sc.name,'assigned_user_id',a.assigned_user_id,'updated_at',a.updated_at,'department',dept.name,'unit_id',a.unit_id,'department_id',a.department_id,
 	 'building',coalesce(b.name,l.name),'area',CASE WHEN b.id IS NOT NULL THEN l.name END,
 	 'location_detail',a.location_detail,'has_photo',p.asset_id IS NOT NULL,
      'purchase_cost',CASE WHEN $2='admin' THEN a.purchase_cost::text END,
@@ -157,6 +158,7 @@ func (a app) assetRecord(w http.ResponseWriter, r *http.Request, id string) {
      'residual',CASE WHEN $2='admin' THEN a.wbl_residual::text END)
 	 FROM assets a JOIN categories c ON c.id=a.category_id JOIN business_units u ON u.id=a.unit_id
 	 LEFT JOIN locations l ON l.id=a.location_id LEFT JOIN locations b ON b.id=l.parent_id
+	 LEFT JOIN asset_subcategories sc ON sc.id=a.subcategory_id LEFT JOIN departments dept ON dept.id=a.department_id
 	 LEFT JOIN wbl_asset_movement(date_trunc('month',now() AT TIME ZONE 'Asia/Makassar')::date) m ON m.asset_id=a.id
 	 LEFT JOIN asset_photos p ON p.asset_id=a.id WHERE a.id::text=$1 AND a.archived_at IS NULL`, id, who(r).Role).Scan(&data)
 	if err != nil {

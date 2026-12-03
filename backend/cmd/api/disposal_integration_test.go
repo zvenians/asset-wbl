@@ -112,6 +112,46 @@ func TestDisposalLifecycle(t *testing.T) {
 	}
 	financialStatus, _ := call(tokens["staff"], "PUT", "/api/v1/assets/"+asset, map[string]any{"name": "Uji", "condition": "baik", "usage_status": "aktif", "purchase_cost": "1.00"})
 	check(financialStatus, http.StatusUnprocessableEntity, "asset edit rejects direct financial modification")
+	assetStatus, assetProfile := call(tokens["staff"], "GET", "/api/v1/assets/"+asset, nil)
+	check(assetStatus, http.StatusOK, "operational edit loads current record version")
+	subcategoryStatus, _ := call(tokens["staff"], "POST", "/api/v1/master/asset-subcategories", map[string]any{"category_id": assetProfile["category_id"], "name": "Subkategori pengujian"})
+	check(subcategoryStatus, http.StatusForbidden, "staff cannot create classification master")
+	subcategoryStatus, subcategory := call(tokens["admin"], "POST", "/api/v1/master/asset-subcategories", map[string]any{"category_id": assetProfile["category_id"], "name": "Subkategori pengujian"})
+	check(subcategoryStatus, http.StatusCreated, "admin creates subcategory under actual parent")
+	operationalInput := map[string]any{"name": assetProfile["name"], "condition": assetProfile["condition"], "usage_status": assetProfile["usage_status"], "category_id": assetProfile["category_id"], "subcategory_id": subcategory["id"], "assigned_user_id": staff, "brand": "Simulasi", "model": "MODEL-01", "expected_updated_at": assetProfile["updated_at"]}
+	assetStatus, updatedAsset := call(tokens["staff"], "PUT", "/api/v1/assets/"+asset, operationalInput)
+	check(assetStatus, http.StatusOK, "staff updates descriptive fields with version protection")
+	assetStatus, _ = call(tokens["staff"], "PUT", "/api/v1/assets/"+asset, operationalInput)
+	check(assetStatus, http.StatusConflict, "stale operational update cannot overwrite a newer record")
+	var incompatibleCategory string
+	if err = db.QueryRow(context.Background(), `SELECT id FROM categories WHERE kind<>(SELECT kind FROM categories WHERE id=$1) LIMIT 1`, assetProfile["category_id"]).Scan(&incompatibleCategory); err != nil {
+		t.Fatal(err)
+	}
+	operationalInput["expected_updated_at"] = updatedAsset["updated_at"]
+	operationalInput["category_id"] = incompatibleCategory
+	assetStatus, _ = call(tokens["staff"], "PUT", "/api/v1/assets/"+asset, operationalInput)
+	check(assetStatus, http.StatusUnprocessableEntity, "category cannot orphan vehicle/property subtype data")
+	var foreignUnit, foreignLocation, wrongDepartment string
+	if err = db.QueryRow(context.Background(), `SELECT id FROM business_units WHERE id<>$1 LIMIT 1`, assetProfile["unit_id"]).Scan(&foreignUnit); err != nil {
+		t.Fatal(err)
+	}
+	if err = db.QueryRow(context.Background(), `INSERT INTO locations(name,unit_id) VALUES('Simulasi tujuan lintas unit',$1) RETURNING id`, foreignUnit).Scan(&foreignLocation); err != nil {
+		t.Fatal(err)
+	}
+	if err = db.QueryRow(context.Background(), `INSERT INTO departments(name,unit_id) VALUES('Simulasi departemen sumber',$1) RETURNING id`, assetProfile["unit_id"]).Scan(&wrongDepartment); err != nil {
+		t.Fatal(err)
+	}
+	transferRoute := "/api/v1/assets/" + asset + "/transfer"
+	transferStatus, _ := call(tokens["staff"], "POST", transferRoute, map[string]any{"location_id": foreignLocation, "reason": "Simulasi mutasi lintas unit"})
+	check(transferStatus, http.StatusUnprocessableEntity, "cross-unit move requires explicit unit confirmation")
+	transferStatus, _ = call(tokens["staff"], "POST", transferRoute, map[string]any{"location_id": foreignLocation, "unit_id": foreignUnit, "department_id": wrongDepartment, "reason": "Simulasi mutasi lintas unit"})
+	check(transferStatus, http.StatusUnprocessableEntity, "move cannot attach a department from another unit")
+	transferStatus, _ = call(tokens["staff"], "POST", transferRoute, map[string]any{"location_id": foreignLocation, "unit_id": foreignUnit, "department_id": "", "reason": "Simulasi mutasi lintas unit"})
+	check(transferStatus, http.StatusOK, "move records business unit and location atomically")
+	var preservedMove bool
+	if err = db.QueryRow(context.Background(), `SELECT EXISTS(SELECT 1 FROM transfers WHERE asset_id=$1 AND from_unit_id=$2 AND to_unit_id=$3 AND to_location_id=$4)`, asset, assetProfile["unit_id"], foreignUnit, foreignLocation).Scan(&preservedMove); err != nil || !preservedMove {
+		t.Fatal("unit movement history missing", err)
+	}
 	t.Setenv("WBL_FINANCIAL_CORRECTIONS", "simulation")
 	correctionAsset := newAsset()
 	correctionRoute := "/api/v1/assets/" + correctionAsset + "/financial-corrections"

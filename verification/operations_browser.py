@@ -114,9 +114,13 @@ with sync_playwright() as pw:
             context.drawImage(image,0,0);
             const stream = canvas.captureStream(10);
             window.testCameraTrack = stream.getVideoTracks()[0];
+            let frame=0;
             const timer = setInterval(() => {
                 if (window.testCameraTrack.readyState === 'ended') { clearInterval(timer); return; }
                 context.drawImage(image,0,0);
+                context.fillStyle=(frame++ % 2)?'#000000':'#ffffff';
+                context.fillRect(0,0,2,2);
+                window.testCameraTrack.requestFrame?.();
             },100);
             return stream;
         };

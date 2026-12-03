@@ -64,6 +64,11 @@ $$;
 -- +goose StatementEnd
 -- +goose Down
 -- +goose StatementBegin
+DO $$ BEGIN
+ IF EXISTS(SELECT 1 FROM asset_financial_corrections) THEN RAISE EXCEPTION 'Financial correction history must be preserved before rollback'; END IF;
+END $$;
+-- +goose StatementEnd
+-- +goose StatementBegin
 CREATE OR REPLACE FUNCTION wbl_asset_movement(report_month date)
 RETURNS TABLE(asset_id uuid, begins_on date, basis numeric, months integer, expense numeric,
               accumulated numeric, closing_value numeric, revaluation_delta numeric)
