@@ -155,6 +155,17 @@ func TestDisposalLifecycle(t *testing.T) {
 		t.Fatal(err)
 	}
 	workRoute := "/api/v1/maintenance/work-orders/" + maintenanceOrder
+	for _, kind := range []string{"documents", "verification", "revaluation"} {
+		historyStatus, historyResult := call(tokens["admin"], "GET", "/api/v1/assets/"+asset+"/history?kind="+kind, nil)
+		check(historyStatus, http.StatusOK, "asset history "+kind)
+		if historyResult["page_size"] != float64(25) {
+			t.Fatal("asset history pagination contract")
+		}
+	}
+	privateHistory, _ := call(tokens["staff"], "GET", "/api/v1/assets/"+asset+"/history?kind=revaluation", nil)
+	check(privateHistory, http.StatusForbidden, "staff cannot access revaluation values through asset history")
+	privateHistory, _ = call(tokens["reporter"], "GET", "/api/v1/assets/"+asset+"/history?kind=documents", nil)
+	check(privateHistory, http.StatusForbidden, "reporter cannot list internal asset documents")
 	var originalCost, originalBook string
 	if err = db.QueryRow(context.Background(), `SELECT a.purchase_cost::text,coalesce(m.closing_value,0)::text FROM assets a LEFT JOIN wbl_asset_movement(date_trunc('month',now())::date) m ON m.asset_id=a.id WHERE a.id=$1`, asset).Scan(&originalCost, &originalBook); err != nil {
 		t.Fatal(err)

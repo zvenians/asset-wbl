@@ -126,7 +126,7 @@ with sync_playwright() as pw:
                 asset = page.locator(".inventory-asset").first
                 expect(asset).to_be_visible()
                 page.screenshot(path=out / "inventaris.png")
-                asset.click()
+                page.locator(".inventory-preview").first.click()
                 page.get_by_role("button", name="Ubah data").wait_for()
                 page.screenshot(path=out / "detail-aset.png")
                 page.get_by_role("button", name="Ubah data").click()
@@ -149,7 +149,7 @@ with sync_playwright() as pw:
                 page.get_by_role("navigation", name="Navigasi utama").get_by_role(
                     "button", name="Kendaraan", exact=True
                 ).click()
-                page.locator(".inventory-asset").first.click()
+                page.locator(".inventory-preview").first.click()
                 archive = page.get_by_role("region", name="Arsip dokumen kendaraan")
                 pdf = b"%PDF-1.4\n1 0 obj << /Type /Catalog >> endobj\n%%EOF\n"
                 saved = []
@@ -246,5 +246,18 @@ with sync_playwright() as pw:
                 assert private_file.ok and private_file.body() == png
                 assert page.request.get(photo_base + "/" + archived_photo["id"]).status == 401
                 page.screenshot(path=out / "asset-edit-page.png")
+                page.get_by_role("button", name="Batal", exact=True).click()
+                expect(page.get_by_role("navigation", name="Navigasi utama")).to_be_visible()
+                for tab in ("Penyusutan", "Pemeliharaan", "Dokumen dan foto", "Stock opname", "Revaluasi", "Riwayat aktivitas"):
+                    page.get_by_role("tab", name=tab, exact=True).click()
+                    expect(page.get_by_role("tab", name=tab, exact=True)).to_have_attribute("aria-selected", "true")
+                    if tab in ("Dokumen dan foto", "Stock opname", "Revaluasi"):
+                        expect(page.get_by_role("region", name="Riwayat record aset").get_by_text("Halaman 1", exact=False)).to_be_visible()
+                page.get_by_role("tab", name="Ringkasan", exact=True).click()
+                expect(page.locator(".record-cover")).to_be_visible()
+                for width in (1920, 1440, 1366, 1024, 768, 390):
+                    page.set_viewport_size({"width":width,"height":844 if width==390 else 768})
+                    assert page.evaluate("document.documentElement.scrollWidth<=innerWidth"), ("asset detail",width)
+                    page.screenshot(path=out / ("asset-detail-"+str(width)+".png"), animations="disabled")
             page.close()
     browser.close()

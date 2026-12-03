@@ -39,10 +39,10 @@ function readStored<T>(key:string,fallback:T):T{
 }
 function remember(key:string,value:unknown){if(key)try{localStorage.setItem(key,JSON.stringify(value))}catch{/* Storage can be disabled. */}}
 
-export function Inventory({preferenceKey,assets,units,unit,query,page,total,loading,failed,canSeeCost,onUnit,onQuery,onPage,onOpen,excel,sort,onSort,onExport,onGroup}:{
+export function Inventory({preferenceKey,assets,units,unit,query,page,total,loading,failed,canSeeCost,onUnit,onQuery,onPage,onOpen,onOpenPage,excel,sort,onSort,onExport,onGroup}:{
  preferenceKey:string;assets:Asset[];units:{id:string;name:string}[];unit:string;query:string;page:number;total:number;loading:boolean;
  failed:boolean;canSeeCost:boolean;onUnit:(value:string)=>void;onQuery:(value:string)=>void;onPage:(value:number)=>void;
- onGroup:(ids:string[])=>void;sort:string;onSort:(value:string)=>void;onExport:(ids:string[])=>void;onOpen:(asset:Asset)=>void;excel:ReactNode;
+ onGroup:(ids:string[])=>void;sort:string;onSort:(value:string)=>void;onExport:(ids:string[])=>void;onOpen:(asset:Asset)=>void;onOpenPage:(asset:Asset)=>void;excel:ReactNode;
 }){
  const [visible,setVisible]=useState<Column[]>(()=>readStored(preferenceKey+'.columns',defaults));
  const [widths,setWidths]=useState<Record<string,number>>(()=>readStored(preferenceKey+'.widths',{}));
@@ -118,8 +118,8 @@ export function Inventory({preferenceKey,assets,units,unit,query,page,total,load
     </TableRow>)}</TableHeader>
     <TableBody>{table.getRowModel().rows.map(row=><TableRow key={row.id} onClick={()=>onOpen(row.original)}>
       <TableCell onClick={event=>event.stopPropagation()}><Checkbox aria-label={'Pilih '+row.original.inventory_no} checked={row.getIsSelected()} onCheckedChange={checked=>row.toggleSelected(checked)}/></TableCell>
-      <th scope="row" className="register-pinned"><button type="button" className="inventory-asset" onClick={e=>{e.stopPropagation();onOpen(row.original)}}>
-        <strong>{row.original.name}</strong><span className="mono">{row.original.inventory_no}</span></button></th>
+      <th scope="row" className="register-pinned"><a className="inventory-asset" href={'/assets/'+row.original.id} onClick={e=>{e.stopPropagation();if(!e.ctrlKey&&!e.metaKey&&!e.shiftKey){e.preventDefault();onOpenPage(row.original)}}}>
+        <strong>{row.original.name}</strong><span className="mono">{row.original.inventory_no}</span></a><button className="inventory-preview" onClick={e=>{e.stopPropagation();onOpen(row.original)}} aria-label={'Pratinjau '+row.original.inventory_no}>Pratinjau</button></th>
       {selected.map(col=><TableCell key={col.key} className={col.key==='purchase_cost'?'numeric tabular':''}>{value(row.original,col.key)}</TableCell>)}
     </TableRow>)}</TableBody>
    </Table>

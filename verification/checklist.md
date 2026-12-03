@@ -1,5 +1,20 @@
 # Checklist implementasi WBL
 
+## Enterprise completion — cabang PR #4
+
+Baseline `224bec4`; perubahan masih terisolasi pada `codex/enterprise-completion`. Belum merupakan sertifikasi delivery gate atau rilis produksi.
+
+| Cakupan | Bukti aktual | Batas verifikasi |
+|---|---|---|
+| Nilai aset | Detail dan ringkasan periode menggunakan `wbl_asset_movement`, sumber perhitungan register. Worker simulasi memiliki snapshot unik aset/periode, advisory lock dan catch-up. | Koreksi keuangan administrator dan seluruh rekonsiliasi laporan masih terbuka. Posting resmi tidak diaktifkan. |
+| Persetujuan maintenance | Capability approve/verify dibatasi unit/departemen; pemohon, teknisi dan verifikator dipisahkan. Uji API menolak eksekusi sebelum persetujuan dan verifikasi sendiri. | Revisi/resubmit, penundaan, bukti pekerjaan dan formulir lengkap masih perlu diselesaikan. |
+| Biaya maintenance | Run CI [47067479908](https://github.com/zvenians/asset-wbl/actions/runs/47067479908), commit `28b3b06`, lulus PostgreSQL, React/Vue, Go serta Chromium/Firefox/WebKit. Pengujian membuktikan subtotal numerik, retry tanpa duplikasi, verifikasi biaya dan nilai aset tetap. | Form rincian baru belum diuji seluruh interaksinya dalam browser. |
+| Arsip, aktivitas, email | Pohon tahun/bulan, provenance versi, metadata/arsip privat, timeline terstruktur dengan redaksi, klaim email dengan lease dan attempt log sudah diuji pada CI cabang ini. | Validasi provider email eksternal dan dokumen Office dengan quarantine belum tersedia. |
+| Koordinat dan kalender | Run CI [47066495215](https://github.com/zvenians/asset-wbl/actions/runs/47066495215) lulus tiga browser, termasuk penyimpanan koordinat, URL Google Maps, penolakan GPS dan kalender agenda. | Tidak ada tile provider komersial yang dikonfigurasi; fallback tanpa tile tetap dapat dipakai. Akses koordinat saat ini dibatasi administrator. |
+| Detail aset | Nama inventaris membuka halaman detail; drawer dipertahankan sebagai pratinjau. Tab dokumen, stock opname dan revaluasi memakai endpoint berhalaman, dengan penolakan data finansial bagi staf. | Pengujian CI untuk perubahan tab terbaru sedang disiapkan; belum diberi status lulus. |
+
+Migrasi baru: 00031–00037. Tidak dijalankan pada database perusahaan. Screenshot tiap run tersedia sebagai artefak workflow, termasuk keadaan sebelum/perubahan awal dari baseline dan screenshot sesudah pada cabang ini.
+
 Kotak kosong menandai persyaratan yang masih memerlukan implementasi atau verifikasi menyeluruh. Bukti parsial tercatat pada checkpoint di bawah. Screenshot baru dihasilkan di `verification/screenshots/` dan tersedia sebagai artefak `wbl-browser-screenshots-*` pada workflow **Verify WBL Asset**, bukan sebagai file yang di-commit.
 
 
