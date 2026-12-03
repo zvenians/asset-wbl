@@ -13,7 +13,8 @@ export default function AssetMap({api,mode}:{api:(path:string,options?:RequestIn
  const visible=locations.filter(location=>(!unit||location.unit===unit)&&(!query||(location.name+' '+location.unit).toLowerCase().includes(query.toLowerCase())));
  const current=locations.find(location=>location.id===selected);
  useEffect(()=>{const controller=new AbortController();setLoading(true);api('/locations/map',{signal:controller.signal}).then(value=>{setLocations(value);setSelected(previous=>previous||value[0]?.id||'')}).catch(cause=>{if(!controller.signal.aborted)setError(cause.message)}).finally(()=>{if(!controller.signal.aborted)setLoading(false)});return()=>controller.abort()},[revision]);
- useEffect(()=>{setLatitude(current?.latitude??'');setLongitude(current?.longitude??'');setSource(current?.coordinate_source||'manual');setAccuracy(current?.accuracy||'');setReason('');setMessage('')},[current]);
+ useEffect(()=>{setLatitude(current?.latitude??'');setLongitude(current?.longitude??'');setSource(current?.coordinate_source||'manual');setAccuracy(current?.accuracy||'');setReason('')},[current]);
+ useEffect(()=>setMessage(''),[selected]);
  useEffect(()=>{
   if(mode!=='map'||!container.current)return;
   let instance:maplibregl.Map;
