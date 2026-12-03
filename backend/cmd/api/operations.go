@@ -46,6 +46,7 @@ func registerOperations(r chi.Router, a app) {
 	r.Patch("/api/v1/maintenance/work-orders/{id}", a.updateWorkOrder)
 	r.Post("/api/v1/maintenance/work-orders/{id}/approval", a.maintenanceApproval)
 	r.Get("/api/v1/maintenance/assignees", a.maintenanceAssignees)
+	r.Get("/api/v1/maintenance/calendar", a.maintenanceCalendar)
 	r.Get("/api/v1/notifications", a.notifications)
 	r.Patch("/api/v1/notifications/{id}/read", a.readNotification)
 	r.Get("/api/v1/documents", a.documents)

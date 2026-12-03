@@ -39,6 +39,7 @@ const Responsibilities=React.lazy(()=>import('./components/Responsibilities'));
 const PropertyLegal=React.lazy(()=>import('./components/PropertyLegal'));
 const VerificationWorkspace=React.lazy(()=>import('./components/VerificationWorkspace'));
 const AssetMap=React.lazy(()=>import('./components/AssetMap'));
+const MaintenanceCalendar=React.lazy(()=>import('./components/MaintenanceCalendar'));
 type Master={id:string;name:string;kind:string};
 type Report={id:string;incident_type:string;has_photo:boolean;asset_id:string|null;description:string;location:string;urgency:string;status:string;created_at:string};
 type Order={id:string;asset:string;status:string;created_at:string;diagnosis?:string;action_taken?:string;can_execute?:boolean;can_verify?:boolean;can_approve?:boolean};
@@ -365,7 +366,7 @@ function App(){
   {name:'Status',render:r=>label(r.status)},{name:'Urgensi',render:r=>label(r.urgency)},{name:'Dilaporkan',render:r=>localDate(r.created_at)},
   {name:'Tindakan',render:r=><div className="row-actions">{r.has_photo&&<button onClick={()=>viewReportPhoto(r.id)}>Lihat foto</button>}{r.status==='diterima'&&r.asset_id&&(r.incident_type==='loss'||(r.incident_type==='damage'&&r.has_photo))&&<button onClick={()=>void startIncidentDisposal(r)}>Ajukan disposal</button>}{r.status==='baru'&&<><button onClick={()=>review(r,true)}>Terima laporan</button><button onClick={()=>review(r,false)}>Tolak</button></>}</div>}
  ]}/>}
- {page==='Perawatan'&&<><MaintenanceApprovals orders={orders} api={api} onSaved={load}/><OperationRegister title="Tugas perbaikan" items={orders} loading={loading} searchText={o=>[o.asset,o.status,o.diagnosis].join(' ')} columns={[
+ {page==='Perawatan'&&<><MaintenanceCalendar api={api} units={units}/><MaintenanceApprovals orders={orders} api={api} onSaved={load}/><OperationRegister title="Tugas perbaikan" items={orders} loading={loading} searchText={o=>[o.asset,o.status,o.diagnosis].join(' ')} columns={[
   {name:'Aset',render:o=><strong>{o.asset}</strong>},{name:'Diagnosis',render:o=>o.diagnosis||'Belum diperiksa'},{name:'Tahap',render:o=>label(o.status)},
   {name:'Dibuat',render:o=>localDate(o.created_at)},{name:'Tindakan',render:o=><div className="row-actions">{o.can_execute&&o.status==='terjadwal'&&<button onClick={()=>changeOrder(o,'dikerjakan')}>Mulai</button>}{o.can_execute&&o.status==='dikerjakan'&&<button onClick={()=>changeOrder(o,'verifikasi')}>Ajukan verifikasi</button>}{o.can_verify&&o.status==='verifikasi'&&<><button onClick={()=>changeOrder(o,'selesai')}>Selesaikan</button><button onClick={()=>changeOrder(o,'dikerjakan')}>Kembalikan</button></>}{o.can_execute&&o.status==='menunggu_material'&&<button onClick={()=>changeOrder(o,'dikerjakan')}>Lanjutkan</button>}</div>}
  ]}/><OperationRegister title="Jadwal preventive" items={plans} loading={loading} searchText={p=>p.title+' '+p.asset} columns={[
