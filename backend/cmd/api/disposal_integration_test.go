@@ -87,6 +87,19 @@ func TestDisposalLifecycle(t *testing.T) {
  if len(feedData["items"].([]any))>10{t.Fatal("audit pagination must be server-side")}
  feedStatus,_=call(tokens["staff"],"GET","/api/v1/admin/audit-feed",nil)
  check(feedStatus,http.StatusForbidden,"staff cannot read audit feed")
+ var coordinateLocation string
+ if err=db.QueryRow(context.Background(),`INSERT INTO locations(name,unit_id) SELECT 'Simulasi titik uji',unit_id FROM assets WHERE id=$1 RETURNING id`,asset).Scan(&coordinateLocation);err!=nil{t.Fatal(err)}
+ coordinateRoute:="/api/v1/locations/"+coordinateLocation+"/coordinates"
+ coordinateStatus,_:=call(tokens["staff"],"PATCH",coordinateRoute,map[string]any{"latitude":-1.2,"longitude":116.8,"reason":"Lokasi simulasi uji"})
+ check(coordinateStatus,http.StatusForbidden,"staff cannot change restricted coordinates")
+ coordinateStatus,_=call(tokens["admin"],"PATCH",coordinateRoute,map[string]any{"latitude":91,"longitude":116.8,"reason":"Lokasi simulasi uji"})
+ check(coordinateStatus,http.StatusUnprocessableEntity,"latitude validation")
+ coordinateStatus,_=call(tokens["admin"],"PATCH",coordinateRoute,map[string]any{"latitude":-1.2,"reason":"Lokasi simulasi uji"})
+ check(coordinateStatus,http.StatusUnprocessableEntity,"coordinate pair validation")
+ coordinateStatus,_=call(tokens["admin"],"PATCH",coordinateRoute,map[string]any{"latitude":-1.2,"longitude":116.8,"source":"manual-test","reason":"Lokasi simulasi uji"})
+ check(coordinateStatus,http.StatusOK,"coordinate save")
+ var storedLatitude,storedLongitude string
+ if err=db.QueryRow(context.Background(),`SELECT latitude::text,longitude::text FROM locations WHERE id=$1`,coordinateLocation).Scan(&storedLatitude,&storedLongitude);err!=nil||storedLatitude!="-1.2000000"||storedLongitude!="116.8000000"{t.Fatal("coordinates were swapped or lost",storedLatitude,storedLongitude,err)}
  var maintenancePlan,maintenanceOrder string
  if err=db.QueryRow(context.Background(),`INSERT INTO maintenance_plans(asset_id,title,next_due) VALUES($1,'Pemeriksaan integrasi',current_date) RETURNING id`,asset).Scan(&maintenancePlan);err!=nil{t.Fatal(err)}
  if err=db.QueryRow(context.Background(),`INSERT INTO work_orders(asset_id,plan_id,status,requested_by) VALUES($1,$2,'terjadwal',$3) RETURNING id`,asset,maintenancePlan,staff).Scan(&maintenanceOrder);err!=nil{t.Fatal(err)}
