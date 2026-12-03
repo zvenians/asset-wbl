@@ -3,7 +3,6 @@ from pathlib import Path
 from playwright.sync_api import sync_playwright, expect
 import os
 import re
-import base64
 from zipfile import ZipFile
 from xml.etree import ElementTree
 
@@ -238,6 +237,14 @@ with sync_playwright() as pw:
                 expect(first.get_by_text("Diarsipkan", exact=True)).to_be_visible()
                 page.reload()
                 expect(page.locator(".asset-photos li").filter(has_text="aset-b.png").get_by_text("Foto utama", exact=True)).to_be_visible()
+                headers = {"Authorization": "Bearer " + page.evaluate("sessionStorage.getItem('wbl_token')")}
+                photo_base = os.environ["WBL_LOCAL_TEST_URL"] + "/api/v1/assets/" + asset_id + "/photos"
+                photo_list = page.request.get(photo_base, headers=headers).json()
+                archived_photo = next(photo for photo in photo_list if photo["filename"] == "aset-a.png")
+                assert archived_photo["archived"] is True
+                private_file = page.request.get(photo_base + "/" + archived_photo["id"], headers=headers)
+                assert private_file.ok and private_file.body() == png
+                assert page.request.get(photo_base + "/" + archived_photo["id"]).status == 401
                 page.screenshot(path=out / "asset-edit-page.png")
             page.close()
     browser.close()
