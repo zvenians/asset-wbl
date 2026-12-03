@@ -2,27 +2,28 @@ import {useEffect, useState} from 'react';
 import {Dialog} from '@animate-ui/react/primitives/base-ui/dialog';
 import {Button} from './coss/button';
 
-type Photo={id:string;filename:string;caption?:string;purpose?:string|null};
+type Photo={id:string;filename:string;caption?:string;purpose?:string|null;archived?:boolean};
 type ImageState={id:string;url?:string;failed?:boolean};
-type Props={path:string;read:(path:string,options?:RequestInit)=>Promise<Photo[]>;getFile:(path:string,signal:AbortSignal)=>Promise<Blob>;onClose:()=>void};
+type Props={path:string;read:(path:string,options?:RequestInit)=>Promise<Photo[]>;getFile:(path:string,signal:AbortSignal)=>Promise<Blob>;onClose:()=>void;archiveMode?:'active'|'archived'|'all';initialPhoto?:string};
 export const photoPurposes: Record<string,string> = {damage:'Bukti kerusakan',inspection:'Bukti pemeriksaan',identification:'Identifikasi aset',condition:'Kondisi sebelum disposal',realization:'Bukti realisasi'};
 const pageSize=4;
 
-export function EvidenceGallery({path,read,getFile,onClose}:Props) {
+export function EvidenceGallery({path,read,getFile,onClose,archiveMode='all',initialPhoto}:Props) {
   const [photos,setPhotos]=useState<Photo[]|null>(null);
   const [error,setError]=useState('');
   const [page,setPage]=useState(0);
   const [index,setIndex]=useState<number|null>(null);
   const [thumbnails,setThumbnails]=useState<ImageState[]>([]);
   const [full,setFull]=useState<ImageState|null>(null);
+  const [zoom,setZoom]=useState(100);
   const first=page*pageSize;
   const current=index===null?undefined:photos?.[index];
   useEffect(()=>{
     const controller=new AbortController();
-    read(path,{signal:controller.signal}).then(data=>{if(!controller.signal.aborted)setPhotos(data)})
+    read(path,{signal:controller.signal}).then(data=>{if(controller.signal.aborted)return;const visible=data.filter(photo=>archiveMode==='all'||(archiveMode==='archived'?photo.archived:!photo.archived));setPhotos(visible);if(initialPhoto){const selected=visible.findIndex(photo=>photo.id===initialPhoto);if(selected>=0){setIndex(selected);setPage(Math.floor(selected/pageSize))}}})
       .catch(e=>{if(!controller.signal.aborted)setError(e.message)});
     return ()=>controller.abort();
-  },[path,read]);
+  },[path,read,archiveMode,initialPhoto]);
   useEffect(()=>{
     const controller=new AbortController();
     const urls:string[]=[];
@@ -39,6 +40,7 @@ export function EvidenceGallery({path,read,getFile,onClose}:Props) {
   },[path,photos,first,getFile]);
   useEffect(()=>{
     setFull(null);
+    setZoom(100);
     if(!current)return;
     const controller=new AbortController();
     let url='';
@@ -69,7 +71,7 @@ export function EvidenceGallery({path,read,getFile,onClose}:Props) {
       })}</div>
       {photos && photos.length>pageSize && <nav aria-label="Halaman foto"><Button variant="outline" disabled={!page} onClick={()=>{setPage(page-1);setIndex(null)}}>Sebelumnya</Button>
         <span>{page+1} / {Math.ceil(photos.length/pageSize)}</span><Button variant="outline" disabled={first+pageSize>=photos.length} onClick={()=>{setPage(page+1);setIndex(null)}}>Berikutnya</Button></nav>}
-      {current && (full?.id===current.id && full.url ? <figure><img src={full.url} alt={current.caption||current.filename}/><figcaption>{current.purpose && <span>{photoPurposes[current.purpose]} · </span>}<a href={full.url} download={current.filename}>Unduh foto asli</a></figcaption></figure>:
+      {current && (full?.id===current.id && full.url ? <figure><label>Pembesaran foto<input aria-label="Pembesaran foto" type="range" min="100" max="300" step="25" value={zoom} onChange={event=>setZoom(Number(event.target.value))}/><output>{zoom}%</output></label><div className="evidence-zoom-viewport"><img style={{width:zoom+'%',maxWidth:'none',maxHeight:'none'}} src={full.url} alt={current.caption||current.filename}/></div><figcaption>{current.purpose && <span>{photoPurposes[current.purpose]} · </span>}<a href={full.url} download={current.filename}>Unduh foto asli</a></figcaption></figure>:
         <p role="status">{full?.id===current.id && full.failed?'Foto asli tidak tersedia.':'Memuat foto asli…'}</p>)}
     </Dialog.Popup></div>
   </Dialog.Portal></Dialog.Root>;

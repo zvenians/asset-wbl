@@ -133,6 +133,18 @@ with sync_playwright() as pw:
     staff.get_by_role("button",name="Tambah foto",exact=True).click()
     sample = base64.b64decode(qr_image.split(",",1)[1])
     field_file = {"name":"pemeriksaan.png","mimeType":"image/png","buffer":sample}
+    gallery_asset=create("assets",{**asset,"inventory_no":number+"-gallery","name":"Pompa simulasi foto privat"})
+    gallery_path="assets/"+gallery_asset+"/photos"
+    gallery_upload={"file":field_file,"caption":"Bukti simulasi unggahan","request_key":str(uuid4())}
+    first_upload=field.post(gallery_path,multipart=gallery_upload)
+    assert first_upload.status==201,first_upload.text()
+    retry_upload=field.post(gallery_path,multipart=gallery_upload)
+    assert retry_upload.status==200 and retry_upload.json()["id"]==first_upload.json()["id"],retry_upload.text()
+    conflict_upload=field.post(gallery_path,multipart={**gallery_upload,"caption":"Keterangan berbeda"})
+    assert conflict_upload.status==409,conflict_upload.text()
+    photos=field.get(gallery_path).json()
+    assert len(photos)==1 and photos[0]["uploaded_by"]
+    assert field.get(gallery_path+"/"+photos[0]["id"]).body()==sample
     staff.get_by_label("Foto pemeriksaan").set_input_files(field_file)
     staff.get_by_role("button",name="Simpan foto").click()
     expect(staff.get_by_role("button",name="Lihat 1 foto")).to_be_visible()
