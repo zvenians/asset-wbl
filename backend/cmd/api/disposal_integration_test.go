@@ -315,7 +315,7 @@ func TestDisposalLifecycle(t *testing.T) {
 		if err = db.QueryRow(context.Background(), `INSERT INTO documents(title,category,sensitivity,department,pic_id) VALUES($1,'kontrak_simulasi','internal','Estate',$2) RETURNING id`, "Arsip lintas tahun pengujian "+year, staff).Scan(&archiveDocument); err != nil {
 			t.Fatal(err)
 		}
-		if _, err = db.Exec(context.Background(), `INSERT INTO document_versions(document_id,version_no,storage_key,filename,mime_type,size_bytes,sha256,uploaded_by,created_at) VALUES($1,1,$1::text,'simulasi.pdf','application/pdf',10,'test',$2,$3::timestamptz)`, archiveDocument, staff, year+"-01-10T00:00:00Z"); err != nil {
+		if _, err = db.Exec(context.Background(), `INSERT INTO document_versions(document_id,version_no,storage_key,filename,mime_type,size_bytes,sha256,uploaded_by,created_at) VALUES($1::uuid,1,$1::text,'simulasi.pdf','application/pdf',10,'test',$2,$3::timestamptz)`, archiveDocument, staff, year+"-01-10T00:00:00Z"); err != nil {
 			t.Fatal(err)
 		}
 	}
