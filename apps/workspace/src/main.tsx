@@ -16,6 +16,7 @@ import {AssetPhotos} from './components/AssetPhotos';
 import {FinancialSummary} from './components/FinancialSummary';
 import {MaintenanceApprovals} from './components/MaintenanceApprovals';
 import {MaintenanceRequestForm} from './components/MaintenanceRequestForm';
+import {WorkerMonitor} from './components/WorkerMonitor';
 import {MaintenanceRecord,AssetMaintenanceHistory} from './components/MaintenanceRecord';
 import {ActivityTimeline} from './components/ActivityTimeline';
 
@@ -376,6 +377,7 @@ function App(){
   {name:'Pekerjaan',render:p=><strong>{p.title}</strong>},{name:'Aset',render:p=>p.asset},{name:'Jatuh tempo',render:p=>localDate(p.next_due)},{name:'Status',render:p=>p.active?'Aktif':'Nonaktif'}
  ]}/></>}
  {page==='Dokumen'&&<><DocumentBrowser key={docRevision} api={api} onCreate={()=>setDocOpen(true)} onPreview={(id,version)=>void previewDocument(id,version)}/>{preview&&<section className="document-preview"><button onClick={closePreview}>Tutup pratinjau</button><a href={preview} download="dokumen">Unduh dokumen</a><iframe title="Pratinjau dokumen" src={preview}/></section>}</>}
+ {page==='Notifikasi'&&role==='admin'&&<WorkerMonitor api={api}/>}
  {page==='Notifikasi'&&<OperationRegister title="Kotak masuk" items={notices} loading={loading} searchText={n=>n.title+' '+n.body} columns={[
   {name:'Pemberitahuan',render:n=><><strong>{n.title}</strong><p>{n.body}</p></>},{name:'Diterima',render:n=>localDate(n.created_at,true)},
   {name:'Status',render:n=>n.read_at?'Sudah dibaca':<button onClick={()=>readNotice(n.id)}>Tandai sudah dibaca</button>}

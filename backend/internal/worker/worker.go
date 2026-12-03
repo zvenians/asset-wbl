@@ -7,7 +7,26 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
-func Run(ctx context.Context, db *pgxpool.Pool) error {
+func Run(ctx context.Context, db *pgxpool.Pool) (runErr error) {
+	var execution string
+	if err := db.QueryRow(ctx, `INSERT INTO worker_executions(job) VALUES('scheduled_processing') RETURNING id`).Scan(&execution); err != nil {
+		return err
+	}
+	defer func() {
+		logCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Second)
+		defer cancel()
+		status := "completed"
+		var code *string
+		if runErr != nil {
+			status = "failed"
+			value := "processing_failed"
+			code = &value
+		}
+		_, logErr := db.Exec(logCtx, `UPDATE worker_executions SET finished_at=now(),status=$2,error_code=$3 WHERE id=$1`, execution, status, code)
+		if runErr == nil {
+			runErr = logErr
+		}
+	}()
 	if err := ProcessDepreciation(ctx, db); err != nil {
 		return err
 	}
@@ -81,6 +100,9 @@ func Run(ctx context.Context, db *pgxpool.Pool) error {
    ON CONFLICT(recipient_id,event_key) DO NOTHING RETURNING id
  ) INSERT INTO email_deliveries(notification_id) SELECT id FROM created ON CONFLICT DO NOTHING`)
 	if err != nil {
+		return err
+	}
+	if err = remindMaintenance(ctx, tx); err != nil {
 		return err
 	}
 	return tx.Commit(ctx)
