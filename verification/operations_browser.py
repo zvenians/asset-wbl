@@ -213,6 +213,37 @@ with sync_playwright() as pw:
             admin.locator(".verification-detail").get_by_role("button",name=caption).click()
         assert report.value.path().read_bytes().startswith(signature)
     print("Stock opname: snapshot, penugasan, selisih, dan tinjauan lulus.", flush=True)
+    target_name=number+"-rekonsiliasi"
+    target_location=create("locations",{"name":target_name,"unit_id":unit["id"]})
+    staff.reload()
+    nav(staff,"Stock opname")
+    staff.get_by_role("button",name=number,exact=True).click()
+    reconciliation=staff.get_by_role("region",name="Rekonsiliasi stock opname",exact=True)
+    reconciliation.get_by_role("combobox",name="Hasil pemeriksaan aset",exact=True).fill(number)
+    staff.get_by_role("option",name=number+" · Meja pemeriksaan",exact=True).click()
+    reconciliation.get_by_role("combobox",name="Lokasi tujuan",exact=True).fill(target_name)
+    staff.get_by_role("option",name=target_name,exact=True).click()
+    reconciliation.get_by_label("Alasan koreksi",exact=True).fill("Lokasi dikonfirmasi melalui hasil dan foto pemeriksaan")
+    with staff.expect_response(lambda response: response.request.method=="POST" and response.url.endswith("/reconciliations")) as proposed:
+        reconciliation.get_by_role("button",name="Ajukan koreksi master",exact=True).click()
+    assert proposed.value.status==201,proposed.value.text()
+    reconciliation_id=proposed.value.json()["id"]
+    assert api.get("assets",params={"q":number,"location_id":target_location}).json()["total"]==0
+    assert field.post("verification/reconciliations/"+reconciliation_id+"/decision",data={"action":"approve","note":"Mencoba menyetujui pengajuan sendiri"}).status==403
+    admin_reconciliation=admin.get_by_role("region",name="Rekonsiliasi stock opname",exact=True)
+    admin_reconciliation.get_by_role("button",name="Muat ulang rekonsiliasi",exact=True).click()
+    admin_reconciliation.get_by_role("button",name="Setujui koreksi",exact=True).click()
+    decision_dialog=admin.get_by_role("dialog",name="Setujui koreksi master aset?",exact=True)
+    decision_dialog.get_by_label("Alasan keputusan",exact=True).fill("Bukti dan lokasi diperiksa secara independen")
+    with admin.expect_response(lambda response: response.request.method=="POST" and response.url.endswith("/decision")) as applied:
+        decision_dialog.get_by_role("button",name="Setujui dan terapkan koreksi",exact=True).click()
+    assert applied.value.ok,applied.value.text()
+    expect(admin_reconciliation.get_by_text("Disetujui",exact=True)).to_be_visible()
+    assert api.get("assets",params={"q":number,"location_id":target_location}).json()["total"]==1
+    assert api.get("verification/sessions/"+session).json()["items"][0]["expected_location"]==number
+    assert api.get("assets/"+asset_id+"/transfers").json()[0]["to"]==target_name
+    admin.screenshot(path=out/"stocktake-reconciliation-approved.png",animations="disabled")
+    print("Rekonsiliasi dengan bukti, penolakan akses staf dan riwayat mutasi lulus.",flush=True)
     nav(admin,"Legalitas")
     admin.get_by_role("button",name="Tambah berkas").click()
     property_asset=api.get("assets",params={"kind":"property"}).json()["items"][0]

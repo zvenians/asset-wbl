@@ -1,4 +1,5 @@
 import {VerificationTeam} from './VerificationTeam';
+import {StocktakeReconciliation} from './StocktakeReconciliation';
 import {ObservationHistory} from './ObservationHistory';
 import {useNavigationGuard,useUnsavedForm} from './NavigationGuard';
 import './verification-team.css';
@@ -76,5 +77,6 @@ export default function VerificationWorkspace({api,role,viewer,units,onPhotos}:{
  {session.status==='review'&&role==='admin'&&session.can_review&&<div className="verification-form"><label>Catatan tinjauan<Input nativeInput value={note} onChange={e=>setNote(e.target.value)}/></label>
  <Button disabled={!note.trim()||busy} onClick={()=>save('/'+selected+'/transition',{action:'return',note})}>Kembalikan ke petugas</Button>
  <Button disabled={!note.trim()||busy} onClick={()=>save('/'+selected+'/transition',{action:'close',note})}>Tutup sesi</Button></div>}
+ {session.status==='closed'&&<StocktakeReconciliation key={selected} id={selected} items={items} api={api} onPhotos={onPhotos} onChanged={()=>setRevision(value=>value+1)}/>}
  </section>}</div>;
 }

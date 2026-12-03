@@ -7,6 +7,9 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"image"
+	"image/png"
+	"mime/multipart"
 	"net/http/httptest"
 	"os"
 	"testing"
@@ -24,6 +27,7 @@ func TestVerificationTeamAndObservationHistory(t *testing.T) {
 	}
 	defer db.Close()
 	handler := NewHandler(db)
+	t.Setenv("FILE_STORAGE_DIR", t.TempDir())
 	var admin, staff, reporter, extra, unit, asset, inventory string
 	for role, target := range map[string]*string{"admin": &admin, "staff": &staff, "reporter": &reporter} {
 		if err = db.QueryRow(ctx, `SELECT id FROM users WHERE role=$1 AND active ORDER BY created_at LIMIT 1`, role).Scan(target); err != nil {
@@ -36,7 +40,7 @@ func TestVerificationTeamAndObservationHistory(t *testing.T) {
 	if err = db.QueryRow(ctx, `INSERT INTO business_units(name) VALUES('Unit pemeriksaan '||gen_random_uuid()::text) RETURNING id`).Scan(&unit); err != nil {
 		t.Fatal(err)
 	}
-	if err = db.QueryRow(ctx, `INSERT INTO assets(inventory_no,name,category_id,unit_id,condition) SELECT '0000-'||gen_random_uuid()::text,'Meja pemeriksaan tim',id,$1,'baik' FROM categories LIMIT 1 RETURNING id,inventory_no`, unit).Scan(&asset, &inventory); err != nil {
+	if err = db.QueryRow(ctx, `INSERT INTO assets(inventory_no,name,category_id,unit_id,condition,acquired_on,purchase_cost,wbl_life_months,wbl_residual) SELECT '0000-'||gen_random_uuid()::text,'Meja pemeriksaan tim',id,$1,'baik','2026-01-15',1200000,12,0 FROM categories LIMIT 1 RETURNING id,inventory_no`, unit).Scan(&asset, &inventory); err != nil {
 		t.Fatal(err)
 	}
 	tokens := map[string]string{}
@@ -86,6 +90,24 @@ func TestVerificationTeamAndObservationHistory(t *testing.T) {
 	}
 	item := record.Items[0].ID
 	require(call(extra, "GET", "verification/items/"+item+"/photos", nil), 200)
+	var picture bytes.Buffer
+	if err = png.Encode(&picture, image.NewRGBA(image.Rect(0, 0, 4, 4))); err != nil {
+		t.Fatal(err)
+	}
+	var upload bytes.Buffer
+	form := multipart.NewWriter(&upload)
+	part, err := form.CreateFormFile("file", "observasi.png")
+	if err != nil {
+		t.Fatal(err)
+	}
+	part.Write(picture.Bytes())
+	form.Close()
+	uploadRequest := httptest.NewRequest("POST", "/api/v1/verification/items/"+item+"/photos", &upload)
+	uploadRequest.Header.Set("Content-Type", form.FormDataContentType())
+	uploadRequest.Header.Set("Authorization", "Bearer "+tokens[staff])
+	uploadResponse := httptest.NewRecorder()
+	handler.ServeHTTP(uploadResponse, uploadRequest)
+	require(uploadResponse, 201)
 	first := map[string]any{"inventory": inventory, "result": "location", "location": "Ruang pemeriksaan", "notes": "Meja ditemukan pada ruang pemeriksaan", "expected_revision": 0}
 	require(call(staff, "PUT", route+"/observation", first), 200)
 	stale := map[string]any{"inventory": inventory, "result": "location", "location": "Area baru", "notes": "Mencoba menimpa versi yang sudah berubah", "expected_revision": 0}
@@ -126,5 +148,37 @@ func TestVerificationTeamAndObservationHistory(t *testing.T) {
 	var condition string
 	if err = db.QueryRow(ctx, `SELECT condition FROM assets WHERE id=$1`, asset).Scan(&condition); err != nil || condition != "baik" {
 		t.Fatal("closing stocktake must not silently change master", condition, err)
+	}
+	var initialBook string
+	if err = db.QueryRow(ctx, `SELECT closing_value::text FROM wbl_asset_movement('2026-06-01') WHERE asset_id=$1`, asset).Scan(&initialBook); err != nil {
+		t.Fatal(err)
+	}
+	proposal := map[string]any{"item_id": item, "kind": "condition", "condition": "rusak", "reason": "Selisih kondisi berdasarkan bukti pemeriksaan"}
+	requested := call(staff, "POST", route+"/reconciliations", proposal)
+	require(requested, 201)
+	var request struct{ ID string }
+	json.Unmarshal(requested.Body.Bytes(), &request)
+	require(call(staff, "POST", "verification/reconciliations/"+request.ID+"/decision", map[string]string{"action": "approve", "note": "Mencoba menyetujui pengajuan sendiri"}), 403)
+	if _, err = db.Exec(ctx, `UPDATE assets SET brand='Koreksi bersamaan',updated_at=now() WHERE id=$1`, asset); err != nil {
+		t.Fatal(err)
+	}
+	require(call(admin, "POST", "verification/reconciliations/"+request.ID+"/decision", map[string]string{"action": "approve", "note": "Memeriksa versi master terbaru"}), 409)
+	require(call(admin, "POST", "verification/reconciliations/"+request.ID+"/decision", map[string]string{"action": "reject", "note": "Master berubah, ajukan dengan versi terkini"}), 200)
+	requested = call(staff, "POST", route+"/reconciliations", proposal)
+	require(requested, 201)
+	json.Unmarshal(requested.Body.Bytes(), &request)
+	decision := map[string]string{"action": "approve", "note": "Kondisi dan bukti telah diperiksa secara independen"}
+	require(call(admin, "POST", "verification/reconciliations/"+request.ID+"/decision", decision), 200)
+	require(call(admin, "POST", "verification/reconciliations/"+request.ID+"/decision", decision), 409)
+	var finalBook string
+	var price string
+	if err = db.QueryRow(ctx, `SELECT a.condition,a.purchase_cost::text,m.closing_value::text FROM assets a JOIN wbl_asset_movement('2026-06-01') m ON m.asset_id=a.id WHERE a.id=$1`, asset).Scan(&condition, &price, &finalBook); err != nil || condition != "rusak" || price != "1200000.00" || finalBook != initialBook {
+		t.Fatal("reconciliation changed financial values", condition, price, initialBook, finalBook, err)
+	}
+	if _, err = db.Exec(ctx, `UPDATE verification_reconciliations SET reason='rewritten history' WHERE id=$1`, request.ID); err == nil {
+		t.Fatal("approved reconciliation snapshot was mutable")
+	}
+	if _, err = db.Exec(ctx, `DELETE FROM verification_photos WHERE item_id=$1`, item); err == nil {
+		t.Fatal("reconciliation evidence could be deleted")
 	}
 }

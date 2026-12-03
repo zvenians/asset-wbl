@@ -19,6 +19,9 @@ func registerVerification(r chi.Router, a app) {
 	r.Get("/api/v1/verification/sessions/{id}/assignments", a.verificationTeam)
 	r.Post("/api/v1/verification/sessions/{id}/assignments", a.verificationTeam)
 	r.Get("/api/v1/verification/items/{item}/history", a.verificationObservationHistory)
+	r.Get("/api/v1/verification/sessions/{id}/reconciliations", a.verificationReconciliations)
+	r.Post("/api/v1/verification/sessions/{id}/reconciliations", a.verificationReconciliations)
+	r.Post("/api/v1/verification/reconciliations/{request}/decision", a.decideVerificationReconciliation)
 	r.Put("/api/v1/verification/sessions/{id}/observation", a.recordObservation)
 	r.Post("/api/v1/verification/sessions/{id}/transition", a.reviewVerification)
 }

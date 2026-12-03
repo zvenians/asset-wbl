@@ -4,6 +4,8 @@
 
 Baseline `224bec4`; perubahan masih terisolasi pada `codex/enterprise-completion`. Belum merupakan sertifikasi delivery gate atau rilis produksi.
 
+Checkpoint stock opname: [47130135042](https://github.com/zvenians/asset-wbl/actions/runs/47130135042), commit `68b0e97`, lulus backend, React/Vue, migrasi 00046, PostgreSQL dan tiga browser. Tim tambahan, pencabutan akses, konflik dua penyimpan, histori dua versi dan progres lokasi telah diuji. Rekonsiliasi dengan persetujuan independen/migrasi 00047 sudah diimplementasikan; bukti PostgreSQL/browser masih menunggu run berikutnya.
+
 Checkpoint berikutnya: [47124433558](https://github.com/zvenians/asset-wbl/actions/runs/47124433558), commit `2eb9d17`, lulus semua job (backend, frontend React/Vue, PostgreSQL, migrasi 00045, Chromium/Firefox/WebKit). Scope/rincian maintenance, hasil inspeksi, template berulang dan guard navigasi dirty form kini memiliki bukti integrasi. Pusat laporan sebelas jenis sedang ditambahkan; pengujiannya belum dinyatakan lulus.
 
 Checkpoint 3 Desember 2026: run `47116961345` lulus migrasi 00031–00043, integrasi PostgreSQL dan Chromium/Firefox/WebKit termasuk invoice privat, biaya terverifikasi dan histori aset. Run `47118235320` menambahkan migrasi 00044/notifikasi event: Go/PostgreSQL/migrasi serta Firefox/WebKit lulus, Chromium menemukan proses dialog verifikasi yang menunggu refresh global. Refresh dipersempit dan pengujian kini memeriksa respons PATCH secara eksplisit. Grafik nilai buku/status per aset dan timeline Dice UI sudah diimplementasikan; build React/Vue dan Go lokal lulus, tetapi verifikasi browser perubahan terbaru masih pending. Tidak ada perubahan yang dinyatakan sudah live di main.
