@@ -11,6 +11,7 @@ import React,{useEffect,useRef,useState} from 'react';
 import {DocumentBrowser} from './components/DocumentBrowser';
 import {Input} from './components/coss/input';
 import {Button} from './components/coss/button';
+import {AssetRecordPage} from './components/AssetRecordPage';
 
 import{createRoot}from'react-dom/client';
 import{KeyRound,Landmark,ClipboardCheck,LayoutDashboard,Package,Building2,CarFront,ChartNoAxesCombined,Wrench,Files,Search,Plus,LogOut,Bell,PanelLeftClose,PanelLeftOpen,Command,ChevronRight,Menu,ScanLine,MapPinned,ArrowLeftRight,X,Fingerprint,UsersRound,Archive}from'lucide-react';
@@ -146,6 +147,9 @@ function Dashboard({go,role,unitsMaster,categories,locations}:{unitsMaster:Maste
  </div>
 }
 function App(){
+ const[assetPath,setAssetPath]=useState(window.location.pathname);
+ useEffect(()=>{const update=()=>setAssetPath(window.location.pathname);window.addEventListener('popstate',update);return()=>window.removeEventListener('popstate',update)},[]);
+ function goAssetPath(path:string){window.history.pushState({},'',path);setAssetPath(path)}
  const[token,setToken]=useState(sessionStorage.getItem('wbl_token'));
  const [viewer,setViewer]=useState('');
  useEffect(()=>{if(!token){setViewer('');return}const req=new AbortController();api('/auth/me',{signal:req.signal}).then(me=>{if(!req.signal.aborted)setViewer(me.ID)}).catch(()=>{});return()=>req.abort()},[token]);
@@ -310,6 +314,8 @@ function App(){
  function viewReportPhoto(id:string){setGallery('/reports/'+id+'/photos')}
  function viewDisposalPhotos(id:string){setGallery('/disposals/'+id+'/photos')}
  if(!token)return <WorkspaceLogin email={email} password={password} busy={signingIn} error={error} setEmail={setEmail} setPassword={setPassword} onSubmit={login}/>;
+ const assetRoute=assetPath.match(/^\/assets\/([0-9a-f-]{36})(\/edit)?$/i);
+ if(assetRoute)return <AssetRecordPage key={assetPath} id={assetRoute[1]} editing={!!assetRoute[2]} api={api} go={goAssetPath} onBack={()=>{goAssetPath('/');setDetail(null);void load()}}/>;
  const assetPage=['Dashboard','Inventaris','Tanah dan bangunan','Kendaraan'].includes(page);
  const visibleNav=nav.filter(([label])=>!['Hak akses','Legalitas','Penyusutan','Revaluasi','Pengguna','Riwayat aktivitas'].includes(label)||role==='admin');
  const filtered=assets.filter(a=>page==='Kendaraan'?a.kind==='vehicle':page==='Tanah dan bangunan'?['land','building'].includes(a.kind):true);

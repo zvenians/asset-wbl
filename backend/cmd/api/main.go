@@ -432,6 +432,8 @@ func NewHandler(db *pgxpool.Pool) http.Handler {
 			log.Fatalf("WEB_DIST_DIR: %v", err)
 		}
 		r.Handle("/*", http.FileServer(http.Dir(dir)))
+		r.Get("/assets/{id}",func(w http.ResponseWriter,r *http.Request){http.ServeFile(w,r,dir+"/index.html")})
+		r.Get("/assets/{id}/edit",func(w http.ResponseWriter,r *http.Request){http.ServeFile(w,r,dir+"/index.html")})
 	}
 	if dir := os.Getenv("PORTAL_DIST_DIR"); dir != "" {
 		if _, err := fs.Stat(os.DirFS(dir), "index.html"); err != nil {

@@ -71,6 +71,8 @@ func TestDisposalLifecycle(t *testing.T) {
   return res.Code,data
  }
  check:=func(got,want int,msg string){t.Helper();if got!=want { t.Fatalf("%s: got %d want %d",msg,got,want) }}
+ financialStatus,_:=call(tokens["staff"],"PUT","/api/v1/assets/"+asset,map[string]any{"name":"Uji","condition":"baik","usage_status":"aktif","purchase_cost":"1.00"})
+ check(financialStatus,http.StatusUnprocessableEntity,"asset edit rejects direct financial modification")
  archiveStatus,archiveData:=call(tokens["staff"],"GET","/api/v1/document-archive?q=Berita%20acara%20kerusakan%20uji&page_size=10",nil)
  check(archiveStatus,http.StatusOK,"archive search")
  if archiveData["total"].(float64)<1 {t.Fatal("archive search must return seeded evidence")}

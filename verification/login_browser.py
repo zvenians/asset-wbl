@@ -205,5 +205,21 @@ with sync_playwright() as pw:
                     "Filter, validasi edit aset, dan pencarian lokasi lulus.",
                     flush=True,
                 )
+            if not mobile and not portal:
+                asset_id = page.evaluate("""async () => {
+                    const result = await fetch('/api/v1/assets?page=1', {headers:{Authorization:'Bearer '+sessionStorage.getItem('wbl_token')}});
+                    return (await result.json()).items[0].id;
+                }""")
+                page.goto(os.environ["WBL_LOCAL_TEST_URL"] + "/assets/" + asset_id)
+                page.get_by_role("button", name="Ubah data", exact=True).click()
+                expect(page).to_have_url(re.compile(r"/assets/[^/]+/edit$"))
+                page.reload()
+                page.get_by_label("Nomor seri", exact=True).fill("SIM-EDIT-ROUTE")
+                with page.expect_response(lambda r: r.request.method == "PUT" and "/api/v1/assets/" in r.url) as updated:
+                    page.get_by_role("button", name="Simpan perubahan", exact=True).click()
+                assert updated.value.ok, updated.value.text()
+                page.reload()
+                expect(page.get_by_label("Nomor seri", exact=True)).to_have_value("SIM-EDIT-ROUTE")
+                page.screenshot(path=out / "asset-edit-page.png")
             page.close()
     browser.close()
