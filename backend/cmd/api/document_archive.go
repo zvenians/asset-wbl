@@ -37,7 +37,7 @@ func (a app) documentArchive(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	filter := ` FROM documents d WHERE (d.sensitivity='internal' OR $1='admin')
+	filter := ` FROM documents d WHERE d.archived_at IS NULL AND (d.sensitivity='internal' OR $1='admin')
  AND ($2='' OR d.title ILIKE '%'||$2||'%') AND ($3='' OR d.department=$3)
  AND ($4='' OR d.category=$4) AND ($5='' OR to_char(d.created_at AT TIME ZONE 'Asia/Makassar','YYYY-MM')=$5)`
 	args := []any{who(r).Role, search, department, category, month}
@@ -47,11 +47,14 @@ func (a app) documentArchive(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	rows, err := a.db.Query(r.Context(), `SELECT d.id,d.title,d.category,d.department,d.created_at,
- coalesce(v.filename,''),coalesce(v.mime_type,''),coalesce(v.size_bytes,0),coalesce(v.version_no,0),coalesce(u.full_name,'Pengguna tidak tersedia')
+ coalesce(v.filename,''),coalesce(v.mime_type,''),coalesce(v.size_bytes,0),coalesce(v.version_no,0),coalesce(u.full_name,'Pengguna tidak tersedia'),
+ coalesce(first_u.full_name,'Pengguna tidak tersedia'),v.created_at,(d.pic_id=$8::uuid OR $1='admin')
  FROM (`+`SELECT d.*`+filter+` ORDER BY d.created_at DESC,d.id LIMIT $6 OFFSET $7) d
  LEFT JOIN LATERAL (SELECT * FROM document_versions WHERE document_id=d.id ORDER BY version_no DESC LIMIT 1) v ON true
  LEFT JOIN users u ON u.id=coalesce(v.uploaded_by,d.pic_id)
- ORDER BY d.created_at DESC,d.id`, append(args, size, (page-1)*size)...)
+ LEFT JOIN LATERAL (SELECT uploaded_by FROM document_versions WHERE document_id=d.id ORDER BY version_no LIMIT 1) first_v ON true
+ LEFT JOIN users first_u ON first_u.id=coalesce(first_v.uploaded_by,d.pic_id)
+ ORDER BY d.created_at DESC,d.id`, append(args, size, (page-1)*size,who(r).ID)...)
 	if err != nil {
 		fail(w, 503, "Arsip belum bisa dimuat")
 		return
@@ -59,22 +62,24 @@ func (a app) documentArchive(w http.ResponseWriter, r *http.Request) {
 	defer rows.Close()
 	items := []any{}
 	for rows.Next() {
-		var id, title, cat, dep, filename, mime, uploader string
+		var id, title, cat, dep, filename, mime, uploader,firstUploader string
+		var updated *time.Time
+		var canManage *bool
 		var created time.Time
 		var bytes int64
 		var version int
-		if err = rows.Scan(&id, &title, &cat, &dep, &created, &filename, &mime, &bytes, &version, &uploader); err != nil {
+		if err = rows.Scan(&id, &title, &cat, &dep, &created, &filename, &mime, &bytes, &version, &uploader,&firstUploader,&updated,&canManage); err != nil {
 			fail(w, 503, "Metadata arsip belum bisa dibaca")
 			return
 		}
-		items = append(items, map[string]any{"id": id, "title": title, "category": cat, "department": dep, "created_at": created, "filename": filename, "mime_type": mime, "size_bytes": bytes, "version": version, "uploaded_by": uploader})
+		items = append(items, map[string]any{"id": id, "title": title, "category": cat, "department": dep, "created_at": created, "filename": filename, "mime_type": mime, "size_bytes": bytes, "version": version, "uploaded_by": uploader,"first_uploaded_by":firstUploader,"updated_at":updated,"can_manage":canManage})
 	}
 	if rows.Err() != nil {
 		fail(w, 503, "Arsip belum lengkap")
 		return
 	}
 	rows.Close()
-	folderRows, err := a.db.Query(r.Context(), `SELECT to_char(created_at AT TIME ZONE 'Asia/Makassar','YYYY-MM'),count(*) FROM documents WHERE sensitivity='internal' OR $1='admin' GROUP BY 1 ORDER BY 1 DESC`, who(r).Role)
+	folderRows, err := a.db.Query(r.Context(), `SELECT to_char(created_at AT TIME ZONE 'Asia/Makassar','YYYY-MM'),count(*) FROM documents WHERE archived_at IS NULL AND (sensitivity='internal' OR $1='admin') GROUP BY 1 ORDER BY 1 DESC`, who(r).Role)
 	if err != nil {
 		fail(w, 503, "Folder arsip belum bisa dimuat")
 		return

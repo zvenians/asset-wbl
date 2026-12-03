@@ -191,6 +191,8 @@ func (a app) uploadDocument(w http.ResponseWriter, r *http.Request) {
 		fail(w, 403, "Izin dokumen sensitif diperlukan")
 		return
 	}
+	var canUpload bool
+	if tx.QueryRow(r.Context(),`SELECT archived_at IS NULL AND (pic_id=$2 OR $3='admin') FROM documents WHERE id=$1`,documentID,who(r).ID,who(r).Role).Scan(&canUpload)!=nil||!canUpload{fail(w,403,"Hanya pemilik dokumen atau administrator dapat menambah versi");return}
 	file, ok := receiveDocument(w, r)
 	if !ok {
 		return

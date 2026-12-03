@@ -367,7 +367,7 @@ function App(){
  ]}/><OperationRegister title="Jadwal preventive" items={plans} loading={loading} searchText={p=>p.title+' '+p.asset} columns={[
   {name:'Pekerjaan',render:p=><strong>{p.title}</strong>},{name:'Aset',render:p=>p.asset},{name:'Jatuh tempo',render:p=>localDate(p.next_due)},{name:'Status',render:p=>p.active?'Aktif':'Nonaktif'}
  ]}/></>}
- {page==='Dokumen'&&<><DocumentBrowser key={docRevision} api={api} onCreate={()=>setDocOpen(true)} onPreview={id=>void previewDocument(id)}/>{preview&&<section className="document-preview"><button onClick={closePreview}>Tutup pratinjau</button><a href={preview} download="dokumen">Unduh dokumen</a><iframe title="Pratinjau dokumen" src={preview}/></section>}</>}
+ {page==='Dokumen'&&<><DocumentBrowser key={docRevision} api={api} onCreate={()=>setDocOpen(true)} onPreview={(id,version)=>void previewDocument(id,version)}/>{preview&&<section className="document-preview"><button onClick={closePreview}>Tutup pratinjau</button><a href={preview} download="dokumen">Unduh dokumen</a><iframe title="Pratinjau dokumen" src={preview}/></section>}</>}
  {page==='Notifikasi'&&<OperationRegister title="Kotak masuk" items={notices} loading={loading} searchText={n=>n.title+' '+n.body} columns={[
   {name:'Pemberitahuan',render:n=><><strong>{n.title}</strong><p>{n.body}</p></>},{name:'Diterima',render:n=>localDate(n.created_at,true)},
   {name:'Status',render:n=>n.read_at?'Sudah dibaca':<button onClick={()=>readNotice(n.id)}>Tandai sudah dibaca</button>}

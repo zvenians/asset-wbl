@@ -1,0 +1,5 @@
+import {Folder,Files} from 'lucide-react';
+export function ArchiveFolderTree({folders,month,choose}:{folders:{month:string;count:number}[];month:string;choose:(month:string)=>void}){
+ const years=folders.reduce<Record<string,{month:string;count:number}[]>>((result,folder)=>{(result[folder.month.slice(0,4)]??=[]).push(folder);return result},{});
+ return <nav aria-label="Folder arsip"><button className={!month?'selected':''} onClick={()=>choose('')}><Files size={17}/> Semua folder</button>{Object.entries(years).sort(([a],[b])=>b.localeCompare(a)).map(([year,months])=><details key={year} open={month?month.startsWith(year):year===Object.keys(years).sort().at(-1)}><summary><Folder size={17}/><strong>{year}</strong><small>{months.reduce((total,folder)=>total+folder.count,0)}</small></summary>{months.map(folder=><button key={folder.month} className={month===folder.month?'selected':''} onClick={()=>choose(folder.month)}><Folder size={15}/><span>{new Date(folder.month+'-01T00:00:00+08:00').toLocaleDateString('id-ID',{month:'long',timeZone:'Asia/Makassar'})}</span><small>{folder.count}</small></button>)}</details>)}</nav>
+}

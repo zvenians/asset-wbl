@@ -116,6 +116,10 @@ func TestDisposalLifecycle(t *testing.T) {
  check(archiveStatus,http.StatusForbidden,"reporter cannot search archive")
  archiveStatus,_=call(tokens["staff"],"GET","/api/v1/document-archive?month=2026-13",nil)
  check(archiveStatus,http.StatusUnprocessableEntity,"archive rejects invalid month")
+ versionsStatus,_:=call(tokens["reporter"],"GET","/api/v1/documents/"+document+"/versions",nil)
+ check(versionsStatus,http.StatusForbidden,"reporter cannot read internal document versions")
+ metadataStatus,_:=call(tokens["staff"],"PATCH","/api/v1/documents/"+document+"/metadata",map[string]any{"title":"Perubahan tidak sah","department":"Estate"})
+ check(metadataStatus,http.StatusForbidden,"non-owner cannot edit document metadata")
  body:=map[string]any{"asset_id":asset,"reason":"rusak","explanation":"Aset rusak dan tidak dapat dipakai lagi","report_id":report,"document_ids":[]string{document}}
  missing:=map[string]any{"asset_id":asset,"reason":"rusak","explanation":"Aset rusak dan tidak dapat dipakai lagi","document_ids":[]string{document}}
  status,_:=call(tokens["staff"],"POST","/api/v1/disposals",missing)

@@ -50,6 +50,8 @@ func registerOperations(r chi.Router, a app) {
 	r.Get("/api/v1/document-archive", a.documentArchive)
 	r.Post("/api/v1/documents", a.createDocument)
 	r.Post("/api/v1/documents/{id}/versions", a.uploadDocument)
+	r.Get("/api/v1/documents/{id}/versions", a.documentVersions)
+	r.Patch("/api/v1/documents/{id}/metadata", a.documentMetadata)
 	r.Get("/api/v1/documents/{id}/file", a.downloadDocument)
 	r.Get("/api/v1/asset-accounting/categories", a.accountingCategories)
 	r.Get("/api/v1/asset-accounting/movement", a.assetMovement)

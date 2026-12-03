@@ -110,9 +110,13 @@ with sync_playwright() as pw:
         canvas.width = canvas.height = 320;
         const context = canvas.getContext('2d');
         navigator.mediaDevices.getUserMedia = async () => {
+            context.drawImage(image,0,0);
             const stream = canvas.captureStream(10);
-            requestAnimationFrame(() => context.drawImage(image,0,0));
             window.testCameraTrack = stream.getVideoTracks()[0];
+            const timer = setInterval(() => {
+                if (window.testCameraTrack.readyState === 'ended') { clearInterval(timer); return; }
+                context.drawImage(image,0,0);
+            },100);
             return stream;
         };
     }""", qr_image)
