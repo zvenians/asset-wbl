@@ -24,7 +24,7 @@ func ProcessDepreciation(ctx context.Context,db *pgxpool.Pool) error {
  for _,period:=range periods{
  if _,err=tx.Exec(ctx,`INSERT INTO wbl_calculation_periods(period_start) VALUES($1)`,period);err!=nil{return err}
  tag,err:=tx.Exec(ctx,`INSERT INTO wbl_asset_period_values(asset_id,period_start,basis,expense,accumulated,closing_value,revaluation_delta)
- SELECT asset_id,$1,basis,expense,accumulated,closing_value,coalesce(revaluation_delta,0) FROM wbl_asset_movement($1::date)`,period);if err!=nil{return err}
+ SELECT asset_id,$1,basis,expense,accumulated,closing_value,coalesce(revaluation_delta,0) FROM wbl_projected_asset_movement($1::date)`,period);if err!=nil{return err}
  if _,err=tx.Exec(ctx,`UPDATE wbl_calculation_periods SET asset_count=$2 WHERE period_start=$1`,period,tag.RowsAffected());err!=nil{return err}
  if _,err=tx.Exec(ctx,`INSERT INTO audit_log(action,entity_type,changes) VALUES('calculate','depreciation_calculation',jsonb_build_object('period',$1::text,'asset_count',$2::bigint,'simulation',true))`,period.Format("2006-01"),tag.RowsAffected());err!=nil{return err}
  }
