@@ -13,6 +13,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"strings"
 	"testing"
 	"time"
 
@@ -309,6 +310,27 @@ func TestDisposalLifecycle(t *testing.T) {
 	check(galleryStatus, http.StatusForbidden, "reporter cannot access asset gallery")
 	archiveStatus, archiveData := call(tokens["staff"], "GET", "/api/v1/document-archive?q=Berita%20acara%20kerusakan%20uji&page_size=10", nil)
 	check(archiveStatus, http.StatusOK, "archive search")
+	for _, year := range []string{"2001", "2002"} {
+		var archiveDocument string
+		if err = db.QueryRow(context.Background(), `INSERT INTO documents(title,category,sensitivity,department,pic_id) VALUES($1,'kontrak_simulasi','internal','Estate',$2) RETURNING id`, "Arsip lintas tahun pengujian "+year, staff).Scan(&archiveDocument); err != nil {
+			t.Fatal(err)
+		}
+		if _, err = db.Exec(context.Background(), `INSERT INTO document_versions(document_id,version_no,storage_key,filename,mime_type,size_bytes,sha256,uploaded_by,created_at) VALUES($1,1,$1::text,'simulasi.pdf','application/pdf',10,'test',$2,$3::timestamptz)`, archiveDocument, staff, year+"-01-10T00:00:00Z"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	archiveStatus, globalArchive := call(tokens["staff"], "GET", "/api/v1/document-archive?q=Arsip%20lintas%20tahun%20pengujian&month=2099-12&global=1&sort=title", nil)
+	check(archiveStatus, http.StatusOK, "document search crosses selected folder")
+	if globalArchive["total"] != float64(2) {
+		t.Fatal("global search remained limited to a folder", globalArchive)
+	}
+	archiveStatus, yearArchive := call(tokens["staff"], "GET", "/api/v1/document-archive?q=Arsip%20lintas%20tahun%20pengujian&year=2001&from=2001-01-01&to=2001-12-31&category=kontrak_simulasi", nil)
+	check(archiveStatus, http.StatusOK, "archive filters use first actual upload date")
+	if yearArchive["total"] != float64(1) || !strings.HasPrefix(yearArchive["items"].([]any)[0].(map[string]any)["created_at"].(string), "2001-01-10") {
+		t.Fatal("archive assigned the metadata creation date instead of upload date", yearArchive)
+	}
+	archiveStatus, _ = call(tokens["staff"], "GET", "/api/v1/document-archive?from=2002-01-01&to=2001-01-01", nil)
+	check(archiveStatus, http.StatusUnprocessableEntity, "archive rejects inverted date range")
 	if archiveData["total"].(float64) < 1 {
 		t.Fatal("archive search must return seeded evidence")
 	}

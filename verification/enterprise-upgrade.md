@@ -1,5 +1,49 @@
 # Enterprise upgrade evidence
 
+## Perubahan enterprise pada PR #4
+
+Baseline: `224bec4`. Cabang kerja: `codex/enterprise-completion`. Status produk tetap belum selesai; catatan checkpoint lama di bawah dipertahankan sebagai bukti historis.
+
+Implementasi yang benar-benar dipakai:
+
+| Referensi / dependency | Pemakaian di aplikasi | Lisensi |
+|---|---|---|
+| Coss UI | Field, combobox, checkbox, table, input, button, dialog dan komponen shell dari direktori `apps/workspace/src/components/coss` | MIT; salinan lisensi berada di direktori komponen |
+| TanStack Table / pola Tablecn | `EnterpriseDataTable` mengelola visibility, sizing, selection dan state manual; server melakukan pencarian, filter, sort, count, pagination serta ekspor. Inventaris mempertahankan TanStack yang sudah ada. | MIT; dependency TanStack dipin melalui lockfile. Tablecn menjadi referensi pola, bukan paket runtime |
+| React Hook Form / Zod / resolvers | Form operasional aset, pengajuan maintenance dan koreksi keuangan memiliki schema validasi serta status submit/dirty | MIT |
+| React Dropzone | Pemilihan beberapa foto, drag/drop, batas MIME/ukuran/jumlah, antrean dan preview | MIT |
+| Animate UI | Dialog/lightbox bukti menggunakan primitives dialog; zoom mempertahankan scroll native dalam viewport foto | MIT; lisensi terkait tercatat dalam `ANIMATE_UI_LICENSE.md` |
+| Inspira UI | Komponen portal Vue yang telah diadaptasi tetap digunakan; tidak dilakukan migrasi framework | MIT; lisensi ada di direktori komponen portal |
+| MapLibre GL JS / pola Mapcn | Peta lokasi menggunakan MapLibre, cluster, marker yang dapat diseret, popup dan coordinate editor. Tidak ada koordinat atau model bangunan fiktif. | MapLibre BSD-3-Clause; Mapcn MIT menjadi referensi pola komposisi |
+| FullCalendar | Kalender bulan/minggu/hari/agenda membaca endpoint maintenance; tidak memakai plugin resource berbayar | MIT; plugin React/daygrid/timegrid/list versi kompatibel 6.1.22 |
+
+Pola full-page record, breadcrumb, tab, konteks aksi dan form berkelompok diterapkan pada `AssetRecordPage`; ini merupakan implementasi WBL dengan komponen Coss, bukan pemasangan aplikasi React Admin atau Shadcn Admin. Penggunaan Dice UI dan cakupan seluruh referensi tambahan belum dinyatakan lengkap.
+
+### Migrasi dan kontrak yang ditambahkan
+
+- 00031: capability dan lingkup persetujuan/verifikasi maintenance beserta keputusan independen.
+- 00032: snapshot hasil perhitungan simulasi bulanan, kunci aset/periode dan checkpoint catch-up.
+- 00033–00036: arsip dokumen, lease/attempt email, identitas deskriptif aset, koordinat tervalidasi dan histori.
+- 00037: rencana/pengajuan pekerjaan dan rincian biaya numerik terpisah dari harga perolehan.
+- 00038: baseline dan koreksi keuangan append-only; profil keuangan dibaca sesuai periode efektif.
+- 00039: log eksekusi scheduler dan perlindungan biaya yang sudah diverifikasi.
+- 00040: kunci idempotensi serta hash unggahan foto, tanpa menghapus file/bukti historis.
+- 00041: indeks waktu unggah versi untuk navigasi arsip berdasarkan unggahan pertama.
+
+Kontrak baru meliputi `/assets/{id}/financial-summary`, `/assets/{id}/financial-corrections`, `/assets/{id}/history`, `/assets/{id}/maintenance`, `/maintenance/requests`, `/maintenance/work-orders/{id}/detail`, `/approval`, `/revision`, `/costs`, `/maintenance/calendar`, `/admin/maintenance-responsibilities`, `/admin/audit-feed`, `/admin/worker-status`, `/registers/{kind}`, `/locations/map` dan `/locations/{id}/coordinates`. Seluruh path memakai prefix `/api/v1` dan autentikasi yang sama. Endpoint register mengembalikan `items`, `total`, `page`, `page_size` dan `facets`; ekspor memakai `format=xlsx` serta filter yang sama. Tipe register yang sudah dihubungkan: maintenance, plans, incidents, notifications, users dan legal.
+
+### Konfigurasi scheduler dan pengamanan simulasi
+
+Worker dapat dijalankan dengan `go run ./cmd/worker -once` dari `backend`, atau tanpa `-once` untuk interval satu menit. `WBL_MAINTENANCE_REMINDER_DAYS=30,14,7,3,1,0` mengatur interval pengingat; pekerjaan terlambat dideduplikasi per penerima/pekerjaan/status/tanggal. Pemohon, teknisi, approver atau verifier dipilih sesuai tahap dan capability. Run scheduler tercatat di `worker_executions`; antrean email memakai lease dua menit dan maksimum lima percobaan. Alamat di luar `DEMO_EMAIL_ALLOWLIST` dilewati. Kredensial SMTP tetap di environment.
+
+`WBL_DEPRECIATION_PROCESSING=simulation` dan `WBL_FINANCIAL_CORRECTIONS=simulation` hanya diizinkan pada environment `local`, `preview` atau `management-demo`. Keduanya kosong secara default dalam `.env.example`. Koreksi pada periode terkunci/diproses, aset dengan revaluasi disetujui atau disposal aktif ditolak; proses penyesuaian Accounting lanjutan masih memerlukan kebijakan. Tidak ada posting jurnal resmi atau migrasi database perusahaan yang diaktifkan oleh pekerjaan ini.
+
+### Bukti dan pekerjaan terbuka
+
+CI `47070812729` memverifikasi koreksi berversi, penolakan akses staf, histori periode dan refresh formulir di tiga browser. CI `47071387639` memverifikasi penerima pengingat serta deduplikasi. CI `47074334597` memverifikasi tabel server dengan 230 record, ekspor pilihan, galeri aktif/arsip, zoom dan retry foto. CI `47074984339` menemukan benturan label kontrol kolom dengan field legalitas di WebKit; perbaikannya digabung dengan pengujian arsip terbaru dan belum diklaim lulus. Screenshot tiap run merupakan artefak CI. Semua perubahan ini masih di cabang PR #4.
+
+Tersisa antara lain cakupan table/detail seluruh modul, bukti dan formulir maintenance lengkap, rekonsiliasi stock opname, scope organisasi menyeluruh, laporan lengkap, adapter WhatsApp, quarantine Office, provider tile yang disetujui, verifikasi preview privat serta Anti-Slop Delivery Gate keseluruhan produk. Keberhasilan checkpoint tidak berarti seluruh acceptance criteria selesai.
+
 ## Document archive implementation
 
 - Coss UI Input, Button and Table reused for the archive explorer.
