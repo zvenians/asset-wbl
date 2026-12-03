@@ -238,7 +238,10 @@ with sync_playwright() as pw:
     with admin.expect_response(lambda response: response.request.method=="POST" and response.url.endswith("/decision")) as applied:
         decision_dialog.get_by_role("button",name="Setujui dan terapkan koreksi",exact=True).click()
     assert applied.value.ok,applied.value.text()
-    expect(admin_reconciliation.get_by_text("Disetujui",exact=True)).to_be_visible()
+    reviewed_row = admin_reconciliation.get_by_role("row").filter(
+        has=admin.get_by_text(number, exact=True)
+    )
+    expect(reviewed_row.get_by_role("cell", name=re.compile(r"^Disetujui"))).to_be_visible()
     assert api.get("assets",params={"q":number,"location_id":target_location}).json()["total"]==1
     assert api.get("verification/sessions/"+session).json()["items"][0]["expected_location"]==number
     assert api.get("assets/"+asset_id+"/transfers").json()[0]["to"]==target_name
