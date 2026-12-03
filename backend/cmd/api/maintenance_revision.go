@@ -106,6 +106,10 @@ func (a app) maintenanceRevision(w http.ResponseWriter, r *http.Request) {
 		fail(w, 503, "Revisi belum tersimpan")
 		return
 	}
+	if _, err = tx.Exec(r.Context(), `UPDATE damage_reports r SET status=CASE WHEN $2::text IN ('menunggu_persetujuan','perlu_revisi') THEN 'diterima' ELSE $2::text END FROM work_orders w WHERE w.id=$1 AND r.id=w.report_id`, id, next); err != nil {
+		fail(w, 503, "Perkembangan laporan belum tersimpan")
+		return
+	}
 	if _, err = tx.Exec(r.Context(), `INSERT INTO maintenance_events(work_order_id,actor_id,action,from_status,to_status,note) VALUES($1,$2,$3,$4,$5,$6)`, id, who(r).ID, input.Action, status, next, input.Note); err != nil {
 		fail(w, 503, "Riwayat belum tersimpan")
 		return

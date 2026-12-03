@@ -254,7 +254,7 @@ func TestDisposalLifecycle(t *testing.T) {
 	if err = db.QueryRow(context.Background(), `INSERT INTO maintenance_plans(asset_id,title,next_due) VALUES($1,'Pemeriksaan integrasi',current_date) RETURNING id`, asset).Scan(&maintenancePlan); err != nil {
 		t.Fatal(err)
 	}
-	if err = db.QueryRow(context.Background(), `INSERT INTO work_orders(asset_id,plan_id,status,requested_by) VALUES($1,$2,'terjadwal',$3) RETURNING id`, asset, maintenancePlan, staff).Scan(&maintenanceOrder); err != nil {
+	if err = db.QueryRow(context.Background(), `INSERT INTO work_orders(asset_id,plan_id,status,requested_by,due_on) VALUES($1,$2,'terjadwal',$3,current_date) RETURNING id`, asset, maintenancePlan, staff).Scan(&maintenanceOrder); err != nil {
 		t.Fatal(err)
 	}
 	workRoute := "/api/v1/maintenance/work-orders/" + maintenanceOrder
@@ -305,6 +305,52 @@ func TestDisposalLifecycle(t *testing.T) {
 	check(requestStatus, http.StatusOK, "requester cancels before execution")
 	requestStatus, _ = call(tokens["admin"], "POST", requestRoute+"/approval", map[string]any{"action": "approve", "assignee_id": staff})
 	check(requestStatus, http.StatusConflict, "cancelled request cannot be approved")
+	var correctiveReport string
+	if err = db.QueryRow(context.Background(), `INSERT INTO damage_reports(reporter_id,asset_id,location_text,description,urgency,incident_type) VALUES($1,$2,'Area simulasi','SIMULASI CM review integration','tinggi','damage') RETURNING id`, reporter, asset).Scan(&correctiveReport); err != nil {
+		t.Fatal(err)
+	}
+	cmOptionsStatus, cmOptions := call(tokens["staff"], "GET", "/api/v1/maintenance/report-options?asset_id="+asset+"&q=CM%20review%20integration", nil)
+	check(cmOptionsStatus, http.StatusOK, "corrective report options query actual unassigned reports")
+	if cmOptions["total"] != float64(1) {
+		t.Fatal("corrective report missing from options", cmOptions)
+	}
+	cmInput := map[string]any{"kind": "corrective", "asset_id": asset, "report_id": correctiveReport, "title": "Corrective integrasi laporan", "description": "SIMULASI review gejala dan rencana pemeriksaan", "priority": "high", "starts_on": "2031-01-01", "due_on": "2031-01-03", "interval_days": 0, "checklist": []string{}}
+	cmStatus, cmData := call(tokens["staff"], "POST", "/api/v1/maintenance/requests", cmInput)
+	check(cmStatus, http.StatusCreated, "corrective request records report review transactionally")
+	var reviewedStatus string
+	if err = db.QueryRow(context.Background(), `SELECT status FROM damage_reports WHERE id=$1`, correctiveReport).Scan(&reviewedStatus); err != nil || reviewedStatus != "diterima" {
+		t.Fatal("corrective submission left report unreviewed", reviewedStatus, err)
+	}
+	cmStatus, _ = call(tokens["staff"], "POST", "/api/v1/maintenance/requests", cmInput)
+	check(cmStatus, http.StatusConflict, "corrective request cannot duplicate an existing work order")
+	cmOptionsStatus, cmOptions = call(tokens["staff"], "GET", "/api/v1/maintenance/report-options?asset_id="+asset+"&q=CM%20review%20integration", nil)
+	check(cmOptionsStatus, http.StatusOK, "corrective options refresh")
+	if cmOptions["total"] != float64(0) {
+		t.Fatal("assigned corrective report remains selectable", cmOptions)
+	}
+	cmRoute := "/api/v1/maintenance/work-orders/" + cmData["id"].(string)
+	cmStatus, _ = call(tokens["admin"], "POST", cmRoute+"/approval", map[string]any{"action": "approve", "assignee_id": staff})
+	check(cmStatus, http.StatusOK, "corrective independent approval")
+	var reporterUpdates, wrongReporterUpdates int
+	if err = db.QueryRow(context.Background(), `SELECT count(*) FILTER(WHERE n.recipient_id=$2),count(*) FILTER(WHERE n.recipient_id<>$2) FROM notifications n JOIN email_deliveries e ON e.notification_id=n.id WHERE n.entity_type='report' AND n.entity_id=$1 AND n.event_key LIKE 'maintenance-event:%'`, correctiveReport, reporter).Scan(&reporterUpdates, &wrongReporterUpdates); err != nil || reporterUpdates == 0 || wrongReporterUpdates != 0 {
+		t.Fatal("corrective notifications do not follow report ownership", reporterUpdates, wrongReporterUpdates, err)
+	}
+	cmStatus, _ = call(tokens["staff"], "PATCH", cmRoute, map[string]any{"status": "dikerjakan"})
+	check(cmStatus, http.StatusOK, "corrective execution begins after approval")
+	cmStatus, _ = call(tokens["staff"], "PATCH", cmRoute, map[string]any{"status": "verifikasi", "diagnosis": "Kerusakan konektor simulasi", "action_taken": "Pemasangan ulang konektor", "test_results": "Unit berfungsi setelah pengujian"})
+	check(cmStatus, http.StatusOK, "corrective submits complete repair result")
+	cmStatus, _ = call(tokens["admin"], "PATCH", cmRoute, map[string]any{"status": "selesai"})
+	check(cmStatus, http.StatusOK, "corrective repair independently verified")
+	cmStatus, _ = call(tokens["admin"], "POST", cmRoute+"/revision", map[string]any{"action": "reopen", "note": "Pengujian ulang hasil perbaikan"})
+	check(cmStatus, http.StatusOK, "corrective can be reopened by independent verifier")
+	if err = db.QueryRow(context.Background(), `SELECT status FROM damage_reports WHERE id=$1`, correctiveReport).Scan(&reviewedStatus); err != nil || reviewedStatus != "dikerjakan" {
+		t.Fatal("employee report did not follow reopened corrective work", reviewedStatus, err)
+	}
+	cmStatus, cmDetail := call(tokens["admin"], "GET", cmRoute+"/detail", nil)
+	check(cmStatus, http.StatusOK, "reopened work detail loads")
+	if _, ok := cmDetail["checklist"].([]any); !ok {
+		t.Fatal("empty checklist became null and would break reopened form", cmDetail["checklist"])
+	}
 	for _, kind := range []string{"documents", "verification", "revaluation"} {
 		historyStatus, historyResult := call(tokens["admin"], "GET", "/api/v1/assets/"+asset+"/history?kind="+kind, nil)
 		check(historyStatus, http.StatusOK, "asset history "+kind)

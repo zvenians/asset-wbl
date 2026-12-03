@@ -24,7 +24,9 @@ func (a app) createMaintenanceRequest(w http.ResponseWriter, r *http.Request) {
 		Interval    int      `json:"interval_days"`
 		Checklist   []string `json:"checklist"`
 	}
-	if json.NewDecoder(http.MaxBytesReader(w, r.Body, 32<<10)).Decode(&input) != nil || !disposalUUID.MatchString(input.Asset) || len([]rune(strings.TrimSpace(input.Title))) < 4 || len(input.Title) > 240 || len(input.Description) > 4000 || len(input.Vendor) > 240 || len(input.Checklist) > 100 {
+	decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, 32<<10))
+	decoder.DisallowUnknownFields()
+	if decoder.Decode(&input) != nil || !disposalUUID.MatchString(input.Asset) || len([]rune(strings.TrimSpace(input.Title))) < 4 || len(input.Title) > 240 || len(input.Description) > 4000 || len(input.Vendor) > 240 || len(input.Checklist) > 100 {
 		fail(w, 422, "Lengkapi aset, judul dan rincian pekerjaan")
 		return
 	}
@@ -62,7 +64,7 @@ func (a app) createMaintenanceRequest(w http.ResponseWriter, r *http.Request) {
 	}
 	defer tx.Rollback(r.Context())
 	var active bool
-	if tx.QueryRow(r.Context(), `SELECT archived_at IS NULL FROM assets WHERE id=$1 FOR UPDATE`, input.Asset).Scan(&active) != nil || !active {
+	if tx.QueryRow(r.Context(), `SELECT archived_at IS NULL FROM assets WHERE id=$1 FOR NO KEY UPDATE`, input.Asset).Scan(&active) != nil || !active {
 		fail(w, 404, "Aset aktif tidak ditemukan")
 		return
 	}
@@ -82,10 +84,24 @@ func (a app) createMaintenanceRequest(w http.ResponseWriter, r *http.Request) {
 			fail(w, 422, "Pilih laporan kerusakan terkait")
 			return
 		}
-		var valid bool
-		if tx.QueryRow(r.Context(), `SELECT EXISTS(SELECT 1 FROM damage_reports WHERE id=$1 AND asset_id=$2 AND incident_type='damage')`, input.Report, input.Asset).Scan(&valid) != nil || !valid {
+		var reportStatus string
+		if tx.QueryRow(r.Context(), `SELECT status FROM damage_reports WHERE id=$1 AND asset_id=$2 AND incident_type='damage' FOR UPDATE`, input.Report, input.Asset).Scan(&reportStatus) != nil {
 			fail(w, 422, "Laporan kerusakan tidak sesuai aset")
 			return
+		}
+		if reportStatus != "baru" && reportStatus != "diterima" {
+			fail(w, 409, "Laporan tidak berada pada tahap review atau telah ditutup")
+			return
+		}
+		if reportStatus == "baru" {
+			if _, err = tx.Exec(r.Context(), `UPDATE damage_reports SET status='diterima' WHERE id=$1`, input.Report); err != nil {
+				fail(w, 503, "Hasil review laporan belum tersimpan")
+				return
+			}
+			if _, err = tx.Exec(r.Context(), `INSERT INTO audit_log(actor_id,action,entity_type,entity_id,changes) VALUES($1,'maintenance_review','report',$2,jsonb_build_object('from','baru','to','diterima','asset_id',$3::text,'reason',$4::text))`, who(r).ID, input.Report, input.Asset, input.Title); err != nil {
+				fail(w, 503, "Audit review laporan belum tersimpan")
+				return
+			}
 		}
 		reportID = input.Report
 	}

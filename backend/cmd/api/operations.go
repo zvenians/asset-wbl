@@ -52,6 +52,7 @@ func registerOperations(r chi.Router, a app) {
 	r.Get("/api/v1/maintenance/assignees", a.maintenanceAssignees)
 	r.Get("/api/v1/maintenance/calendar", a.maintenanceCalendar)
 	r.Post("/api/v1/maintenance/requests", a.createMaintenanceRequest)
+	r.Get("/api/v1/maintenance/report-options", a.maintenanceReportOptions)
 	r.Get("/api/v1/maintenance/work-orders/{id}/detail", a.maintenanceDetail)
 	r.Get("/api/v1/maintenance/work-orders/{id}/evidence", a.maintenanceEvidence)
 	r.Post("/api/v1/maintenance/work-orders/{id}/evidence", a.maintenanceEvidence)
@@ -171,6 +172,7 @@ func (a app) reviewReport(w http.ResponseWriter, r *http.Request) {
 		Accept       bool    `json:"accept"`
 		Reason       string  `json:"reason"`
 		AssetID      *string `json:"asset_id"`
+		DueOn        string  `json:"due_on"`
 	}
 	if json.NewDecoder(r.Body).Decode(&input) != nil {
 		fail(w, 400, "Input tidak valid")
@@ -179,6 +181,12 @@ func (a app) reviewReport(w http.ResponseWriter, r *http.Request) {
 	if !input.Accept && input.Reason == "" {
 		fail(w, 422, "Alasan penolakan wajib diisi")
 		return
+	}
+	if input.DueOn != "" {
+		if _, err := time.Parse(time.DateOnly, input.DueOn); err != nil {
+			fail(w, 422, "Target pekerjaan tidak valid")
+			return
+		}
 	}
 	tx, err := a.db.Begin(r.Context())
 	if err != nil {
@@ -222,16 +230,23 @@ func (a app) reviewReport(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if input.Accept && incidentType == "damage" {
-		_, err = tx.Exec(r.Context(), `INSERT INTO work_orders(asset_id,report_id,status,requested_by) VALUES($1,$2,'menunggu_persetujuan',$3)`, assetID, chi.URLParam(r, "id"), who(r).ID)
+		var work string
+		err = tx.QueryRow(r.Context(), `INSERT INTO work_orders(asset_id,report_id,status,requested_by,title,description,priority,starts_on,due_on) SELECT $1,r.id,'menunggu_persetujuan',$3,'Corrective · '||a.name,r.description,CASE r.urgency WHEN 'tinggi' THEN 'high' WHEN 'rendah' THEN 'low' ELSE 'normal' END,(now() AT TIME ZONE 'Asia/Makassar')::date,nullif($4,'')::date FROM damage_reports r JOIN assets a ON a.id=$1 WHERE r.id=$2 RETURNING id`, assetID, chi.URLParam(r, "id"), who(r).ID, input.DueOn).Scan(&work)
 		if err != nil {
 			fail(w, 409, "Work order sudah ada")
 			return
 		}
+		if _, err = tx.Exec(r.Context(), `INSERT INTO maintenance_events(work_order_id,actor_id,action,from_status,to_status,note) VALUES($1,$2,'submit','draft','menunggu_persetujuan','Pengajuan corrective dari review laporan kerusakan')`, work, who(r).ID); err != nil {
+			fail(w, 503, "Riwayat pengajuan belum tersimpan")
+			return
+		}
 	}
-	_, err = tx.Exec(r.Context(), `INSERT INTO notifications(recipient_id,event_key,title,body,entity_type,entity_id) VALUES($1,$2,$3,$4,'report',$5) ON CONFLICT DO NOTHING`, reporterID, "report-review-"+chi.URLParam(r, "id"), "Laporan ditinjau", next, chi.URLParam(r, "id"))
-	if err != nil {
-		fail(w, 500, "Notifikasi gagal")
-		return
+	if !input.Accept || incidentType != "damage" {
+		_, err = tx.Exec(r.Context(), `WITH created AS (INSERT INTO notifications(recipient_id,event_key,title,body,entity_type,entity_id) VALUES($1,$2,$3,$4,'report',$5) ON CONFLICT DO NOTHING RETURNING id) INSERT INTO email_deliveries(notification_id) SELECT id FROM created ON CONFLICT DO NOTHING`, reporterID, "report-review-"+chi.URLParam(r, "id"), "Laporan ditinjau", next, chi.URLParam(r, "id"))
+		if err != nil {
+			fail(w, 500, "Notifikasi gagal")
+			return
+		}
 	}
 	_, err = tx.Exec(r.Context(), `INSERT INTO audit_log(actor_id,action,entity_type,entity_id) VALUES($1,$2,'report',$3)`, who(r).ID, next, chi.URLParam(r, "id"))
 	if err != nil {
@@ -327,7 +342,11 @@ func (a app) updateWorkOrder(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 		}
-		encodedChecklist, _ = json.Marshal(input.Checklist)
+		checks := input.Checklist
+		if checks == nil {
+			checks = []maintenanceCheck{}
+		}
+		encodedChecklist, _ = json.Marshal(checks)
 	}
 	_, err = tx.Exec(r.Context(), `UPDATE work_orders SET status=$2,diagnosis=coalesce(nullif($3,''),diagnosis),action_taken=coalesce(nullif($4,''),action_taken) WHERE id=$1`, chi.URLParam(r, "id"), input.Status, input.Diagnosis, input.Action)
 	if err != nil {

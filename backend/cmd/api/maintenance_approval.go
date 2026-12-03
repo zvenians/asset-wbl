@@ -72,8 +72,8 @@ func (a app) maintenanceApproval(w http.ResponseWriter, r *http.Request) {
 	}
 	var status, approval string
 	var owner *string
-	var granted bool
-	err = tx.QueryRow(r.Context(), `SELECT status,approval_status,requested_by,wbl_maintenance_granted($2,asset_id,'approve') FROM work_orders WHERE id=$1 FOR UPDATE`, id, who(r).ID).Scan(&status, &approval, &owner, &granted)
+	var granted, hasDue bool
+	err = tx.QueryRow(r.Context(), `SELECT status,approval_status,requested_by,wbl_maintenance_granted($2,asset_id,'approve'),due_on IS NOT NULL FROM work_orders WHERE id=$1 FOR UPDATE`, id, who(r).ID).Scan(&status, &approval, &owner, &granted, &hasDue)
 	if err != nil {
 		fail(w, 404, "Pekerjaan tidak ditemukan")
 		return
@@ -89,6 +89,10 @@ func (a app) maintenanceApproval(w http.ResponseWriter, r *http.Request) {
 	next := map[string]string{"approve": "terjadwal", "reject": "ditolak", "revision": "perlu_revisi"}[input.Action]
 	nextApproval := map[string]string{"approve": "approved", "reject": "rejected", "revision": "revision"}[input.Action]
 	if input.Action == "approve" {
+		if !hasDue {
+			fail(w, 422, "Pemohon harus melengkapi target selesai sebelum pekerjaan disetujui")
+			return
+		}
 		if !disposalUUID.MatchString(input.Assignee) {
 			fail(w, 422, "Pilih teknisi yang bertugas")
 			return
@@ -102,6 +106,10 @@ func (a app) maintenanceApproval(w http.ResponseWriter, r *http.Request) {
 	_, err = tx.Exec(r.Context(), `UPDATE work_orders SET approval_status=$2,status=$3,approved_by=CASE WHEN $2='approved' THEN $4::uuid ELSE NULL END,approved_at=CASE WHEN $2='approved' THEN now() ELSE NULL END,assignee_id=coalesce(nullif($5,'')::uuid,assignee_id) WHERE id=$1`, id, nextApproval, next, who(r).ID, input.Assignee)
 	if err != nil {
 		fail(w, 503, "Keputusan belum tersimpan")
+		return
+	}
+	if _, err = tx.Exec(r.Context(), `UPDATE damage_reports r SET status=CASE $2::text WHEN 'approve' THEN 'terjadwal' WHEN 'reject' THEN 'ditolak' ELSE 'diterima' END FROM work_orders w WHERE w.id=$1 AND r.id=w.report_id`, id, input.Action); err != nil {
+		fail(w, 503, "Perkembangan laporan belum tersimpan")
 		return
 	}
 	if _, err = tx.Exec(r.Context(), `INSERT INTO maintenance_events(work_order_id,actor_id,action,from_status,to_status,note) VALUES($1,$2,$3,$4,$5,$6)`, id, who(r).ID, input.Action, status, next, input.Note); err != nil {
