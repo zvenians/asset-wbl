@@ -133,9 +133,9 @@ export function Inventory({preferenceKey,assets,units,unit,query,page,total,load
  </section>;
 }
 
-export function AssetDetail({asset,record,photo,qr,busy,error,onClose,onEdit,onMove,onArchive,onDocument,getHistory,vehicle}:{
+export function AssetDetail({asset,record,photo,qr,busy,error,onClose,onEdit,onMove,onArchive,onDocument,getHistory,vehicle,onOpenPage}:{
  asset:Asset;record:Registration|null;photo:string;qr:string;busy:boolean;error:string;onClose:()=>void;
- onEdit:()=>void;onMove:()=>void;onArchive:()=>void;onDocument:()=>void;getHistory:(id:string,signal:AbortSignal)=>Promise<Transfer[]>;vehicle?:ReactNode;
+ onEdit:()=>void;onMove:()=>void;onArchive:()=>void;onDocument:()=>void;getHistory:(id:string,signal:AbortSignal)=>Promise<Transfer[]>;vehicle?:ReactNode;onOpenPage:()=>void;
 }){
  const[historyOpen,setHistoryOpen]=useState(false);
  const[history,setHistory]=useState<Transfer[]|null>(null);
@@ -164,7 +164,7 @@ export function AssetDetail({asset,record,photo,qr,busy,error,onClose,onEdit,onM
   <aside className="drawer inventory-detail" ref={panel} tabIndex={-1} role="dialog" aria-modal="true" aria-label={asset.name}
    onMouseDown={event=>event.stopPropagation()} onKeyDown={event=>{if(event.key==='Escape'){event.stopPropagation();onClose()}}}>
    <RecordHeader reference={asset.inventory_no} title={asset.name} status={<button type="button" className="close" onClick={onClose} aria-label="Tutup detail"><X size={22}/></button>}/>
-   <a href={'/assets/'+asset.id}>Buka halaman detail</a>
+   <a href={'/assets/'+asset.id} onClick={event=>{if(!event.ctrlKey&&!event.metaKey&&!event.shiftKey){event.preventDefault();onOpenPage()}}}>Buka halaman detail</a>
    <div className="asset-detail-tabs" aria-label="Tampilan detail">
     <button aria-pressed={!historyOpen} onClick={()=>setHistoryOpen(false)}>Ringkasan</button>
     <button aria-pressed={historyOpen} onClick={()=>setHistoryOpen(true)}>Riwayat lokasi</button>
