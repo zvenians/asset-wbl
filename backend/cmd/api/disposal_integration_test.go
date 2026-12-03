@@ -1,261 +1,407 @@
 package apiapp
 
 import (
- "bytes"
- "context"
- "crypto/rand"
- "crypto/sha256"
- "encoding/base64"
- "encoding/hex"
- "encoding/json"
- "fmt"
- "mime/multipart"
- "net/http"
- "net/http/httptest"
- "os"
- "testing"
- "time"
+	"bytes"
+	"context"
+	"crypto/rand"
+	"crypto/sha256"
+	"encoding/base64"
+	"encoding/hex"
+	"encoding/json"
+	"fmt"
+	"mime/multipart"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"testing"
+	"time"
 
- "github.com/jackc/pgx/v5/pgxpool"
+	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 func TestDisposalLifecycle(t *testing.T) {
- dsn:=os.Getenv("DISPOSAL_TEST_DATABASE_URL")
- if dsn=="" { t.Skip("set DISPOSAL_TEST_DATABASE_URL to run PostgreSQL integration test") }
- db,err:=pgxpool.New(context.Background(),dsn);if err!=nil { t.Fatal(err) };defer db.Close()
- var admin,staff,reporter,asset string
- for _,u:=range []struct{role string;id *string}{
-  {"admin",&admin},{"staff",&staff},{"reporter",&reporter},
- } {
-  if err=db.QueryRow(context.Background(),"SELECT id FROM users WHERE role=$1 ORDER BY created_at LIMIT 1",u.role).Scan(u.id);err!=nil { t.Fatal(err) }
- }
- newAsset:=func() string {
-  t.Helper()
-  var id string
-  if err:=db.QueryRow(context.Background(),`INSERT INTO assets(inventory_no,name,category_id,unit_id,acquired_on,purchase_cost,wbl_life_months)
-   SELECT 'TEST-'||gen_random_uuid()::text,'Aset pengujian disposal',category_id,unit_id,acquired_on,purchase_cost,wbl_life_months FROM assets WHERE inventory_no='SIM-PRL-0001' RETURNING id`).Scan(&id);err!=nil{t.Fatal(err)}
-  return id
- }
- asset=newAsset()
- t.Setenv("WBL_APP_ENV","local")
- t.Setenv("WBL_DISPOSAL_POLICY","demo-opening-v1")
- t.Setenv("FILE_STORAGE_DIR",t.TempDir())
- tokens:=make(map[string]string)
- for _,entry:=range []struct{role,id string}{{"admin",admin},{"staff",staff},{"reporter",reporter}} {
-  raw:=make([]byte,32)
-  if _,err:=rand.Read(raw);err!=nil { t.Fatal(err) }
-  token:=base64.RawURLEncoding.EncodeToString(raw)
-  tokens[entry.role]=token
-  sum:=sha256.Sum256([]byte(token))
-  _,err=db.Exec(context.Background(),`INSERT INTO sessions(token_hash,user_id,expires_at) VALUES($1,$2,now()+interval '1 hour')
-   ON CONFLICT(token_hash) DO UPDATE SET expires_at=excluded.expires_at`,hex.EncodeToString(sum[:]),entry.id)
-  if err!=nil { t.Fatal(err) }
- }
- var document,report string
- if err=db.QueryRow(context.Background(),`INSERT INTO documents(title,category,sensitivity) VALUES('Berita acara kerusakan uji','berita_acara_kerusakan','internal') RETURNING id`).Scan(&document);err!=nil { t.Fatal(err) }
- if _,err=db.Exec(context.Background(),`INSERT INTO document_versions(document_id,version_no,storage_key,filename,mime_type,size_bytes,sha256,uploaded_by)
- VALUES($1,1,$2,'bukti.pdf','application/pdf',123,'test',$3)`,document,"disposal-test-"+document,staff);err!=nil { t.Fatal(err) }
- if _,err=db.Exec(context.Background(),"INSERT INTO asset_documents(asset_id,document_id) VALUES($1,$2)",asset,document);err!=nil { t.Fatal(err) }
- if err=db.QueryRow(context.Background(),`INSERT INTO damage_reports(reporter_id,asset_id,location_text,description,urgency,incident_type)
- VALUES($1,$2,'Area uji','Kerusakan untuk uji disposal','tinggi','damage') RETURNING id`,reporter,asset).Scan(&report);err!=nil { t.Fatal(err) }
- if _,err=db.Exec(context.Background(),`INSERT INTO report_photos(report_id,storage_key,filename,mime_type,size_bytes,uploaded_by)
- VALUES($1,$2,'bukti.png','image/png',12,$3)`,report,"disposal-photo-test-"+report,reporter);err!=nil { t.Fatal(err) }
- handler:=NewHandler(db)
- call:=func(token,method,path string,body any)(int,map[string]any){
-  t.Helper()
-  payload,_:=json.Marshal(body)
-  req:=httptest.NewRequest(method,path,bytes.NewReader(payload))
-  req.Header.Set("Authorization","Bearer "+token);req.Header.Set("Content-Type","application/json")
-  res:=httptest.NewRecorder();handler.ServeHTTP(res,req)
-  data:=map[string]any{};if err:=json.Unmarshal(res.Body.Bytes(),&data);err!=nil { t.Fatalf("%s %s: %v: %s",method,path,err,res.Body.String()) }
-  return res.Code,data
- }
- check:=func(got,want int,msg string){t.Helper();if got!=want { t.Fatalf("%s: got %d want %d",msg,got,want) }}
- financialStatus,_:=call(tokens["staff"],"PUT","/api/v1/assets/"+asset,map[string]any{"name":"Uji","condition":"baik","usage_status":"aktif","purchase_cost":"1.00"})
- check(financialStatus,http.StatusUnprocessableEntity,"asset edit rejects direct financial modification")
- summaryStatus,summaryData:=call(tokens["admin"],"GET","/api/v1/assets/"+asset+"/financial-summary?period=2026-12",nil)
- check(summaryStatus,http.StatusOK,"financial summary")
- var expectedBook,expectedExpense string
- if err=db.QueryRow(context.Background(),`SELECT closing_value::text,expense::text FROM wbl_asset_movement('2026-12-01') WHERE asset_id=$1`,asset).Scan(&expectedBook,&expectedExpense);err!=nil{t.Fatal(err)}
- if summaryData["book_value"]!=expectedBook||summaryData["monthly_expense"]!=expectedExpense{t.Fatal("asset summary must match authoritative register",summaryData)}
- summaryStatus,_=call(tokens["staff"],"GET","/api/v1/assets/"+asset+"/financial-summary",nil)
- check(summaryStatus,http.StatusForbidden,"staff cannot read financial summary")
- summaryStatus,_=call(tokens["admin"],"GET","/api/v1/assets/"+asset+"/financial-summary?period=2026-13",nil)
- check(summaryStatus,http.StatusUnprocessableEntity,"invalid financial period")
- feedStatus,feedData:=call(tokens["admin"],"GET","/api/v1/admin/audit-feed?page_size=10",nil)
- check(feedStatus,http.StatusOK,"admin audit feed")
- if len(feedData["items"].([]any))>10{t.Fatal("audit pagination must be server-side")}
- feedStatus,_=call(tokens["staff"],"GET","/api/v1/admin/audit-feed",nil)
- check(feedStatus,http.StatusForbidden,"staff cannot read audit feed")
- var coordinateLocation string
- if err=db.QueryRow(context.Background(),`INSERT INTO locations(name,unit_id) SELECT 'Simulasi titik uji',unit_id FROM assets WHERE id=$1 RETURNING id`,asset).Scan(&coordinateLocation);err!=nil{t.Fatal(err)}
- coordinateRoute:="/api/v1/locations/"+coordinateLocation+"/coordinates"
- coordinateStatus,_:=call(tokens["staff"],"PATCH",coordinateRoute,map[string]any{"latitude":-1.2,"longitude":116.8,"reason":"Lokasi simulasi uji"})
- check(coordinateStatus,http.StatusForbidden,"staff cannot change restricted coordinates")
- coordinateStatus,_=call(tokens["admin"],"PATCH",coordinateRoute,map[string]any{"latitude":91,"longitude":116.8,"reason":"Lokasi simulasi uji"})
- check(coordinateStatus,http.StatusUnprocessableEntity,"latitude validation")
- coordinateStatus,_=call(tokens["admin"],"PATCH",coordinateRoute,map[string]any{"latitude":-1.2,"reason":"Lokasi simulasi uji"})
- check(coordinateStatus,http.StatusUnprocessableEntity,"coordinate pair validation")
- coordinateStatus,_=call(tokens["admin"],"PATCH",coordinateRoute,map[string]any{"latitude":-1.2,"longitude":116.8,"source":"manual-test","reason":"Lokasi simulasi uji"})
- check(coordinateStatus,http.StatusOK,"coordinate save")
- var storedLatitude,storedLongitude string
- if err=db.QueryRow(context.Background(),`SELECT latitude::text,longitude::text FROM locations WHERE id=$1`,coordinateLocation).Scan(&storedLatitude,&storedLongitude);err!=nil||storedLatitude!="-1.2000000"||storedLongitude!="116.8000000"{t.Fatal("coordinates were swapped or lost",storedLatitude,storedLongitude,err)}
- var maintenancePlan,maintenanceOrder string
- if err=db.QueryRow(context.Background(),`INSERT INTO maintenance_plans(asset_id,title,next_due) VALUES($1,'Pemeriksaan integrasi',current_date) RETURNING id`,asset).Scan(&maintenancePlan);err!=nil{t.Fatal(err)}
- if err=db.QueryRow(context.Background(),`INSERT INTO work_orders(asset_id,plan_id,status,requested_by) VALUES($1,$2,'terjadwal',$3) RETURNING id`,asset,maintenancePlan,staff).Scan(&maintenanceOrder);err!=nil{t.Fatal(err)}
- workRoute:="/api/v1/maintenance/work-orders/"+maintenanceOrder
- maintenanceStatus,_:=call(tokens["staff"],"PATCH",workRoute,map[string]any{"status":"dikerjakan"})
- check(maintenanceStatus,http.StatusForbidden,"cannot start before approval")
- maintenanceStatus,_=call(tokens["staff"],"POST",workRoute+"/approval",map[string]any{"action":"approve","assignee_id":staff})
- check(maintenanceStatus,http.StatusForbidden,"staff lacks approval capability")
- maintenanceStatus,_=call(tokens["admin"],"POST",workRoute+"/approval",map[string]any{"action":"approve","assignee_id":staff})
- check(maintenanceStatus,http.StatusOK,"independent scoped approval")
- maintenanceStatus,_=call(tokens["admin"],"PATCH",workRoute,map[string]any{"status":"dikerjakan"})
- check(maintenanceStatus,http.StatusForbidden,"approver cannot impersonate technician")
- maintenanceStatus,_=call(tokens["staff"],"PATCH",workRoute,map[string]any{"status":"dikerjakan"})
- check(maintenanceStatus,http.StatusOK,"assigned technician starts approved work")
- maintenanceStatus,_=call(tokens["staff"],"PATCH",workRoute,map[string]any{"status":"verifikasi","diagnosis":"Pemeriksaan unit selesai","action_taken":"Membersihkan filter dan pengujian"})
- check(maintenanceStatus,http.StatusOK,"technician submits verification")
- maintenanceStatus,_=call(tokens["staff"],"PATCH",workRoute,map[string]any{"status":"selesai"})
- check(maintenanceStatus,http.StatusForbidden,"technician cannot verify own work")
- maintenanceStatus,_=call(tokens["admin"],"PATCH",workRoute,map[string]any{"status":"selesai"})
- check(maintenanceStatus,http.StatusOK,"independent verifier completes work")
- galleryStatus,_:=call(tokens["reporter"],"GET","/api/v1/assets/"+asset+"/photos",nil)
- check(galleryStatus,http.StatusForbidden,"reporter cannot access asset gallery")
- archiveStatus,archiveData:=call(tokens["staff"],"GET","/api/v1/document-archive?q=Berita%20acara%20kerusakan%20uji&page_size=10",nil)
- check(archiveStatus,http.StatusOK,"archive search")
- if archiveData["total"].(float64)<1 {t.Fatal("archive search must return seeded evidence")}
- archiveStatus,_=call(tokens["reporter"],"GET","/api/v1/document-archive",nil)
- check(archiveStatus,http.StatusForbidden,"reporter cannot search archive")
- archiveStatus,_=call(tokens["staff"],"GET","/api/v1/document-archive?month=2026-13",nil)
- check(archiveStatus,http.StatusUnprocessableEntity,"archive rejects invalid month")
- versionsStatus,_:=call(tokens["reporter"],"GET","/api/v1/documents/"+document+"/versions",nil)
- check(versionsStatus,http.StatusForbidden,"reporter cannot read internal document versions")
- metadataStatus,_:=call(tokens["staff"],"PATCH","/api/v1/documents/"+document+"/metadata",map[string]any{"title":"Perubahan tidak sah","department":"Estate"})
- check(metadataStatus,http.StatusForbidden,"non-owner cannot edit document metadata")
- body:=map[string]any{"asset_id":asset,"reason":"rusak","explanation":"Aset rusak dan tidak dapat dipakai lagi","report_id":report,"document_ids":[]string{document}}
- missing:=map[string]any{"asset_id":asset,"reason":"rusak","explanation":"Aset rusak dan tidak dapat dipakai lagi","document_ids":[]string{document}}
- status,_:=call(tokens["staff"],"POST","/api/v1/disposals",missing)
- check(status,http.StatusUnprocessableEntity,"missing report")
- wrongCategory:=map[string]any{"asset_id":asset,"reason":"hilang","explanation":"Aset tidak ditemukan setelah pemeriksaan","report_id":report,"document_ids":[]string{document}}
- status,_=call(tokens["staff"],"POST","/api/v1/disposals",wrongCategory)
- check(status,http.StatusUnprocessableEntity,"wrong document category")
- status,data:=call(tokens["staff"],"POST","/api/v1/disposals",body)
- check(status,http.StatusCreated,"create")
- id,ok:=data["id"].(string);if !ok { t.Fatal(data) }
- status,_=call(tokens["reporter"],"GET","/api/v1/disposals/"+id+"/photos",nil)
- check(status,http.StatusForbidden,"reporter cannot list disposal photos")
- status,_=call(tokens["reporter"],"POST","/api/v1/disposals/"+id+"/photos",nil)
- check(status,http.StatusForbidden,"reporter cannot upload disposal photos")
- status,_=call(tokens["staff"],"POST","/api/v1/disposals",body)
- check(status,http.StatusConflict,"duplicate")
- route:=fmt.Sprintf("/api/v1/disposals/%s/transition",id)
- status,_=call(tokens["staff"],"POST",route,map[string]any{"action":"approve"})
- check(status,http.StatusConflict,"staff approval")
- status,_=call(tokens["admin"],"POST",route,map[string]any{"action":"request_revision","note":"Lengkapi uraian"})
- check(status,http.StatusOK,"request revision")
- status,_=call(tokens["staff"],"PATCH","/api/v1/disposals/"+id,body)
- check(status,http.StatusOK,"revise evidence")
- status,_=call(tokens["staff"],"POST",route,map[string]any{"action":"resubmit","note":"Rincian bukti sudah dicek ulang"})
- check(status,http.StatusOK,"resubmit")
- for _,step:=range []string{"verify","account"}{
-  stage,_:=call(tokens["admin"],"POST",route,map[string]any{"action":step,"note":"Bukti dan angka telah diperiksa"})
-  check(stage,200,"required "+step)
- }
- status,_=call(tokens["admin"],"POST",route,map[string]any{"action":"approve"})
- check(status,http.StatusOK,"approval")
- var active bool
- if err=db.QueryRow(context.Background(),"SELECT archived_at IS NULL FROM assets WHERE id=$1",asset).Scan(&active);err!=nil||!active { t.Fatal("approval must not archive asset",err) }
- today:=time.Now().In(time.FixedZone("WITA",8*3600)).Format("2006-01-02")
- status,_=call(tokens["admin"],"POST",route,map[string]any{"action":"complete","note":"Dokumen realisasi telah diverifikasi","effective_on":today})
- check(status,http.StatusUnprocessableEntity,"method required")
- status,_=call(tokens["admin"],"POST",route,map[string]any{"action":"complete","note":"Dokumen realisasi telah diverifikasi","effective_on":today,"method":"dihapuskan"})
- check(status,http.StatusUnprocessableEntity,"realization evidence required")
- var activeAfterFailure bool
- if err=db.QueryRow(context.Background(),"SELECT archived_at IS NULL FROM assets WHERE id=$1",asset).Scan(&activeAfterFailure);err!=nil||!activeAfterFailure{t.Fatal("failed realization archived the asset",err)}
- uploadDoc:=func(path string,metadata any,content []byte) map[string]any{
-  t.Helper()
-  var buffer bytes.Buffer
-  form:=multipart.NewWriter(&buffer)
-  if metadata!=nil{data,_:=json.Marshal(metadata);if err:=form.WriteField("metadata",string(data));err!=nil{t.Fatal(err)}}
-  part,err:=form.CreateFormFile("file","berita-acara.pdf");if err!=nil{t.Fatal(err)}
-  if _,err=part.Write(content);err!=nil{t.Fatal(err)}
-  if err=form.Close();err!=nil{t.Fatal(err)}
-  req:=httptest.NewRequest("POST",path,&buffer);req.Header.Set("Authorization","Bearer "+tokens["admin"]);req.Header.Set("Content-Type",form.FormDataContentType())
-  response:=httptest.NewRecorder();handler.ServeHTTP(response,req)
-  if response.Code!=201{t.Fatalf("upload: %d %s",response.Code,response.Body.String())}
-  var result map[string]any
-  if err=json.Unmarshal(response.Body.Bytes(),&result);err!=nil{t.Fatal(err)}
-  return result
- }
- content:=[]byte("%PDF-1.4\n1 0 obj << /Type /Catalog >> endobj\n%%EOF\n")
- uploaded:=uploadDoc("/api/v1/documents",map[string]any{"asset_id":asset,"title":"Berita acara realisasi","category":"berita_acara_penghapusan"},content)
- realDoc:=uploaded["id"].(string)
- var realVersion string
- if err=db.QueryRow(context.Background(),"SELECT id FROM document_versions WHERE document_id=$1",realDoc).Scan(&realVersion);err!=nil{t.Fatal(err)}
- var firstReviewed string
- if err=db.QueryRow(context.Background(),`SELECT version_id FROM disposal_approval_documents x JOIN disposal_events e ON e.id=x.event_id WHERE e.request_id=$1 AND x.document_id=$2 LIMIT 1`,id,document).Scan(&firstReviewed);err!=nil{t.Fatal(err)}
- uploadDoc("/api/v1/documents/"+document+"/versions",nil,content)
- finish:=map[string]any{"action":"complete","note":"Bukti realisasi terlampir","effective_on":today,"method":"dihapuskan","realization_versions":[]string{realVersion}}
- status,_=call(tokens["admin"],"POST",route,finish)
- check(status,409,"replaced application evidence requires review")
- status,_=call(tokens["admin"],"POST",route,map[string]any{"action":"request_revision","note":"Versi baru perlu diverifikasi"})
- check(status,200,"return approved request")
- status,_=call(tokens["staff"],"PATCH","/api/v1/disposals/"+id,body)
- check(status,200,"pin revised document")
- status,_=call(tokens["staff"],"POST",route,map[string]any{"action":"resubmit","note":"Versi baru telah dilampirkan"})
- check(status,200,"resubmit revised document")
- for _,step:=range []string{"verify","account"}{
-  stage,_:=call(tokens["admin"],"POST",route,map[string]any{"action":step,"note":"Bukti dan angka telah diperiksa"})
-  check(stage,200,"required "+step)
- }
- status,_=call(tokens["admin"],"POST",route,map[string]any{"action":"approve"})
- check(status,200,"approve revised document")
- var versions int
- if err=db.QueryRow(context.Background(),`SELECT count(DISTINCT version_id) FROM disposal_approval_documents x JOIN disposal_events e ON e.id=x.event_id WHERE e.request_id=$1 AND x.document_id=$2`,id,document).Scan(&versions);err!=nil||versions!=2{t.Fatal("reviewed versions lost",versions,err)}
- if _,err=db.Exec(context.Background(),`UPDATE document_versions SET sha256='changed' WHERE id=$1`,firstReviewed);err==nil{t.Fatal("modified an approved file version")}
- if _,err=db.Exec(context.Background(),`DELETE FROM disposal_approval_documents WHERE version_id=$1`,firstReviewed);err==nil{t.Fatal("deleted an approval attachment")}
- var period string
- if err=db.QueryRow(context.Background(),`INSERT INTO depreciation_periods(book,period_start,locked_at) VALUES('commercial','2987-01-01',now()) RETURNING id`).Scan(&period);err!=nil{t.Fatal(err)}
- func(){
-  defer db.Exec(context.Background(),`DELETE FROM depreciation_periods WHERE id=$1`,period)
-  status,_=call(tokens["admin"],"POST",route,finish)
-  check(status,409,"locked period prevents backdated disposal")
- }()
- status,_=call(tokens["admin"],"POST",route,map[string]any{"action":"complete","note":"Bukti realisasi terlampir","effective_on":today,"method":"dihapuskan","realization_versions":[]string{realVersion}})
- check(status,http.StatusOK,"realization")
- var deliveries int
- if err=db.QueryRow(context.Background(),`SELECT count(*) FROM notifications n
+	dsn := os.Getenv("DISPOSAL_TEST_DATABASE_URL")
+	if dsn == "" {
+		t.Skip("set DISPOSAL_TEST_DATABASE_URL to run PostgreSQL integration test")
+	}
+	db, err := pgxpool.New(context.Background(), dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	var admin, staff, reporter, asset string
+	for _, u := range []struct {
+		role string
+		id   *string
+	}{
+		{"admin", &admin}, {"staff", &staff}, {"reporter", &reporter},
+	} {
+		if err = db.QueryRow(context.Background(), "SELECT id FROM users WHERE role=$1 ORDER BY created_at LIMIT 1", u.role).Scan(u.id); err != nil {
+			t.Fatal(err)
+		}
+	}
+	newAsset := func() string {
+		t.Helper()
+		var id string
+		if err := db.QueryRow(context.Background(), `INSERT INTO assets(inventory_no,name,category_id,unit_id,acquired_on,purchase_cost,wbl_life_months)
+   SELECT 'TEST-'||gen_random_uuid()::text,'Aset pengujian disposal',category_id,unit_id,acquired_on,purchase_cost,wbl_life_months FROM assets WHERE inventory_no='SIM-PRL-0001' RETURNING id`).Scan(&id); err != nil {
+			t.Fatal(err)
+		}
+		return id
+	}
+	asset = newAsset()
+	t.Setenv("WBL_APP_ENV", "local")
+	t.Setenv("WBL_DISPOSAL_POLICY", "demo-opening-v1")
+	t.Setenv("FILE_STORAGE_DIR", t.TempDir())
+	tokens := make(map[string]string)
+	for _, entry := range []struct{ role, id string }{{"admin", admin}, {"staff", staff}, {"reporter", reporter}} {
+		raw := make([]byte, 32)
+		if _, err := rand.Read(raw); err != nil {
+			t.Fatal(err)
+		}
+		token := base64.RawURLEncoding.EncodeToString(raw)
+		tokens[entry.role] = token
+		sum := sha256.Sum256([]byte(token))
+		_, err = db.Exec(context.Background(), `INSERT INTO sessions(token_hash,user_id,expires_at) VALUES($1,$2,now()+interval '1 hour')
+   ON CONFLICT(token_hash) DO UPDATE SET expires_at=excluded.expires_at`, hex.EncodeToString(sum[:]), entry.id)
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	var document, report string
+	if err = db.QueryRow(context.Background(), `INSERT INTO documents(title,category,sensitivity) VALUES('Berita acara kerusakan uji','berita_acara_kerusakan','internal') RETURNING id`).Scan(&document); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = db.Exec(context.Background(), `INSERT INTO document_versions(document_id,version_no,storage_key,filename,mime_type,size_bytes,sha256,uploaded_by)
+ VALUES($1,1,$2,'bukti.pdf','application/pdf',123,'test',$3)`, document, "disposal-test-"+document, staff); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = db.Exec(context.Background(), "INSERT INTO asset_documents(asset_id,document_id) VALUES($1,$2)", asset, document); err != nil {
+		t.Fatal(err)
+	}
+	if err = db.QueryRow(context.Background(), `INSERT INTO damage_reports(reporter_id,asset_id,location_text,description,urgency,incident_type)
+ VALUES($1,$2,'Area uji','Kerusakan untuk uji disposal','tinggi','damage') RETURNING id`, reporter, asset).Scan(&report); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = db.Exec(context.Background(), `INSERT INTO report_photos(report_id,storage_key,filename,mime_type,size_bytes,uploaded_by)
+ VALUES($1,$2,'bukti.png','image/png',12,$3)`, report, "disposal-photo-test-"+report, reporter); err != nil {
+		t.Fatal(err)
+	}
+	handler := NewHandler(db)
+	call := func(token, method, path string, body any) (int, map[string]any) {
+		t.Helper()
+		payload, _ := json.Marshal(body)
+		req := httptest.NewRequest(method, path, bytes.NewReader(payload))
+		req.Header.Set("Authorization", "Bearer "+token)
+		req.Header.Set("Content-Type", "application/json")
+		res := httptest.NewRecorder()
+		handler.ServeHTTP(res, req)
+		data := map[string]any{}
+		if err := json.Unmarshal(res.Body.Bytes(), &data); err != nil {
+			t.Fatalf("%s %s: %v: %s", method, path, err, res.Body.String())
+		}
+		return res.Code, data
+	}
+	check := func(got, want int, msg string) {
+		t.Helper()
+		if got != want {
+			t.Fatalf("%s: got %d want %d", msg, got, want)
+		}
+	}
+	financialStatus, _ := call(tokens["staff"], "PUT", "/api/v1/assets/"+asset, map[string]any{"name": "Uji", "condition": "baik", "usage_status": "aktif", "purchase_cost": "1.00"})
+	check(financialStatus, http.StatusUnprocessableEntity, "asset edit rejects direct financial modification")
+	summaryStatus, summaryData := call(tokens["admin"], "GET", "/api/v1/assets/"+asset+"/financial-summary?period=2026-12", nil)
+	check(summaryStatus, http.StatusOK, "financial summary")
+	var expectedBook, expectedExpense string
+	if err = db.QueryRow(context.Background(), `SELECT closing_value::text,expense::text FROM wbl_asset_movement('2026-12-01') WHERE asset_id=$1`, asset).Scan(&expectedBook, &expectedExpense); err != nil {
+		t.Fatal(err)
+	}
+	if summaryData["book_value"] != expectedBook || summaryData["monthly_expense"] != expectedExpense {
+		t.Fatal("asset summary must match authoritative register", summaryData)
+	}
+	summaryStatus, _ = call(tokens["staff"], "GET", "/api/v1/assets/"+asset+"/financial-summary", nil)
+	check(summaryStatus, http.StatusForbidden, "staff cannot read financial summary")
+	summaryStatus, _ = call(tokens["admin"], "GET", "/api/v1/assets/"+asset+"/financial-summary?period=2026-13", nil)
+	check(summaryStatus, http.StatusUnprocessableEntity, "invalid financial period")
+	feedStatus, feedData := call(tokens["admin"], "GET", "/api/v1/admin/audit-feed?page_size=10", nil)
+	check(feedStatus, http.StatusOK, "admin audit feed")
+	if len(feedData["items"].([]any)) > 10 {
+		t.Fatal("audit pagination must be server-side")
+	}
+	feedStatus, _ = call(tokens["staff"], "GET", "/api/v1/admin/audit-feed", nil)
+	check(feedStatus, http.StatusForbidden, "staff cannot read audit feed")
+	var coordinateLocation string
+	if err = db.QueryRow(context.Background(), `INSERT INTO locations(name,unit_id) SELECT 'Simulasi titik uji',unit_id FROM assets WHERE id=$1 RETURNING id`, asset).Scan(&coordinateLocation); err != nil {
+		t.Fatal(err)
+	}
+	coordinateRoute := "/api/v1/locations/" + coordinateLocation + "/coordinates"
+	coordinateStatus, _ := call(tokens["staff"], "PATCH", coordinateRoute, map[string]any{"latitude": -1.2, "longitude": 116.8, "reason": "Lokasi simulasi uji"})
+	check(coordinateStatus, http.StatusForbidden, "staff cannot change restricted coordinates")
+	coordinateStatus, _ = call(tokens["admin"], "PATCH", coordinateRoute, map[string]any{"latitude": 91, "longitude": 116.8, "reason": "Lokasi simulasi uji"})
+	check(coordinateStatus, http.StatusUnprocessableEntity, "latitude validation")
+	coordinateStatus, _ = call(tokens["admin"], "PATCH", coordinateRoute, map[string]any{"latitude": -1.2, "reason": "Lokasi simulasi uji"})
+	check(coordinateStatus, http.StatusUnprocessableEntity, "coordinate pair validation")
+	coordinateStatus, _ = call(tokens["admin"], "PATCH", coordinateRoute, map[string]any{"latitude": -1.2, "longitude": 116.8, "source": "manual-test", "reason": "Lokasi simulasi uji"})
+	check(coordinateStatus, http.StatusOK, "coordinate save")
+	var storedLatitude, storedLongitude string
+	if err = db.QueryRow(context.Background(), `SELECT latitude::text,longitude::text FROM locations WHERE id=$1`, coordinateLocation).Scan(&storedLatitude, &storedLongitude); err != nil || storedLatitude != "-1.2000000" || storedLongitude != "116.8000000" {
+		t.Fatal("coordinates were swapped or lost", storedLatitude, storedLongitude, err)
+	}
+	var maintenancePlan, maintenanceOrder string
+	if err = db.QueryRow(context.Background(), `INSERT INTO maintenance_plans(asset_id,title,next_due) VALUES($1,'Pemeriksaan integrasi',current_date) RETURNING id`, asset).Scan(&maintenancePlan); err != nil {
+		t.Fatal(err)
+	}
+	if err = db.QueryRow(context.Background(), `INSERT INTO work_orders(asset_id,plan_id,status,requested_by) VALUES($1,$2,'terjadwal',$3) RETURNING id`, asset, maintenancePlan, staff).Scan(&maintenanceOrder); err != nil {
+		t.Fatal(err)
+	}
+	workRoute := "/api/v1/maintenance/work-orders/" + maintenanceOrder
+	var originalCost, originalBook string
+	if err = db.QueryRow(context.Background(), `SELECT a.purchase_cost::text,coalesce(m.closing_value,0)::text FROM assets a LEFT JOIN wbl_asset_movement(date_trunc('month',now())::date) m ON m.asset_id=a.id WHERE a.id=$1`, asset).Scan(&originalCost, &originalBook); err != nil {
+		t.Fatal(err)
+	}
+	maintenanceStatus, _ := call(tokens["staff"], "PATCH", workRoute, map[string]any{"status": "dikerjakan"})
+	check(maintenanceStatus, http.StatusForbidden, "cannot start before approval")
+	maintenanceStatus, _ = call(tokens["staff"], "POST", workRoute+"/approval", map[string]any{"action": "approve", "assignee_id": staff})
+	check(maintenanceStatus, http.StatusForbidden, "staff lacks approval capability")
+	maintenanceStatus, _ = call(tokens["admin"], "POST", workRoute+"/approval", map[string]any{"action": "approve", "assignee_id": staff})
+	check(maintenanceStatus, http.StatusOK, "independent scoped approval")
+	maintenanceStatus, _ = call(tokens["admin"], "PATCH", workRoute, map[string]any{"status": "dikerjakan"})
+	check(maintenanceStatus, http.StatusForbidden, "approver cannot impersonate technician")
+	maintenanceStatus, _ = call(tokens["staff"], "PATCH", workRoute, map[string]any{"status": "dikerjakan"})
+	check(maintenanceStatus, http.StatusOK, "assigned technician starts approved work")
+	costInput := map[string]any{"kind": "material", "stage": "actual", "description": "Material pemeriksaan integrasi", "unit": "liter", "quantity": "1.125", "unit_price": "12000.50", "request_key": "b7b0a9c9-1200-4000-8000-000000000037"}
+	maintenanceStatus, _ = call(tokens["admin"], "POST", workRoute+"/costs", costInput)
+	check(maintenanceStatus, http.StatusForbidden, "approver cannot record technician actual costs")
+	maintenanceStatus, costResult := call(tokens["staff"], "POST", workRoute+"/costs", costInput)
+	check(maintenanceStatus, http.StatusCreated, "technician records exact decimal cost")
+	maintenanceStatus, retriedCost := call(tokens["staff"], "POST", workRoute+"/costs", costInput)
+	check(maintenanceStatus, http.StatusOK, "cost retry is idempotent")
+	if costResult["id"] != retriedCost["id"] {
+		t.Fatal("cost retry duplicated expense")
+	}
+	var exactSubtotal string
+	if err = db.QueryRow(context.Background(), `SELECT subtotal::text FROM work_order_costs WHERE id=$1`, costResult["id"]).Scan(&exactSubtotal); err != nil || exactSubtotal != "13500.56" {
+		t.Fatal("incorrect exact cost rounding", exactSubtotal, err)
+	}
+	maintenanceStatus, beforeHistory := call(tokens["admin"], "GET", "/api/v1/assets/"+asset+"/maintenance", nil)
+	check(maintenanceStatus, http.StatusOK, "maintenance history before verification")
+	maintenanceStatus, _ = call(tokens["staff"], "PATCH", workRoute, map[string]any{"status": "verifikasi", "diagnosis": "Pemeriksaan unit selesai", "action_taken": "Membersihkan filter dan pengujian"})
+	check(maintenanceStatus, http.StatusOK, "technician submits verification")
+	maintenanceStatus, _ = call(tokens["staff"], "PATCH", workRoute, map[string]any{"status": "selesai"})
+	check(maintenanceStatus, http.StatusForbidden, "technician cannot verify own work")
+	maintenanceStatus, _ = call(tokens["admin"], "PATCH", workRoute, map[string]any{"status": "selesai"})
+	check(maintenanceStatus, http.StatusOK, "independent verifier completes work")
+	maintenanceStatus, afterHistory := call(tokens["admin"], "GET", "/api/v1/assets/"+asset+"/maintenance", nil)
+	check(maintenanceStatus, http.StatusOK, "verified maintenance history")
+	if beforeHistory["all_time"] == afterHistory["all_time"] {
+		t.Fatal("verified cost missing from history")
+	}
+	var finalCost, finalBook string
+	if err = db.QueryRow(context.Background(), `SELECT a.purchase_cost::text,coalesce(m.closing_value,0)::text FROM assets a LEFT JOIN wbl_asset_movement(date_trunc('month',now())::date) m ON m.asset_id=a.id WHERE a.id=$1`, asset).Scan(&finalCost, &finalBook); err != nil || finalCost != originalCost || finalBook != originalBook {
+		t.Fatal("maintenance altered acquisition cost or book value", err)
+	}
+	maintenanceStatus, _ = call(tokens["staff"], "POST", workRoute+"/costs", costInput)
+	check(maintenanceStatus, http.StatusConflict, "finalized costs cannot be appended")
+	galleryStatus, _ := call(tokens["reporter"], "GET", "/api/v1/assets/"+asset+"/photos", nil)
+	check(galleryStatus, http.StatusForbidden, "reporter cannot access asset gallery")
+	archiveStatus, archiveData := call(tokens["staff"], "GET", "/api/v1/document-archive?q=Berita%20acara%20kerusakan%20uji&page_size=10", nil)
+	check(archiveStatus, http.StatusOK, "archive search")
+	if archiveData["total"].(float64) < 1 {
+		t.Fatal("archive search must return seeded evidence")
+	}
+	archiveStatus, _ = call(tokens["reporter"], "GET", "/api/v1/document-archive", nil)
+	check(archiveStatus, http.StatusForbidden, "reporter cannot search archive")
+	archiveStatus, _ = call(tokens["staff"], "GET", "/api/v1/document-archive?month=2026-13", nil)
+	check(archiveStatus, http.StatusUnprocessableEntity, "archive rejects invalid month")
+	versionsStatus, _ := call(tokens["reporter"], "GET", "/api/v1/documents/"+document+"/versions", nil)
+	check(versionsStatus, http.StatusForbidden, "reporter cannot read internal document versions")
+	metadataStatus, _ := call(tokens["staff"], "PATCH", "/api/v1/documents/"+document+"/metadata", map[string]any{"title": "Perubahan tidak sah", "department": "Estate"})
+	check(metadataStatus, http.StatusForbidden, "non-owner cannot edit document metadata")
+	body := map[string]any{"asset_id": asset, "reason": "rusak", "explanation": "Aset rusak dan tidak dapat dipakai lagi", "report_id": report, "document_ids": []string{document}}
+	missing := map[string]any{"asset_id": asset, "reason": "rusak", "explanation": "Aset rusak dan tidak dapat dipakai lagi", "document_ids": []string{document}}
+	status, _ := call(tokens["staff"], "POST", "/api/v1/disposals", missing)
+	check(status, http.StatusUnprocessableEntity, "missing report")
+	wrongCategory := map[string]any{"asset_id": asset, "reason": "hilang", "explanation": "Aset tidak ditemukan setelah pemeriksaan", "report_id": report, "document_ids": []string{document}}
+	status, _ = call(tokens["staff"], "POST", "/api/v1/disposals", wrongCategory)
+	check(status, http.StatusUnprocessableEntity, "wrong document category")
+	status, data := call(tokens["staff"], "POST", "/api/v1/disposals", body)
+	check(status, http.StatusCreated, "create")
+	id, ok := data["id"].(string)
+	if !ok {
+		t.Fatal(data)
+	}
+	status, _ = call(tokens["reporter"], "GET", "/api/v1/disposals/"+id+"/photos", nil)
+	check(status, http.StatusForbidden, "reporter cannot list disposal photos")
+	status, _ = call(tokens["reporter"], "POST", "/api/v1/disposals/"+id+"/photos", nil)
+	check(status, http.StatusForbidden, "reporter cannot upload disposal photos")
+	status, _ = call(tokens["staff"], "POST", "/api/v1/disposals", body)
+	check(status, http.StatusConflict, "duplicate")
+	route := fmt.Sprintf("/api/v1/disposals/%s/transition", id)
+	status, _ = call(tokens["staff"], "POST", route, map[string]any{"action": "approve"})
+	check(status, http.StatusConflict, "staff approval")
+	status, _ = call(tokens["admin"], "POST", route, map[string]any{"action": "request_revision", "note": "Lengkapi uraian"})
+	check(status, http.StatusOK, "request revision")
+	status, _ = call(tokens["staff"], "PATCH", "/api/v1/disposals/"+id, body)
+	check(status, http.StatusOK, "revise evidence")
+	status, _ = call(tokens["staff"], "POST", route, map[string]any{"action": "resubmit", "note": "Rincian bukti sudah dicek ulang"})
+	check(status, http.StatusOK, "resubmit")
+	for _, step := range []string{"verify", "account"} {
+		stage, _ := call(tokens["admin"], "POST", route, map[string]any{"action": step, "note": "Bukti dan angka telah diperiksa"})
+		check(stage, 200, "required "+step)
+	}
+	status, _ = call(tokens["admin"], "POST", route, map[string]any{"action": "approve"})
+	check(status, http.StatusOK, "approval")
+	var active bool
+	if err = db.QueryRow(context.Background(), "SELECT archived_at IS NULL FROM assets WHERE id=$1", asset).Scan(&active); err != nil || !active {
+		t.Fatal("approval must not archive asset", err)
+	}
+	today := time.Now().In(time.FixedZone("WITA", 8*3600)).Format("2006-01-02")
+	status, _ = call(tokens["admin"], "POST", route, map[string]any{"action": "complete", "note": "Dokumen realisasi telah diverifikasi", "effective_on": today})
+	check(status, http.StatusUnprocessableEntity, "method required")
+	status, _ = call(tokens["admin"], "POST", route, map[string]any{"action": "complete", "note": "Dokumen realisasi telah diverifikasi", "effective_on": today, "method": "dihapuskan"})
+	check(status, http.StatusUnprocessableEntity, "realization evidence required")
+	var activeAfterFailure bool
+	if err = db.QueryRow(context.Background(), "SELECT archived_at IS NULL FROM assets WHERE id=$1", asset).Scan(&activeAfterFailure); err != nil || !activeAfterFailure {
+		t.Fatal("failed realization archived the asset", err)
+	}
+	uploadDoc := func(path string, metadata any, content []byte) map[string]any {
+		t.Helper()
+		var buffer bytes.Buffer
+		form := multipart.NewWriter(&buffer)
+		if metadata != nil {
+			data, _ := json.Marshal(metadata)
+			if err := form.WriteField("metadata", string(data)); err != nil {
+				t.Fatal(err)
+			}
+		}
+		part, err := form.CreateFormFile("file", "berita-acara.pdf")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err = part.Write(content); err != nil {
+			t.Fatal(err)
+		}
+		if err = form.Close(); err != nil {
+			t.Fatal(err)
+		}
+		req := httptest.NewRequest("POST", path, &buffer)
+		req.Header.Set("Authorization", "Bearer "+tokens["admin"])
+		req.Header.Set("Content-Type", form.FormDataContentType())
+		response := httptest.NewRecorder()
+		handler.ServeHTTP(response, req)
+		if response.Code != 201 {
+			t.Fatalf("upload: %d %s", response.Code, response.Body.String())
+		}
+		var result map[string]any
+		if err = json.Unmarshal(response.Body.Bytes(), &result); err != nil {
+			t.Fatal(err)
+		}
+		return result
+	}
+	content := []byte("%PDF-1.4\n1 0 obj << /Type /Catalog >> endobj\n%%EOF\n")
+	uploaded := uploadDoc("/api/v1/documents", map[string]any{"asset_id": asset, "title": "Berita acara realisasi", "category": "berita_acara_penghapusan"}, content)
+	realDoc := uploaded["id"].(string)
+	var realVersion string
+	if err = db.QueryRow(context.Background(), "SELECT id FROM document_versions WHERE document_id=$1", realDoc).Scan(&realVersion); err != nil {
+		t.Fatal(err)
+	}
+	var firstReviewed string
+	if err = db.QueryRow(context.Background(), `SELECT version_id FROM disposal_approval_documents x JOIN disposal_events e ON e.id=x.event_id WHERE e.request_id=$1 AND x.document_id=$2 LIMIT 1`, id, document).Scan(&firstReviewed); err != nil {
+		t.Fatal(err)
+	}
+	uploadDoc("/api/v1/documents/"+document+"/versions", nil, content)
+	finish := map[string]any{"action": "complete", "note": "Bukti realisasi terlampir", "effective_on": today, "method": "dihapuskan", "realization_versions": []string{realVersion}}
+	status, _ = call(tokens["admin"], "POST", route, finish)
+	check(status, 409, "replaced application evidence requires review")
+	status, _ = call(tokens["admin"], "POST", route, map[string]any{"action": "request_revision", "note": "Versi baru perlu diverifikasi"})
+	check(status, 200, "return approved request")
+	status, _ = call(tokens["staff"], "PATCH", "/api/v1/disposals/"+id, body)
+	check(status, 200, "pin revised document")
+	status, _ = call(tokens["staff"], "POST", route, map[string]any{"action": "resubmit", "note": "Versi baru telah dilampirkan"})
+	check(status, 200, "resubmit revised document")
+	for _, step := range []string{"verify", "account"} {
+		stage, _ := call(tokens["admin"], "POST", route, map[string]any{"action": step, "note": "Bukti dan angka telah diperiksa"})
+		check(stage, 200, "required "+step)
+	}
+	status, _ = call(tokens["admin"], "POST", route, map[string]any{"action": "approve"})
+	check(status, 200, "approve revised document")
+	var versions int
+	if err = db.QueryRow(context.Background(), `SELECT count(DISTINCT version_id) FROM disposal_approval_documents x JOIN disposal_events e ON e.id=x.event_id WHERE e.request_id=$1 AND x.document_id=$2`, id, document).Scan(&versions); err != nil || versions != 2 {
+		t.Fatal("reviewed versions lost", versions, err)
+	}
+	if _, err = db.Exec(context.Background(), `UPDATE document_versions SET sha256='changed' WHERE id=$1`, firstReviewed); err == nil {
+		t.Fatal("modified an approved file version")
+	}
+	if _, err = db.Exec(context.Background(), `DELETE FROM disposal_approval_documents WHERE version_id=$1`, firstReviewed); err == nil {
+		t.Fatal("deleted an approval attachment")
+	}
+	var period string
+	if err = db.QueryRow(context.Background(), `INSERT INTO depreciation_periods(book,period_start,locked_at) VALUES('commercial','2987-01-01',now()) RETURNING id`).Scan(&period); err != nil {
+		t.Fatal(err)
+	}
+	func() {
+		defer db.Exec(context.Background(), `DELETE FROM depreciation_periods WHERE id=$1`, period)
+		status, _ = call(tokens["admin"], "POST", route, finish)
+		check(status, 409, "locked period prevents backdated disposal")
+	}()
+	status, _ = call(tokens["admin"], "POST", route, map[string]any{"action": "complete", "note": "Bukti realisasi terlampir", "effective_on": today, "method": "dihapuskan", "realization_versions": []string{realVersion}})
+	check(status, http.StatusOK, "realization")
+	var deliveries int
+	if err = db.QueryRow(context.Background(), `SELECT count(*) FROM notifications n
  JOIN email_deliveries m ON m.notification_id=n.id JOIN disposal_events e ON n.event_key='disposal:'||e.id::text
- WHERE e.request_id=$1 AND e.to_status='completed' AND n.recipient_id=$2 AND m.status='pending'`,id,staff).Scan(&deliveries);err!=nil||deliveries!=1{t.Fatal("realization notice and queued email",deliveries,err)}
- var routed int
- if err=db.QueryRow(context.Background(),`SELECT count(DISTINCT e.to_status) FROM notifications n JOIN disposal_events e ON n.event_key='disposal:'||e.id::text JOIN email_deliveries m ON m.notification_id=n.id WHERE e.request_id=$1 AND n.recipient_id=$2 AND e.to_status IN ('accounting','pending_approval','approved')`,id,admin).Scan(&routed);err!=nil||routed!=3{t.Fatal("scoped workflow notifications",routed,err)}
- var balanced bool
- if err=db.QueryRow(context.Background(),`SELECT book_value=basis-accumulated AND policy_version='demo-opening-v1' FROM disposal_financial_snapshots WHERE request_id=$1`,id).Scan(&balanced);err!=nil || !balanced{t.Fatal("unbalanced snapshot",err)}
- if _,err=db.Exec(context.Background(),`UPDATE disposal_financial_snapshots SET residual=0 WHERE request_id=$1`,id);err==nil{t.Fatal("snapshot allowed modification")}
- uploadDoc("/api/v1/documents/"+realDoc+"/versions",nil,append([]byte("%PDF-1.4\n% versi baru\n"),content...))
- for _,role:=range []string{"admin","reporter"}{
-  req:=httptest.NewRequest("GET","/api/v1/documents/"+realDoc+"/file?version="+realVersion,nil)
-  req.Header.Set("Authorization","Bearer "+tokens[role])
-  response:=httptest.NewRecorder();handler.ServeHTTP(response,req)
-  if role=="reporter"{check(response.Code,403,"private download");continue}
-  check(response.Code,200,"version download")
-  if !bytes.Equal(response.Body.Bytes(),content){t.Fatal("historical version bytes changed")}
- }
+ WHERE e.request_id=$1 AND e.to_status='completed' AND n.recipient_id=$2 AND m.status='pending'`, id, staff).Scan(&deliveries); err != nil || deliveries != 1 {
+		t.Fatal("realization notice and queued email", deliveries, err)
+	}
+	var routed int
+	if err = db.QueryRow(context.Background(), `SELECT count(DISTINCT e.to_status) FROM notifications n JOIN disposal_events e ON n.event_key='disposal:'||e.id::text JOIN email_deliveries m ON m.notification_id=n.id WHERE e.request_id=$1 AND n.recipient_id=$2 AND e.to_status IN ('accounting','pending_approval','approved')`, id, admin).Scan(&routed); err != nil || routed != 3 {
+		t.Fatal("scoped workflow notifications", routed, err)
+	}
+	var balanced bool
+	if err = db.QueryRow(context.Background(), `SELECT book_value=basis-accumulated AND policy_version='demo-opening-v1' FROM disposal_financial_snapshots WHERE request_id=$1`, id).Scan(&balanced); err != nil || !balanced {
+		t.Fatal("unbalanced snapshot", err)
+	}
+	if _, err = db.Exec(context.Background(), `UPDATE disposal_financial_snapshots SET residual=0 WHERE request_id=$1`, id); err == nil {
+		t.Fatal("snapshot allowed modification")
+	}
+	uploadDoc("/api/v1/documents/"+realDoc+"/versions", nil, append([]byte("%PDF-1.4\n% versi baru\n"), content...))
+	for _, role := range []string{"admin", "reporter"} {
+		req := httptest.NewRequest("GET", "/api/v1/documents/"+realDoc+"/file?version="+realVersion, nil)
+		req.Header.Set("Authorization", "Bearer "+tokens[role])
+		response := httptest.NewRecorder()
+		handler.ServeHTTP(response, req)
+		if role == "reporter" {
+			check(response.Code, 403, "private download")
+			continue
+		}
+		check(response.Code, 200, "version download")
+		if !bytes.Equal(response.Body.Bytes(), content) {
+			t.Fatal("historical version bytes changed")
+		}
+	}
 
- if err=db.QueryRow(context.Background(),"SELECT archived_at IS NULL FROM assets WHERE id=$1",asset).Scan(&active);err!=nil||active { t.Fatal("realization must archive asset",err) }
- var missingAsset,lossReport string
- missingAsset=newAsset()
- var lossDocument string
- if err=db.QueryRow(context.Background(),`INSERT INTO documents(title,category,sensitivity) VALUES('Berita acara kehilangan uji','berita_acara_kehilangan','internal') RETURNING id`).Scan(&lossDocument);err!=nil { t.Fatal(err) }
- if _,err=db.Exec(context.Background(),`INSERT INTO document_versions(document_id,version_no,storage_key,filename,mime_type,size_bytes,sha256,uploaded_by)
- VALUES($1,1,$2,'kehilangan.pdf','application/pdf',123,'test',$3)`,lossDocument,"disposal-test-"+lossDocument,staff);err!=nil { t.Fatal(err) }
- if _,err=db.Exec(context.Background(),"INSERT INTO asset_documents(asset_id,document_id) VALUES($1,$2)",missingAsset,lossDocument);err!=nil { t.Fatal(err) }
- if err=db.QueryRow(context.Background(),`INSERT INTO damage_reports(reporter_id,asset_id,location_text,description,urgency,incident_type,status)
- VALUES($1,$2,'Area uji','Laporan kehilangan aset uji','tinggi','loss','diterima') RETURNING id`,reporter,missingAsset).Scan(&lossReport);err!=nil { t.Fatal(err) }
- status,data=call(tokens["staff"],"POST","/api/v1/disposals",map[string]any{"asset_id":missingAsset,"reason":"hilang","explanation":"Aset tidak ditemukan setelah pemeriksaan","report_id":lossReport,"document_ids":[]string{lossDocument}})
- check(status,http.StatusCreated,"missing asset without photo")
- lossID:=data["id"].(string)
- status,_=call(tokens["staff"],"POST","/api/v1/disposals/"+lossID+"/transition",map[string]any{"action":"cancel","note":"Aset ditemukan kembali dalam inventaris"})
- check(status,http.StatusOK,"cancel request")
+	if err = db.QueryRow(context.Background(), "SELECT archived_at IS NULL FROM assets WHERE id=$1", asset).Scan(&active); err != nil || active {
+		t.Fatal("realization must archive asset", err)
+	}
+	var missingAsset, lossReport string
+	missingAsset = newAsset()
+	var lossDocument string
+	if err = db.QueryRow(context.Background(), `INSERT INTO documents(title,category,sensitivity) VALUES('Berita acara kehilangan uji','berita_acara_kehilangan','internal') RETURNING id`).Scan(&lossDocument); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = db.Exec(context.Background(), `INSERT INTO document_versions(document_id,version_no,storage_key,filename,mime_type,size_bytes,sha256,uploaded_by)
+ VALUES($1,1,$2,'kehilangan.pdf','application/pdf',123,'test',$3)`, lossDocument, "disposal-test-"+lossDocument, staff); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = db.Exec(context.Background(), "INSERT INTO asset_documents(asset_id,document_id) VALUES($1,$2)", missingAsset, lossDocument); err != nil {
+		t.Fatal(err)
+	}
+	if err = db.QueryRow(context.Background(), `INSERT INTO damage_reports(reporter_id,asset_id,location_text,description,urgency,incident_type,status)
+ VALUES($1,$2,'Area uji','Laporan kehilangan aset uji','tinggi','loss','diterima') RETURNING id`, reporter, missingAsset).Scan(&lossReport); err != nil {
+		t.Fatal(err)
+	}
+	status, data = call(tokens["staff"], "POST", "/api/v1/disposals", map[string]any{"asset_id": missingAsset, "reason": "hilang", "explanation": "Aset tidak ditemukan setelah pemeriksaan", "report_id": lossReport, "document_ids": []string{lossDocument}})
+	check(status, http.StatusCreated, "missing asset without photo")
+	lossID := data["id"].(string)
+	status, _ = call(tokens["staff"], "POST", "/api/v1/disposals/"+lossID+"/transition", map[string]any{"action": "cancel", "note": "Aset ditemukan kembali dalam inventaris"})
+	check(status, http.StatusOK, "cancel request")
 }

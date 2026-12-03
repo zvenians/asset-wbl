@@ -8,13 +8,15 @@ import (
 )
 
 func Run(ctx context.Context, db *pgxpool.Pool) error {
-	if err:=ProcessDepreciation(ctx,db);err!=nil{return err}
+	if err := ProcessDepreciation(ctx, db); err != nil {
+		return err
+	}
 	tx, err := db.Begin(ctx)
 	if err != nil {
 		return err
 	}
 	defer tx.Rollback(ctx)
-	rows, err := tx.Query(ctx, `SELECT p.id,p.asset_id,p.next_due,p.interval_days,p.checklist
+	rows, err := tx.Query(ctx, `SELECT p.id,p.asset_id,p.next_due,p.interval_days,p.checklist,p.title,p.requested_by
 	FROM maintenance_plans p JOIN assets a ON a.id=p.asset_id
 	WHERE p.active AND a.archived_at IS NULL AND p.next_due<=(now() AT TIME ZONE 'Asia/Makassar')::date
 	AND p.interval_days IS NOT NULL FOR UPDATE OF p SKIP LOCKED`)
@@ -26,11 +28,13 @@ func Run(ctx context.Context, db *pgxpool.Pool) error {
 		due       time.Time
 		days      int
 		checklist []byte
+		title     string
+		owner     *string
 	}
 	plans := []plan{}
 	for rows.Next() {
 		var p plan
-		if err := rows.Scan(&p.id, &p.asset, &p.due, &p.days, &p.checklist); err != nil {
+		if err := rows.Scan(&p.id, &p.asset, &p.due, &p.days, &p.checklist, &p.title, &p.owner); err != nil {
 			rows.Close()
 			return err
 		}
@@ -42,14 +46,14 @@ func Run(ctx context.Context, db *pgxpool.Pool) error {
 	}
 	for _, p := range plans {
 		key := p.id + ":" + p.due.Format("2006-01-02")
-		if _, err = tx.Exec(ctx, `INSERT INTO work_orders(asset_id,plan_id,occurrence_key,status,due_on,checklist) VALUES($1,$2,$3,'menunggu_persetujuan',$4,$5) ON CONFLICT(occurrence_key) DO NOTHING`, p.asset, p.id, key, p.due, p.checklist); err != nil {
+		if _, err = tx.Exec(ctx, `INSERT INTO work_orders(asset_id,plan_id,occurrence_key,status,due_on,checklist,title,requested_by) VALUES($1,$2,$3,'menunggu_persetujuan',$4,$5,$6,$7) ON CONFLICT(occurrence_key) DO NOTHING`, p.asset, p.id, key, p.due, p.checklist, p.title, p.owner); err != nil {
 			return err
 		}
 		if _, err = tx.Exec(ctx, `WITH created AS (INSERT INTO notifications(recipient_id,event_key,title,body,entity_type,entity_id)
  SELECT u.id,$1,'Persetujuan preventive maintenance',a.name||' ('||a.inventory_no||') · '||p.title||' · Jadwal '||$3::text||' · PIC belum ditugaskan','asset',a.id
  FROM assets a JOIN maintenance_plans p ON p.id=$4 JOIN users u ON u.active
- WHERE a.id=$2 AND wbl_maintenance_granted(u.id,a.id,'approve')
- ON CONFLICT(recipient_id,event_key) DO NOTHING RETURNING id) INSERT INTO email_deliveries(notification_id) SELECT id FROM created ON CONFLICT DO NOTHING`, "preventive:"+key, p.asset,p.due.Format("2006-01-02"),p.id); err != nil {
+ WHERE a.id=$2 AND wbl_maintenance_granted(u.id,a.id,'approve') AND p.requested_by IS DISTINCT FROM u.id
+ ON CONFLICT(recipient_id,event_key) DO NOTHING RETURNING id) INSERT INTO email_deliveries(notification_id) SELECT id FROM created ON CONFLICT DO NOTHING`, "preventive:"+key, p.asset, p.due.Format("2006-01-02"), p.id); err != nil {
 			return err
 		}
 		if _, err = tx.Exec(ctx, `UPDATE maintenance_plans SET next_due=next_due+$2::integer WHERE id=$1`, p.id, p.days); err != nil {
@@ -81,4 +85,3 @@ func Run(ctx context.Context, db *pgxpool.Pool) error {
 	}
 	return tx.Commit(ctx)
 }
-

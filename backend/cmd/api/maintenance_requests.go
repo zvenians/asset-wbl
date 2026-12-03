@@ -1,0 +1,107 @@
+package apiapp
+
+import (
+	"encoding/json"
+	"net/http"
+	"strings"
+	"time"
+)
+
+func (a app) createMaintenanceRequest(w http.ResponseWriter, r *http.Request) {
+	if !staff(w, r) {
+		return
+	}
+	var input struct {
+		Kind        string   `json:"kind"`
+		Asset       string   `json:"asset_id"`
+		Report      string   `json:"report_id"`
+		Title       string   `json:"title"`
+		Description string   `json:"description"`
+		Priority    string   `json:"priority"`
+		Vendor      string   `json:"vendor"`
+		Starts      string   `json:"starts_on"`
+		Due         string   `json:"due_on"`
+		Interval    int      `json:"interval_days"`
+		Checklist   []string `json:"checklist"`
+	}
+	if json.NewDecoder(http.MaxBytesReader(w, r.Body, 32<<10)).Decode(&input) != nil || !disposalUUID.MatchString(input.Asset) || len([]rune(strings.TrimSpace(input.Title))) < 4 || len(input.Title) > 240 || len(input.Description) > 4000 || len(input.Vendor) > 240 || len(input.Checklist) > 100 {
+		fail(w, 422, "Lengkapi aset, judul dan rincian pekerjaan")
+		return
+	}
+	if input.Kind != "preventive" && input.Kind != "corrective" {
+		fail(w, 422, "Pilih preventive atau corrective")
+		return
+	}
+	if input.Priority == "" {
+		input.Priority = "normal"
+	}
+	if !strings.Contains("|low|normal|high|urgent|", "|"+input.Priority+"|") {
+		fail(w, 422, "Prioritas tidak valid")
+		return
+	}
+	start, err := time.Parse("2006-01-02", input.Starts)
+	due, dueErr := time.Parse("2006-01-02", input.Due)
+	if err != nil || dueErr != nil || due.Before(start) || input.Interval < 0 || input.Interval > 3660 {
+		fail(w, 422, "Periksa tanggal mulai, target dan interval")
+		return
+	}
+	checklist := []map[string]any{}
+	for _, item := range input.Checklist {
+		item = strings.TrimSpace(item)
+		if item == "" || len(item) > 240 {
+			fail(w, 422, "Checklist tidak valid")
+			return
+		}
+		checklist = append(checklist, map[string]any{"label": item, "checked": false})
+	}
+	encoded, _ := json.Marshal(checklist)
+	tx, err := a.db.Begin(r.Context())
+	if err != nil {
+		fail(w, 503, "Transaksi belum tersedia")
+		return
+	}
+	defer tx.Rollback(r.Context())
+	var active bool
+	if tx.QueryRow(r.Context(), `SELECT archived_at IS NULL FROM assets WHERE id=$1 FOR UPDATE`, input.Asset).Scan(&active) != nil || !active {
+		fail(w, 404, "Aset aktif tidak ditemukan")
+		return
+	}
+	var planID, reportID any
+	occurrence := ""
+	if input.Kind == "preventive" {
+		var plan string
+		err = tx.QueryRow(r.Context(), `INSERT INTO maintenance_plans(asset_id,title,interval_days,next_due,checklist,active,requested_by) VALUES($1,$2,nullif($3,0),$4::date+greatest($3,0),$5,$3>0,$6) RETURNING id`, input.Asset, input.Title, input.Interval, due, encoded, who(r).ID).Scan(&plan)
+		if err != nil {
+			fail(w, 422, "Rencana belum tersimpan")
+			return
+		}
+		planID = plan
+		occurrence = plan + ":" + input.Due
+	} else {
+		if !disposalUUID.MatchString(input.Report) {
+			fail(w, 422, "Pilih laporan kerusakan terkait")
+			return
+		}
+		var valid bool
+		if tx.QueryRow(r.Context(), `SELECT EXISTS(SELECT 1 FROM damage_reports WHERE id=$1 AND asset_id=$2 AND incident_type='damage')`, input.Report, input.Asset).Scan(&valid) != nil || !valid {
+			fail(w, 422, "Laporan kerusakan tidak sesuai aset")
+			return
+		}
+		reportID = input.Report
+	}
+	var id string
+	err = tx.QueryRow(r.Context(), `INSERT INTO work_orders(asset_id,plan_id,report_id,occurrence_key,status,requested_by,title,description,priority,vendor,starts_on,due_on,checklist) VALUES($1,$2,$3,nullif($4,''),'menunggu_persetujuan',$5,$6,$7,$8,$9,$10,$11,$12) RETURNING id`, input.Asset, planID, reportID, occurrence, who(r).ID, input.Title, input.Description, input.Priority, input.Vendor, start, due, encoded).Scan(&id)
+	if err != nil {
+		fail(w, 409, "Pekerjaan sudah ada untuk laporan atau jadwal ini")
+		return
+	}
+	if _, err = tx.Exec(r.Context(), `INSERT INTO maintenance_events(work_order_id,actor_id,action,from_status,to_status,note) VALUES($1,$2,'submit','draft','menunggu_persetujuan',$3)`, id, who(r).ID, input.Description); err != nil {
+		fail(w, 503, "Riwayat pengajuan belum tersimpan")
+		return
+	}
+	if _, err = tx.Exec(r.Context(), `INSERT INTO audit_log(actor_id,action,entity_type,entity_id,changes) VALUES($1,'submit','work_order',$2,jsonb_build_object('kind',$3::text,'title',$4::text,'asset_id',$5::text))`, who(r).ID, id, input.Kind, input.Title, input.Asset); err != nil || tx.Commit(r.Context()) != nil {
+		fail(w, 503, "Pengajuan belum tersimpan")
+		return
+	}
+	respond(w, 201, map[string]string{"id": id, "status": "menunggu_persetujuan"})
+}

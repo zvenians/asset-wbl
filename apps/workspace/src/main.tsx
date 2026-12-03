@@ -15,6 +15,8 @@ import {AssetRecordPage} from './components/AssetRecordPage';
 import {AssetPhotos} from './components/AssetPhotos';
 import {FinancialSummary} from './components/FinancialSummary';
 import {MaintenanceApprovals} from './components/MaintenanceApprovals';
+import {MaintenanceRequestForm} from './components/MaintenanceRequestForm';
+import {MaintenanceRecord,AssetMaintenanceHistory} from './components/MaintenanceRecord';
 import {ActivityTimeline} from './components/ActivityTimeline';
 
 import{createRoot}from'react-dom/client';
@@ -366,7 +368,7 @@ function App(){
   {name:'Status',render:r=>label(r.status)},{name:'Urgensi',render:r=>label(r.urgency)},{name:'Dilaporkan',render:r=>localDate(r.created_at)},
   {name:'Tindakan',render:r=><div className="row-actions">{r.has_photo&&<button onClick={()=>viewReportPhoto(r.id)}>Lihat foto</button>}{r.status==='diterima'&&r.asset_id&&(r.incident_type==='loss'||(r.incident_type==='damage'&&r.has_photo))&&<button onClick={()=>void startIncidentDisposal(r)}>Ajukan disposal</button>}{r.status==='baru'&&<><button onClick={()=>review(r,true)}>Terima laporan</button><button onClick={()=>review(r,false)}>Tolak</button></>}</div>}
  ]}/>}
- {page==='Perawatan'&&<><MaintenanceCalendar api={api} units={units}/><MaintenanceApprovals orders={orders} api={api} onSaved={load}/><OperationRegister title="Tugas perbaikan" items={orders} loading={loading} searchText={o=>[o.asset,o.status,o.diagnosis].join(' ')} columns={[
+ {page==='Perawatan'&&<><MaintenanceRequestForm api={api} onSaved={load}/><MaintenanceRecord orders={orders} api={api} onSaved={load}/><MaintenanceCalendar api={api} units={units}/><MaintenanceApprovals orders={orders} api={api} onSaved={load}/><OperationRegister title="Tugas perbaikan" items={orders} loading={loading} searchText={o=>[o.asset,o.status,o.diagnosis].join(' ')} columns={[
   {name:'Aset',render:o=><strong>{o.asset}</strong>},{name:'Diagnosis',render:o=>o.diagnosis||'Belum diperiksa'},{name:'Tahap',render:o=>label(o.status)},
   {name:'Dibuat',render:o=>localDate(o.created_at)},{name:'Tindakan',render:o=><div className="row-actions">{o.can_execute&&o.status==='terjadwal'&&<button onClick={()=>changeOrder(o,'dikerjakan')}>Mulai</button>}{o.can_execute&&o.status==='dikerjakan'&&<button onClick={()=>changeOrder(o,'verifikasi')}>Ajukan verifikasi</button>}{o.can_verify&&o.status==='verifikasi'&&<><button onClick={()=>changeOrder(o,'selesai')}>Selesaikan</button><button onClick={()=>changeOrder(o,'dikerjakan')}>Kembalikan</button></>}{o.can_execute&&o.status==='menunggu_material'&&<button onClick={()=>changeOrder(o,'dikerjakan')}>Lanjutkan</button>}</div>}
  ]}/><OperationRegister title="Jadwal preventive" items={plans} loading={loading} searchText={p=>p.title+' '+p.asset} columns={[
@@ -377,7 +379,7 @@ function App(){
   {name:'Pemberitahuan',render:n=><><strong>{n.title}</strong><p>{n.body}</p></>},{name:'Diterima',render:n=>localDate(n.created_at,true)},
   {name:'Status',render:n=>n.read_at?'Sudah dibaca':<button onClick={()=>readNotice(n.id)}>Tandai sudah dibaca</button>}
  ]}/>}
- {assetRoute&&<div className="full-record"><h1 className="sr-only">{assetRoute[2]?'Ubah aset':'Detail aset'}</h1><AssetRecordPage key={assetPath} id={assetRoute[1]} editing={!!assetRoute[2]} onMove={transferAsset} api={api} go={goAssetPath} onBack={()=>{goAssetPath('/');setDetail(null);void load()}}/><div className="asset-record-page asset-gallery-page">{role==='admin'&&<FinancialSummary id={assetRoute[1]} api={api}/>}<AssetPhotos id={assetRoute[1]} api={api} getFile={evidenceFile}/></div></div>}
+ {assetRoute&&<div className="full-record"><h1 className="sr-only">{assetRoute[2]?'Ubah aset':'Detail aset'}</h1><AssetRecordPage key={assetPath} id={assetRoute[1]} editing={!!assetRoute[2]} onMove={transferAsset} api={api} go={goAssetPath} onBack={()=>{goAssetPath('/');setDetail(null);void load()}}/><div className="asset-record-page asset-gallery-page">{role==='admin'&&<FinancialSummary id={assetRoute[1]} api={api}/>}<AssetMaintenanceHistory id={assetRoute[1]} api={api}/><AssetPhotos id={assetRoute[1]} api={api} getFile={evidenceFile}/></div></div>}
  </section></React.Suspense></main>
  <React.Suspense fallback={<p role="status">Memuat detail…</p>}>
  <ActionDialog config={action} onClose={()=>setAction(null)}/>

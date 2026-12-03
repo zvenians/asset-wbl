@@ -1,0 +1,16 @@
+.maintenance-request,.maintenance-record{padding:24px;background:var(--surface,#fff);border:1px solid var(--border,#e3e3ea);border-radius:12px;margin-block:20px;min-width:0}
+.maintenance-request>header,.maintenance-record>header{display:flex;justify-content:space-between;gap:20px;align-items:flex-start;margin-bottom:18px}
+.maintenance-request h2,.maintenance-record h2{font-size:20px;margin:0 0 10px;letter-spacing:-.02em}
+.maintenance-record h3{font-size:16px;margin-block:20px 10px}
+.maintenance-request p,.maintenance-record p{font-size:14px;color:var(--muted-foreground,#686976);max-width:85ch}
+.maintenance-request label,.maintenance-record label{display:grid;gap:8px;font-size:13px;font-weight:500;min-width:0}
+.maintenance-request select,.maintenance-record select{min-height:38px;border:1px solid var(--border,#e3e3ea);border-radius:8px;padding:8px;background:#fff;width:100%;max-width:100%}
+.maintenance-request textarea{width:100%;padding:10px;border:1px solid var(--border,#e3e3ea);border-radius:8px;resize:vertical;min-height:100px}
+.maintenance-request footer{display:flex;align-items:center;justify-content:space-between;gap:16px;margin-top:24px;padding-top:16px;border-top:1px solid var(--border,#e3e3ea)}
+.maintenance-record table{width:100%;border-collapse:collapse;text-align:left;font-size:13px;white-space:nowrap}
+.maintenance-record th,.maintenance-record td{padding:12px;border-bottom:1px solid var(--border,#e3e3ea)}
+.maintenance-record th{background:#f4f4f6;font-weight:500;position:sticky;top:0}
+.maintenance-record td:nth-last-child(2){font-variant-numeric:tabular-nums}
+.maintenance-record dl{font-size:13px;margin:0}.maintenance-record dd{margin:4px 0 12px}
+.maintenance-timeline{list-style:none;padding:0;margin:16px 0;display:grid;gap:0}.maintenance-timeline li{padding:16px 0;border-bottom:1px solid var(--border,#e3e3ea);font-size:14px}.maintenance-timeline p{margin:6px 0}.maintenance-timeline time{font-size:12px;color:var(--muted-foreground,#686976)}
+@media(max-width:768px){.maintenance-request,.maintenance-record{padding:16px}.maintenance-request>header,.maintenance-record>header,.maintenance-request footer{flex-direction:column;align-items:stretch}.maintenance-request .asset-form-grid,.maintenance-record .asset-form-grid{grid-template-columns:minmax(0,1fr)}}
