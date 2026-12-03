@@ -105,10 +105,14 @@ with sync_playwright() as pw:
         ["node", "-e", "require('qrcode').toDataURL(process.argv[1],{width:320}).then(console.log)", "WBL-ASSET:" + number],
         cwd=out.parents[1] / "apps/workspace", text=True,
     ).strip()
+    staff.bring_to_front()
     staff.evaluate("""async (url) => {
         const image = new Image(); image.src = url; await image.decode();
         const canvas = document.createElement('canvas');
         canvas.width = canvas.height = 320;
+        canvas.setAttribute('aria-hidden','true');
+        Object.assign(canvas.style,{position:'fixed',top:'0',right:'0',width:'2px',height:'2px',zIndex:'9999',pointerEvents:'none'});
+        document.body.append(canvas);
         const context = canvas.getContext('2d');
         navigator.mediaDevices.getUserMedia = async () => {
             context.drawImage(image,0,0);
@@ -116,7 +120,7 @@ with sync_playwright() as pw:
             window.testCameraTrack = stream.getVideoTracks()[0];
             let frame=0;
             const timer = setInterval(() => {
-                if (window.testCameraTrack.readyState === 'ended') { clearInterval(timer); return; }
+                if (window.testCameraTrack.readyState === 'ended') { clearInterval(timer); canvas.remove(); return; }
                 context.drawImage(image,0,0);
                 context.fillStyle=(frame++ % 2)?'#000000':'#ffffff';
                 context.fillRect(0,0,2,2);
