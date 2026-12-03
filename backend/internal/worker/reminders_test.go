@@ -43,4 +43,16 @@ func TestDeadlineReminders(t *testing.T) {
 	if err != nil || admin == 0 || recipients <= admin || staff != 0 || dup != 0 || future != 0 {
 		t.Fatalf("recipients=%d admin=%d staff=%d duplicates=%d future=%d err=%v", recipients, admin, staff, dup, future, err)
 	}
+	t.Setenv("WBL_APP_ENV","local")
+	t.Setenv("WBL_DEPRECIATION_PROCESSING","simulation")
+	if err=ProcessDepreciation(ctx,db);err!=nil{t.Fatal(err)}
+	var period string
+	var firstCount int
+	if err=db.QueryRow(ctx,`SELECT period_start::text,asset_count FROM wbl_calculation_periods ORDER BY period_start LIMIT 1`).Scan(&period,&firstCount);err!=nil{t.Fatal(err)}
+	if err=ProcessDepreciation(ctx,db);err!=nil{t.Fatal(err)}
+	var secondCount,mismatches,currentMonth int
+	if err=db.QueryRow(ctx,`SELECT count(*) FROM wbl_asset_period_values WHERE period_start=$1::date`,period).Scan(&secondCount);err!=nil{t.Fatal(err)}
+	if firstCount!=secondCount{t.Fatal("rerun changed existing monthly entries")}
+	if err=db.QueryRow(ctx,`SELECT count(*) FROM wbl_asset_period_values v JOIN LATERAL wbl_asset_movement(v.period_start) m ON m.asset_id=v.asset_id WHERE v.expense<>m.expense OR v.closing_value<>m.closing_value`).Scan(&mismatches);err!=nil||mismatches!=0{t.Fatalf("monthly results differ from authoritative calculation: %d %v",mismatches,err)}
+	if err=db.QueryRow(ctx,`SELECT count(*) FROM wbl_calculation_periods WHERE period_start>=date_trunc('month',now() AT TIME ZONE 'Asia/Makassar')`).Scan(&currentMonth);err!=nil||currentMonth!=0{t.Fatal("current month must remain a calculation, not a processed closed month",err)}
 }

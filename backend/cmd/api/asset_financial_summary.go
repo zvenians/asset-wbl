@@ -28,7 +28,8 @@ func (a app) assetFinancialSummary(w http.ResponseWriter, r *http.Request) {
 	}
 	var result []byte
 	err = a.db.QueryRow(r.Context(), `SELECT json_build_object(
- 'asset_id',a.id,'period',$2::text,'calculation_state','calculated',
+ 'asset_id',a.id,'period',$2::text,'calculation_state',CASE WHEN EXISTS(SELECT 1 FROM wbl_calculation_periods p WHERE p.period_start=$3::date) THEN 'simulation_processed' ELSE 'calculated' END,
+ 'last_processed_period',(SELECT to_char(max(v.period_start),'YYYY-MM') FROM wbl_asset_period_values v WHERE v.asset_id=a.id AND v.period_start<=$3::date),
  'period_locked',EXISTS(SELECT 1 FROM depreciation_periods p WHERE p.period_start=$3::date AND p.locked_at IS NOT NULL),
  'purchase_cost',a.purchase_cost::text,'acquired_on',a.acquired_on,'initial_life_months',a.wbl_life_months,
  'residual',a.wbl_residual::text,'basis',m.basis::text,'begins_on',m.begins_on,'active_life_months',m.months,

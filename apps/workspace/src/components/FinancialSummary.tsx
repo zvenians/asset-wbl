@@ -4,7 +4,7 @@ import {Input} from './coss/input';
 import {Table,TableHeader,TableHead,TableBody,TableRow,TableCell} from './coss/table';
 import {rupiah} from '../format';
 
-type FinancialData={period:string;period_locked:boolean;complete:boolean;purchase_cost:string|null;book_value:string|null;accumulated_depreciation:string|null;monthly_expense:string|null;residual:string|null;remaining_months:number|null;initial_life_months:number|null;revaluation_delta:string|null;schedule:{period:string;expense:string;accumulated:string;book_value:string;revaluation_delta:string}[]};
+type FinancialData={period:string;calculation_state:string;last_processed_period:string|null;period_locked:boolean;complete:boolean;purchase_cost:string|null;book_value:string|null;accumulated_depreciation:string|null;monthly_expense:string|null;residual:string|null;remaining_months:number|null;initial_life_months:number|null;revaluation_delta:string|null;schedule:{period:string;expense:string;accumulated:string;book_value:string;revaluation_delta:string}[]};
 export function FinancialSummary({id,api}:{id:string;api:(path:string,options?:RequestInit)=>Promise<any>}){
  const[period,setPeriod]=useState(new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Makassar',year:'numeric',month:'2-digit'}).format(new Date()));
  const[data,setData]=useState<FinancialData|null>(null),[error,setError]=useState(''),[retry,setRetry]=useState(0);

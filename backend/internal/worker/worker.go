@@ -13,6 +13,7 @@ import (
 )
 
 func Run(ctx context.Context, db *pgxpool.Pool) error {
+	if err:=ProcessDepreciation(ctx,db);err!=nil{return err}
 	tx, err := db.Begin(ctx)
 	if err != nil {
 		return err
