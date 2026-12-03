@@ -19,6 +19,14 @@ func operationSource(kind string) (string, []registerColumn) {
 	common := []registerColumn{{"asset", "Aset", false}, {"status", "Tahap", false}, {"created_at", "Dibuat", false}}
 	scope := `(w.requested_by=$2 OR w.assignee_id=$2 OR wbl_maintenance_granted($2,w.asset_id,'approve') OR wbl_maintenance_granted($2,w.asset_id,'verify'))`
 	switch kind {
+	case "users":
+		return `SELECT u.id,u.full_name AS title,u.role AS category,CASE WHEN u.active THEN 'aktif' ELSE 'nonaktif' END AS status,''::text AS unit,''::text AS department,NULL::uuid AS location_id,u.created_at AS record_date,concat_ws(' ',u.full_name,u.email,u.role) AS search_text,jsonb_build_object('id',u.id,'name',u.full_name,'email',u.email,'role',u.role,'active',u.active,'created_at',u.created_at) AS data FROM users u WHERE $1='admin' AND $2::uuid IS NOT NULL`, []registerColumn{{"name", "Nama", false}, {"email", "Email", false}, {"role", "Peran", false}, {"active", "Aktif", false}, {"created_at", "Dibuat", false}}
+	case "legal":
+		return `SELECT r.id,a.name AS title,s.name AS status,bu.name AS unit,t.name AS category,coalesce(dept.name,'') AS department,a.location_id,r.created_at AS record_date,concat_ws(' ',a.name,a.inventory_no,r.reference,t.name,s.name,r.agency) AS search_text,
+ to_jsonb(r)||jsonb_build_object('asset',a.name,'inventory_no',a.inventory_no,'unit',bu.name,'location',l.name,'owner',u.full_name,'type',t.name,'stage',s.name,
+ 'history',coalesce((SELECT jsonb_agg(jsonb_build_object('stage',st.name,'actor',usr.full_name,'note',e.note,'at',e.created_at) ORDER BY e.created_at,e.id) FROM property_legal_events e JOIN property_legal_stages st ON st.id=e.stage_id JOIN users usr ON usr.id=e.actor_id WHERE e.record_id=r.id),'[]'),
+ 'versions',coalesce((SELECT jsonb_agg(jsonb_build_object('id',v.id,'number',v.version_no,'name',v.filename) ORDER BY v.version_no DESC) FROM document_versions v WHERE v.document_id=r.document_id),'[]')) AS data
+ FROM property_legal_records r JOIN assets a ON a.id=r.asset_id JOIN business_units bu ON bu.id=a.unit_id JOIN property_legal_types t ON t.id=r.type_id JOIN property_legal_stages s ON s.id=r.stage_id JOIN users u ON u.id=r.responsible LEFT JOIN departments dept ON dept.id=a.department_id LEFT JOIN locations l ON l.id=a.location_id WHERE $1='admin' AND $2::uuid IS NOT NULL`, []registerColumn{{"asset", "Properti", false}, {"inventory_no", "Inventaris", false}, {"type", "Jenis", false}, {"stage", "Tahap", false}, {"owner", "PIC", false}, {"deadline", "Tenggat", false}, {"expires_on", "Masa berlaku", false}}
 	case "maintenance":
 		return `SELECT w.id,a.name AS title,w.status,bu.name AS unit,c.name AS category,coalesce(d.name,'') AS department,a.location_id,w.created_at AS record_date,
  concat_ws(' ',a.name,a.inventory_no,w.title,w.diagnosis,w.vendor) AS search_text,
@@ -48,6 +56,9 @@ func (a app) operationRegister(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	kind := chi.URLParam(r, "kind")
+	if (kind == "users" || kind == "legal") && !adminOnly(w, r) {
+		return
+	}
 	source, columns := operationSource(kind)
 	if source == "" {
 		fail(w, 404, "Register tidak tersedia")

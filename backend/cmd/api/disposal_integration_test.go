@@ -213,12 +213,16 @@ func TestDisposalLifecycle(t *testing.T) {
 	if err != nil || len(exportRows) != 231 {
 		t.Fatal("filtered export silently truncated pages", len(exportRows), err)
 	}
-	for _, kind := range []string{"plans", "incidents", "notifications"} {
+	for _, kind := range []string{"plans", "incidents", "notifications", "users", "legal"} {
 		registerStatus, _ = call(tokens["admin"], "GET", "/api/v1/registers/"+kind+"?page_size=10", nil)
 		check(registerStatus, http.StatusOK, "server register "+kind)
 	}
 	registerStatus, _ = call(tokens["reporter"], "GET", "/api/v1/registers/maintenance", nil)
 	check(registerStatus, http.StatusForbidden, "reporter cannot read maintenance register")
+	for _, kind := range []string{"users", "legal"} {
+		registerStatus, _ = call(tokens["staff"], "GET", "/api/v1/registers/"+kind, nil)
+		check(registerStatus, http.StatusForbidden, "staff cannot bypass restricted "+kind+" register")
+	}
 	registerStatus, _ = call(tokens["staff"], "GET", "/api/v1/registers/maintenance?sort=drop-table", nil)
 	check(registerStatus, http.StatusUnprocessableEntity, "register sorting whitelist")
 	requestStatus, requestData := call(tokens["staff"], "POST", "/api/v1/maintenance/requests", map[string]any{"kind": "preventive", "asset_id": asset, "title": "Inspeksi bulanan terpisah", "description": "Pemeriksaan dan pengujian berkala", "priority": "normal", "starts_on": "2031-01-01", "due_on": "2031-01-03", "interval_days": 30, "checklist": []string{"Periksa filter", "Uji aliran"}})
