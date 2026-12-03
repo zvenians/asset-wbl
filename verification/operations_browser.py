@@ -2,6 +2,7 @@
 
 import base64
 import os
+import re
 import subprocess
 from browser_engine import launch
 from pathlib import Path
