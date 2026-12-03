@@ -222,7 +222,7 @@ with sync_playwright() as pw:
                 page.reload()
                 expect(page.get_by_label("Nomor seri", exact=True)).to_have_value("SIM-EDIT-ROUTE")
                 photo_panel = page.locator(".asset-photos")
-                png = base64.b64decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a5WQAAAAASUVORK5CYII=")
+                png = page.screenshot(type="png")
                 photo_panel.locator('input[type=file]').set_input_files([
                     {"name": "aset-a.png", "mimeType": "image/png", "buffer": png},
                     {"name": "aset-b.png", "mimeType": "image/png", "buffer": png},
