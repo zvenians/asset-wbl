@@ -15,12 +15,9 @@ import {Button} from './components/coss/button';
 import {AssetRecordPage} from './components/AssetRecordPage';
 import {AssetPhotos} from './components/AssetPhotos';
 import {FinancialSummary} from './components/FinancialSummary';
-import {MaintenanceApprovals} from './components/MaintenanceApprovals';
-import {MaintenanceRequestForm} from './components/MaintenanceRequestForm';
 import {WorkerMonitor} from './components/WorkerMonitor';
 import {UserRegister} from './components/UserRegister';
 import {emptyInventoryFilters,type InventoryFilters} from './components/InventoryFilterBar';
-import {MaintenanceRecord,AssetMaintenanceHistory} from './components/MaintenanceRecord';
 import {ActivityTimeline} from './components/ActivityTimeline';
 
 import{createRoot}from'react-dom/client';
@@ -46,7 +43,7 @@ const PropertyLegal=React.lazy(()=>import('./components/PropertyLegal'));
 const VerificationWorkspace=React.lazy(()=>import('./components/VerificationWorkspace'));
 const AssetMap=React.lazy(()=>import('./components/AssetMap'));
 const ReportingCenter=React.lazy(()=>import('./components/ReportingCenter'));
-const MaintenanceCalendar=React.lazy(()=>import('./components/MaintenanceCalendar'));
+const MaintenanceWorkspace=React.lazy(()=>import('./components/MaintenanceWorkspace'));
 type Master={id:string;name:string;kind:string};
 type Report={id:string;incident_type:string;has_photo:boolean;asset_id:string|null;description:string;location:string;urgency:string;status:string;created_at:string};
 type Order={id:string;asset:string;status:string;created_at:string;diagnosis?:string;action_taken?:string;can_execute?:boolean;can_verify?:boolean;can_approve?:boolean};
@@ -187,7 +184,6 @@ function App(){
  const[reports,setReports]=useState<Report[]>([]),[orders,setOrders]=useState<Order[]>([]),[plans,setPlans]=useState<Plan[]>([]),[documents,setDocuments]=useState<Document[]>([]),[notices,setNotices]=useState<Notice[]>([]);
  const[assetSort,setAssetSort]=useState('');
  const[assetFilters,setAssetFilters]=useState<InventoryFilters>(emptyInventoryFilters),[assetSize,setAssetSize]=useState(25);
- const[maintenanceID,setMaintenanceID]=useState('');
  const[recordRevision,setRecordRevision]=useState(0);
  const[unitFilter,setUnitFilter]=useState('');
  const[query,setQuery]=useState(''),[assetPageNumber,setAssetPageNumber]=useState(1),[assetTotal,setAssetTotal]=useState(0),[loading,setLoading]=useState(false),[error,setError]=useState(''),[open,setOpen]=useState(false),[detail,setDetail]=useState<Asset|null>(null),[collapsed,setCollapsed]=useState(false);
@@ -400,12 +396,7 @@ function App(){
   {name:'Status',render:r=>label(r.status)},{name:'Urgensi',render:r=>label(r.urgency)},{name:'Dilaporkan',render:r=>localDate(r.created_at)},
   {name:'Tindakan',render:r=><div className="row-actions">{r.has_photo&&<button onClick={()=>viewReportPhoto(r.id)}>Lihat foto</button>}{r.status==='diterima'&&r.asset_id&&(r.incident_type==='loss'||(r.incident_type==='damage'&&r.has_photo))&&<button onClick={()=>void startIncidentDisposal(r)}>Ajukan disposal</button>}{r.status==='baru'&&<><button onClick={()=>review(r,true)}>Terima laporan</button><button onClick={()=>review(r,false)}>Tolak</button></>}</div>}
  ]}/>}
- {page==='Perawatan'&&<><MaintenanceRequestForm api={api} onSaved={load}/><MaintenanceRecord getFile={evidenceFile} selectedID={maintenanceID} orders={orders} api={api} onSaved={load}/><MaintenanceCalendar api={api} units={units}/><OperationRegister remote={{api,path:'/registers/maintenance',download:evidenceFile,refresh:orders}} title="Tugas perbaikan" items={orders} loading={loading} searchText={o=>[o.asset,o.status,o.diagnosis].join(' ')} columns={[
-  {name:'Aset',render:o=><strong>{o.asset}</strong>},{name:'Diagnosis',render:o=>o.diagnosis||'Belum diperiksa'},{name:'Tahap',render:o=>label(o.status)},
-  {name:'Dibuat',render:o=>localDate(o.created_at)},{name:'Tindakan',render:o=><div className="row-actions">{o.can_approve&&<MaintenanceApprovals compact orders={[o]} api={api} onSaved={load}/>} {o.can_execute&&o.status==='terjadwal'&&<button onClick={()=>changeOrder(o,'dikerjakan')}>Mulai</button>}<button onClick={()=>navigation.run(()=>{setMaintenanceID(o.id);document.getElementById('maintenance-order-selector')?.scrollIntoView({block:'center'})})}>Rincian dan hasil</button>{o.can_verify&&o.status==='verifikasi'&&<><button onClick={()=>changeOrder(o,'selesai')}>Selesaikan</button><button onClick={()=>changeOrder(o,'dikerjakan')}>Kembalikan</button></>}{o.can_execute&&o.status==='menunggu_material'&&<button onClick={()=>changeOrder(o,'dikerjakan')}>Lanjutkan</button>}</div>}
- ]}/><OperationRegister remote={{api,path:'/registers/plans',download:evidenceFile,refresh:plans}} title="Jadwal preventive" items={plans} loading={loading} searchText={p=>p.title+' '+p.asset} columns={[
-  {name:'Pekerjaan',render:p=><strong>{p.title}</strong>},{name:'Aset',render:p=>p.asset},{name:'Jatuh tempo',render:p=>localDate(p.next_due)},{name:'Status',render:p=>p.active?'Aktif':'Nonaktif'}
- ]}/></>}
+ {page==='Perawatan'&&<MaintenanceWorkspace api={api} download={evidenceFile} units={units} orders={orders} plans={plans} onSaved={load} onStatus={changeOrder} onAsset={id=>goAssetPath('/assets/'+id)}/>}
  {page==='Dokumen'&&<><DocumentBrowser key={docRevision} api={api} onCreate={()=>setDocOpen(true)} onPreview={(id,version)=>void previewDocument(id,version)}/>{preview&&<section className="document-preview"><button onClick={closePreview}>Tutup pratinjau</button><a href={preview} download="dokumen">Unduh dokumen</a><iframe title="Pratinjau dokumen" src={preview}/></section>}</>}
  {page==='Notifikasi'&&role==='admin'&&<WorkerMonitor api={api}/>}
  {page==='Notifikasi'&&<OperationRegister remote={{api,path:'/registers/notifications',download:evidenceFile,refresh:notices}} title="Kotak masuk" items={notices} loading={loading} searchText={n=>n.title+' '+n.body} columns={[

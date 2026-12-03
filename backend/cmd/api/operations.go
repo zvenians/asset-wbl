@@ -53,6 +53,7 @@ func registerOperations(r chi.Router, a app) {
 	r.Get("/api/v1/maintenance/assignees", a.maintenanceAssignees)
 	r.Get("/api/v1/maintenance/calendar", a.maintenanceCalendar)
 	r.Post("/api/v1/maintenance/requests", a.createMaintenanceRequest)
+	r.Get("/api/v1/maintenance/overview", a.maintenanceOverview)
 	r.Get("/api/v1/maintenance/report-options", a.maintenanceReportOptions)
 	r.Get("/api/v1/maintenance/work-orders/{id}/detail", a.maintenanceDetail)
 	r.Get("/api/v1/maintenance/work-orders/{id}/evidence", a.maintenanceEvidence)

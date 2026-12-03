@@ -46,7 +46,11 @@ func TestOperationalReporting(t *testing.T) {
 				return res
 			}
 			catalog := request("reports/catalog")
+			overview := request("maintenance/overview")
 			if role == "reporter" {
+				if overview.Code != 403 {
+					t.Fatal("reporter can read maintenance overview")
+				}
 				if catalog.Code != 403 {
 					t.Fatal("reporter reporting access", catalog.Code)
 				}
@@ -57,6 +61,29 @@ func TestOperationalReporting(t *testing.T) {
 			}
 			if catalog.Code != 200 {
 				t.Fatal(catalog.Code, catalog.Body.String())
+			}
+			if overview.Code != 200 {
+				t.Fatal("scoped maintenance overview", overview.Code, overview.Body.String())
+			}
+			for _, kind := range []string{"maintenance-preventive", "maintenance-corrective", "maintenance-approvals"} {
+				res := request("registers/" + kind)
+				if res.Code != 200 {
+					t.Fatal(kind, res.Code, res.Body.String())
+				}
+				var records struct {
+					Items []struct {
+						Kind       string `json:"kind"`
+						CanApprove bool   `json:"can_approve"`
+					} `json:"items"`
+				}
+				if json.Unmarshal(res.Body.Bytes(), &records) != nil {
+					t.Fatal(res.Body.String())
+				}
+				for _, record := range records.Items {
+					if kind == "maintenance-preventive" && record.Kind != "preventive" || kind == "maintenance-corrective" && record.Kind != "corrective" || kind == "maintenance-approvals" && !record.CanApprove {
+						t.Fatal("maintenance navigation scope", kind, record)
+					}
+				}
 			}
 			var definitions []struct {
 				Kind    string           `json:"kind"`

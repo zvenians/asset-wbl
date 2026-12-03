@@ -30,6 +30,8 @@ CI `47124433558` pada `2eb9d17` lulus seluruh job, termasuk migrasi 00045, templ
 
 Pusat laporan menambahkan katalog sesuai peran dan register server untuk aset, penyusutan, revaluasi, maintenance, biaya, disposal, stock opname, kendaraan, legalitas, mutasi dan dokumen. Filter tanggal mengikuti konteks jenis laporan. Periode nilai dipakai bersama `wbl_asset_movement` dan profil efektif; biaya tetap terpisah. XLSX mempertahankan cell nominal numerik; PDF memakai header multiline dan menolak hasil di atas 10.000 record secara eksplisit, sementara XLSX tetap mengekspor seluruh hasil sampai kapasitas workbook. Scope maintenance/stock opname dan klasifikasi dokumen memakai aturan endpoint sumber. Scope organisasi menyeluruh masih terbuka dan belum dinyatakan selesai.
 
+Workspace maintenance kini memiliki tujuh tab berdasarkan pekerjaan: ringkasan, preventive, corrective, kalender, persetujuan, riwayat dan biaya. Pemisahan ini menggantikan penumpukan form, kalender dan seluruh tabel dalam satu alur vertikal. Ringkasan dihitung dari seluruh work order yang diizinkan, bukan daftar legacy 100 record. Register preventive/corrective dan antrian approver memiliki pembatasan server tersendiri. Nama aset membuka detail penuh. Perpindahan tab tetap memakai dirty-form guard.
+
 ### Migrasi dan kontrak yang ditambahkan
 
 - 00031: capability dan lingkup persetujuan/verifikasi maintenance beserta keputusan independen.

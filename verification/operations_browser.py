@@ -295,9 +295,13 @@ with sync_playwright() as pw:
     expect(coordinates.get_by_text("Lokasi perangkat tidak diperoleh.", exact=False)).to_be_visible()
     admin.screenshot(path=out / "location-coordinates.png")
     nav(admin, "Perawatan")
+    admin.get_by_role("tab",name="Kalender",exact=True).click()
     schedule = admin.get_by_role("region", name="Kalender pemeliharaan")
     expect(schedule.get_by_role("heading", name="Kalender pemeliharaan", exact=True)).to_be_visible()
     schedule.get_by_role("button", name="Agenda", exact=True).click()
+    expect(schedule.locator(".fc-list")).to_be_visible()
+    admin.screenshot(path=out / "maintenance-calendar.png")
+    admin.get_by_role("tab",name="Riwayat pekerjaan",exact=True).click()
 
     register=admin.get_by_role("region",name="Tugas perbaikan",exact=True)
     register.get_by_label("Cari",exact=True).fill("Pagination simulasi")
@@ -312,12 +316,11 @@ with sync_playwright() as pw:
         register.get_by_role("button",name="Ekspor pilihan",exact=True).click()
     assert selected_export.value.path().stat().st_size>1000
     register.get_by_role("button",name="Reset filter",exact=True).click()
-    expect(schedule.locator(".fc-list")).to_be_visible()
-    admin.screenshot(path=out / "maintenance-calendar.png")
     print("Lebar halaman, koordinat dan kalender operasional lulus.", flush=True)
 
     job_title="Inspeksi biaya dan bukti "+number
     nav(staff,"Perawatan")
+    staff.get_by_role("tab",name="Preventive Maintenance",exact=True).click()
     request_form=staff.locator(".maintenance-request")
     request_form.get_by_role("button",name="Buat pengajuan maintenance",exact=True).click()
     request_form.get_by_role("combobox",name="Aset",exact=True).fill(number+"-gallery")
@@ -341,8 +344,8 @@ with sync_playwright() as pw:
     technician=field.get("auth/me").json()["ID"]
     decision=api.post("maintenance/work-orders/"+work_id+"/approval",data={"action":"approve","assignee_id":technician,"note":"SIMULASI persetujuan independen"})
     assert decision.ok,decision.text()
-    nav(staff,"Perawatan")
     work_table=staff.get_by_role("region",name="Tugas perbaikan",exact=True)
+    work_table.get_by_role("button",name="Muat ulang",exact=True).click()
     work_table.get_by_label("Cari",exact=True).fill(job_title)
     expect(work_table.locator("tbody tr")).to_have_count(1)
     work_table.get_by_role("button",name="Mulai",exact=True).click()

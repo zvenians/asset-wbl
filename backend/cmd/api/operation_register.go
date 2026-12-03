@@ -18,9 +18,19 @@ type registerColumn struct {
 }
 
 func operationSource(kind string) (string, []registerColumn) {
-	common := []registerColumn{{"asset", "Aset", false}, {"status", "Tahap", false}, {"created_at", "Dibuat", false}}
+	common := []registerColumn{{"inventory_no", "Inventaris", false}, {"asset", "Aset", false}, {"title", "Pekerjaan", false}, {"priority", "Prioritas", false}, {"status", "Tahap", false}, {"due_on", "Target selesai", false}, {"created_at", "Dibuat", false}}
 	scope := `(w.requested_by=$2 OR w.assignee_id=$2 OR wbl_maintenance_granted($2,w.asset_id,'approve') OR wbl_maintenance_granted($2,w.asset_id,'verify'))`
 	switch kind {
+	case "maintenance-preventive", "maintenance-corrective", "maintenance-approvals":
+		source, columns := operationSource("maintenance")
+		condition := ` AND w.plan_id IS NOT NULL`
+		if kind == "maintenance-corrective" {
+			condition = ` AND w.report_id IS NOT NULL`
+		}
+		if kind == "maintenance-approvals" {
+			condition = ` AND w.approval_status='pending' AND w.status='menunggu_persetujuan' AND w.requested_by IS DISTINCT FROM $2::uuid AND wbl_maintenance_granted($2,w.asset_id,'approve')`
+		}
+		return source + condition, columns
 	case "users":
 		return `SELECT u.id,u.full_name AS title,u.role AS category,CASE WHEN u.active THEN 'aktif' ELSE 'nonaktif' END AS status,''::text AS unit,''::text AS department,NULL::uuid AS location_id,u.created_at AS record_date,concat_ws(' ',u.full_name,u.email,u.role) AS search_text,jsonb_build_object('id',u.id,'name',u.full_name,'email',u.email,'role',u.role,'active',u.active,'created_at',u.created_at) AS data FROM users u WHERE $1='admin' AND $2::uuid IS NOT NULL`, []registerColumn{{"name", "Nama", false}, {"email", "Email", false}, {"role", "Peran", false}, {"active", "Aktif", false}, {"created_at", "Dibuat", false}}
 	case "legal":
@@ -32,7 +42,7 @@ func operationSource(kind string) (string, []registerColumn) {
 	case "maintenance":
 		return `SELECT w.id,a.name AS title,w.status,bu.name AS unit,c.name AS category,coalesce(d.name,'') AS department,a.location_id,w.created_at AS record_date,
  concat_ws(' ',a.name,a.inventory_no,w.title,w.diagnosis,w.vendor) AS search_text,
- jsonb_build_object('id',w.id,'asset',a.name,'inventory_no',a.inventory_no,'title',w.title,'status',w.status,'unit',bu.name,'category',c.name,'priority',w.priority,'due_on',w.due_on,'created_at',w.created_at,'diagnosis',w.diagnosis,'action_taken',w.action_taken,'approval_status',w.approval_status,
+ jsonb_build_object('id',w.id,'asset_id',w.asset_id,'kind',CASE WHEN w.plan_id IS NOT NULL THEN 'preventive' ELSE 'corrective' END,'asset',a.name,'inventory_no',a.inventory_no,'title',w.title,'status',w.status,'unit',bu.name,'category',c.name,'priority',w.priority,'due_on',w.due_on,'created_at',w.created_at,'diagnosis',w.diagnosis,'action_taken',w.action_taken,'approval_status',w.approval_status,
  'can_approve',wbl_maintenance_granted($2,w.asset_id,'approve') AND w.requested_by IS DISTINCT FROM $2::uuid AND w.approval_status='pending' AND w.status IN ('menunggu_persetujuan','terjadwal'),
  'can_execute',w.assignee_id=$2::uuid AND w.approval_status='approved',
  'can_verify',wbl_maintenance_granted($2,w.asset_id,'verify') AND w.assignee_id IS DISTINCT FROM $2::uuid AND w.requested_by IS DISTINCT FROM $2::uuid AND w.approval_status='approved',

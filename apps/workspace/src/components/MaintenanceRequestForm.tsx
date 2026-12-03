@@ -12,10 +12,10 @@ const schema=z.object({scope:maintenanceScopeSchema,kind:z.enum(['preventive','c
 type Values=z.infer<typeof schema>;
 type AssetOption={value:string;label:string};
 type Report={id:string;asset_id:string|null;incident_type:string;description:string};
-export function MaintenanceRequestForm({api,onSaved}:{api:(path:string,options?:RequestInit)=>Promise<any>;onSaved:()=>Promise<void>}){
+export function MaintenanceRequestForm({api,onSaved,initialKind='preventive'}:{initialKind?:'preventive'|'corrective';api:(path:string,options?:RequestInit)=>Promise<any>;onSaved:()=>Promise<void>}){
  const[open,setOpen]=useState(false),[search,setSearch]=useState(''),[assets,setAssets]=useState<AssetOption[]>([]),[reports,setReports]=useState<Report[]>([]),[error,setError]=useState(''),[selectedAsset,setSelectedAsset]=useState<AssetOption|null>(null),[reportQuery,setReportQuery]=useState(''),[reportPage,setReportPage]=useState(1),[reportTotal,setReportTotal]=useState(0);
  const day=new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Makassar',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
- const{register,control,watch,handleSubmit,reset,setValue,formState:{errors,isSubmitting,isDirty}}=useForm<Values>({resolver:zodResolver(schema),defaultValues:{scope:emptyMaintenanceScope,kind:'preventive',asset_id:'',report_id:'',title:'',description:'',priority:'normal',vendor:'',starts_on:day,due_on:day,interval_days:'30',checklist:''}});
+ const{register,control,watch,handleSubmit,reset,setValue,formState:{errors,isSubmitting,isDirty}}=useForm<Values>({resolver:zodResolver(schema),defaultValues:{scope:emptyMaintenanceScope,kind:initialKind,asset_id:'',report_id:'',title:'',description:'',priority:'normal',vendor:'',starts_on:day,due_on:day,interval_days:'30',checklist:''}});
  useUnsavedForm(isDirty,isSubmitting,'pengajuan maintenance',()=>{reset();setSelectedAsset(null)});
  const kind=watch('kind'),assetID=watch('asset_id');
  useEffect(()=>{if(!open)return;const controller=new AbortController();const timer=setTimeout(()=>api('/assets?q='+encodeURIComponent(search),{signal:controller.signal}).then(result=>setAssets(result.items.map((asset:{id:string;name:string;inventory_no:string})=>({value:asset.id,label:asset.inventory_no+' · '+asset.name})))).catch(cause=>{if(!controller.signal.aborted)setError(cause.message)}),300);return()=>{clearTimeout(timer);controller.abort()}},[search,open]);
