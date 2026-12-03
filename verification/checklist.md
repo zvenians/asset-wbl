@@ -4,6 +4,8 @@
 
 Baseline `224bec4`; perubahan masih terisolasi pada `codex/enterprise-completion`. Belum merupakan sertifikasi delivery gate atau rilis produksi.
 
+Checkpoint 3 Desember 2026: run `47116961345` lulus migrasi 00031–00043, integrasi PostgreSQL dan Chromium/Firefox/WebKit termasuk invoice privat, biaya terverifikasi dan histori aset. Run `47118235320` menambahkan migrasi 00044/notifikasi event: Go/PostgreSQL/migrasi serta Firefox/WebKit lulus, Chromium menemukan proses dialog verifikasi yang menunggu refresh global. Refresh dipersempit dan pengujian kini memeriksa respons PATCH secara eksplisit. Grafik nilai buku/status per aset dan timeline Dice UI sudah diimplementasikan; build React/Vue dan Go lokal lulus, tetapi verifikasi browser perubahan terbaru masih pending. Tidak ada perubahan yang dinyatakan sudah live di main.
+
 | Cakupan | Bukti aktual | Batas verifikasi |
 |---|---|---|
 | Nilai aset | Detail, register pergerakan, dashboard dan snapshot disposal memakai profil keuangan per periode serta `wbl_asset_movement`. Run [47070812729](https://github.com/zvenians/asset-wbl/actions/runs/47070812729), commit `c97ea9b`, lulus semua job. Koreksi admin, refresh formulir, penolakan staf, konflik revisi, histori periode sebelumnya dan proteksi lock telah diuji. | Koreksi aset yang telah direvaluasi atau memiliki disposal aktif ditolak sampai mekanisme penyesuaian Accounting disetujui. Rekonsiliasi seluruh laporan tetap terbuka. Posting resmi tidak diaktifkan. |

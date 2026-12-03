@@ -16,8 +16,13 @@ Implementasi yang benar-benar dipakai:
 | Inspira UI | Komponen portal Vue yang telah diadaptasi tetap digunakan; tidak dilakukan migrasi framework | MIT; lisensi ada di direktori komponen portal |
 | MapLibre GL JS / pola Mapcn | Peta lokasi menggunakan MapLibre, cluster, marker yang dapat diseret, popup dan coordinate editor. Tidak ada koordinat atau model bangunan fiktif. | MapLibre BSD-3-Clause; Mapcn MIT menjadi referensi pola komposisi |
 | FullCalendar | Kalender bulan/minggu/hari/agenda membaca endpoint maintenance; tidak memakai plugin resource berbayar | MIT; plugin React/daygrid/timegrid/list versi kompatibel 6.1.22 |
+| Dice UI | Komposisi timeline vertikal diadaptasi menjadi primitives WBL untuk aktivitas: item, avatar/dot, connector, judul, waktu dan diff. Urutan kronologis tetap berasal dari API, tanpa store registrasi orientasi yang tidak diperlukan. | MIT; atribusi dan lisensi di `components/dice/LICENSE`; sumber `docs/registry/bases/base/ui/timeline.tsx` |
 
-Pola full-page record, breadcrumb, tab, konteks aksi dan form berkelompok diterapkan pada `AssetRecordPage`; ini merupakan implementasi WBL dengan komponen Coss, bukan pemasangan aplikasi React Admin atau Shadcn Admin. Penggunaan Dice UI dan cakupan seluruh referensi tambahan belum dinyatakan lengkap.
+Pola full-page record, breadcrumb, tab, konteks aksi dan form berkelompok diterapkan pada `AssetRecordPage`; ini merupakan implementasi WBL dengan komponen Coss, bukan pemasangan aplikasi React Admin atau Shadcn Admin. Cakupan seluruh referensi tambahan belum dinyatakan lengkap.
+
+Grafik nilai buku menggunakan hasil jadwal API yang sama dengan tabel; konversi Number hanya menentukan posisi SVG, sedangkan nominal tetap string desimal database. Pemilihan periode lewat select mendukung keyboard dan menampilkan nominal serta beban sebenarnya. Garis tunggal memperjelas perubahan nilai tanpa grafik dekoratif. Status diproses ditentukan per aset/periode, bukan hanya checkpoint global; proyeksi, periode berjalan, kalkulasi historis dan periode terkunci ditampilkan terpisah. Ini tidak mengaktifkan posting jurnal.
+
+CI `47116961345` lulus Go/PostgreSQL/migrasi dan ketiga browser termasuk invoice privat serta verifikasi biaya. CI `47118235320` lulus backend, frontend, migrasi, Firefox dan WebKit tetapi Chromium masih menunggu dialog konfirmasi verifikasi. Penyimpanan status kini me-refresh pekerjaan, laporan dan notifikasi tanpa menunggu seluruh master/dashboard. Tes menunggu respons PATCH yang berhasil sebelum memeriksa hasil. Verifikasi perubahan ini masih menunggu CI berikutnya.
 
 ### Migrasi dan kontrak yang ditambahkan
 

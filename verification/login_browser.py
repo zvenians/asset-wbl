@@ -299,6 +299,17 @@ with sync_playwright() as pw:
                 for tab in ("Penyusutan", "Pemeliharaan", "Dokumen dan foto", "Stock opname", "Revaluasi", "Riwayat aktivitas"):
                     page.get_by_role("tab", name=tab, exact=True).click()
                     expect(page.get_by_role("tab", name=tab, exact=True)).to_have_attribute("aria-selected", "true")
+                    if tab == "Penyusutan":
+                        summary=page.get_by_role("region",name="Ringkasan keuangan aset",exact=True)
+                        expect(summary.locator(".book-value-chart")).to_be_visible()
+                        graph_period=summary.get_by_label("Periode pada grafik",exact=True)
+                        graph_period.select_option(index=0)
+                        expect(summary.locator(".book-value-readout")).to_contain_text(graph_period.input_value())
+                        for width in (1366,768,390):
+                            page.set_viewport_size({"width":width,"height":844 if width==390 else 768})
+                            assert page.evaluate("document.documentElement.scrollWidth<=innerWidth"),("depreciation graph",width)
+                            page.screenshot(path=out/("asset-depreciation-"+str(width)+".png"),animations="disabled")
+                        page.set_viewport_size({"width":1366,"height":768})
                     if tab in ("Dokumen dan foto", "Stock opname", "Revaluasi"):
                         expect(page.get_by_role("region", name="Riwayat record aset").get_by_text("Halaman 1", exact=False)).to_be_visible()
                 page.get_by_role("tab", name="Ringkasan", exact=True).click()

@@ -222,6 +222,41 @@ func TestDisposalLifecycle(t *testing.T) {
 	if summaryData["book_value"] != expectedBook || summaryData["monthly_expense"] != expectedExpense {
 		t.Fatal("asset summary must match authoritative register", summaryData)
 	}
+	stateStatus, stateData := call(tokens["admin"], "GET", "/api/v1/assets/"+asset+"/financial-summary?period=2198-12", nil)
+	check(stateStatus, http.StatusOK, "future projection")
+	if stateData["calculation_state"] != "projection" {
+		t.Fatal("future values must be labelled projections", stateData)
+	}
+	if _, err = db.Exec(context.Background(), `INSERT INTO wbl_calculation_periods(period_start) VALUES('2198-12-01') ON CONFLICT DO NOTHING`); err != nil {
+		t.Fatal(err)
+	}
+	_, stateData = call(tokens["admin"], "GET", "/api/v1/assets/"+asset+"/financial-summary?period=2198-12", nil)
+	if stateData["calculation_state"] != "projection" {
+		t.Fatal("a global processing checkpoint does not prove this asset was processed", stateData)
+	}
+	if _, err = db.Exec(context.Background(), `INSERT INTO wbl_asset_period_values(asset_id,period_start,basis,expense,accumulated,closing_value,revaluation_delta) SELECT asset_id,'2198-12-01',basis,expense,accumulated,closing_value,revaluation_delta FROM wbl_asset_movement('2198-12-01') WHERE asset_id=$1`, asset); err != nil {
+		t.Fatal(err)
+	}
+	_, stateData = call(tokens["admin"], "GET", "/api/v1/assets/"+asset+"/financial-summary?period=2198-12", nil)
+	if stateData["calculation_state"] != "simulation_processed" || stateData["last_processed_period"] != "2198-12" {
+		t.Fatal("asset snapshot must identify its processing period", stateData)
+	}
+	if _, err = db.Exec(context.Background(), `INSERT INTO depreciation_periods(book,period_start,locked_at) VALUES('commercial','2198-12-01',now()) ON CONFLICT(book,period_start) DO UPDATE SET locked_at=now()`); err != nil {
+		t.Fatal(err)
+	}
+	_, stateData = call(tokens["admin"], "GET", "/api/v1/assets/"+asset+"/financial-summary?period=2198-12", nil)
+	if stateData["calculation_state"] != "locked" || stateData["period_locked"] != true {
+		t.Fatal("locked state must take precedence", stateData)
+	}
+	schedule := stateData["schedule"].([]any)
+	if len(schedule) != 12 || schedule[len(schedule)-1].(map[string]any)["state"] != "locked" {
+		t.Fatal("schedule must expose individual period states", schedule)
+	}
+	for _, query := range []string{`DELETE FROM wbl_asset_period_values WHERE asset_id=$1 AND period_start='2198-12-01'`, `DELETE FROM depreciation_periods WHERE book='commercial' AND period_start='2198-12-01' AND $1::uuid IS NOT NULL`, `DELETE FROM wbl_calculation_periods WHERE period_start='2198-12-01' AND $1::uuid IS NOT NULL AND NOT EXISTS(SELECT 1 FROM wbl_asset_period_values WHERE period_start='2198-12-01')`} {
+		if _, err = db.Exec(context.Background(), query, asset); err != nil {
+			t.Fatal(err)
+		}
+	}
 	summaryStatus, _ = call(tokens["staff"], "GET", "/api/v1/assets/"+asset+"/financial-summary", nil)
 	check(summaryStatus, http.StatusForbidden, "staff cannot read financial summary")
 	summaryStatus, _ = call(tokens["admin"], "GET", "/api/v1/assets/"+asset+"/financial-summary?period=2026-13", nil)
