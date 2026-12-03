@@ -1,3 +1,4 @@
+import wblLogo from '../../../../packages/design-tokens/images/wbl-logo.png';
 import {useState, type FormEventHandler} from 'react';
 import {ArrowRight, Eye, EyeOff} from 'lucide-react';
 import {Fade} from '@animate-ui/react/primitives/effects/fade';
@@ -20,7 +21,7 @@ export function WorkspaceLogin({email, password, busy, error, setEmail, setPassw
   const [visible, setVisible] = useState(false);
   const reduced = useReducedMotion();
   return <main className="workspace-entry">
-    <header><img src="/images/wbl-logo.png" alt="PT Wulandari Bangun Laksana Tbk"/>
+    <header><img src={wblLogo} alt="PT Wulandari Bangun Laksana Tbk"/>
       {import.meta.env.PROD && <a href="/pelaporan/">Portal pelaporan <ArrowRight size={16}/></a>}
     </header>
     <div className="entry-composition">

@@ -9,3 +9,6 @@ private-files/
 *.tsbuildinfo
 
 __pycache__/
+
+# Generated browser-test evidence (uploaded by CI).
+/verification/screenshots/

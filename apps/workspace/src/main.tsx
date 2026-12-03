@@ -1,3 +1,4 @@
+import wblLogo from '../../../packages/design-tokens/images/wbl-logo.png';
 import {LocationBrowser} from './components/LocationBrowser';
 import {Popover,PopoverTrigger,PopoverPopup} from './components/coss/popover';
 import {Avatar,AvatarFallback} from './components/coss/avatar';
@@ -311,7 +312,7 @@ function App(){
  return <div className={'shell '+(collapsed?'collapsed ':'')+(mobileMenu?'mobile-open':'')}>
   {mobileMenu&&<button className="mobile-scrim" aria-label="Tutup navigasi" onClick={()=>setMobileMenu(false)}/>}
   <aside className="sidebar">
-   <div className="brand"><img src="/images/wbl-logo.png" alt="PT Wulandari Bangun Laksana" /><button className="rail-toggle" title={collapsed?'Tampilkan nama menu':'Sembunyikan nama menu'} aria-label={collapsed?'Perluas navigasi':'Ringkas navigasi'} onClick={()=>setCollapsed(!collapsed)}>{collapsed?<PanelLeftOpen size={19}/>:<PanelLeftClose size={19}/>}</button></div>
+   <div className="brand"><img src={wblLogo} alt="PT Wulandari Bangun Laksana" /><button className="rail-toggle" title={collapsed?'Tampilkan nama menu':'Sembunyikan nama menu'} aria-label={collapsed?'Perluas navigasi':'Ringkas navigasi'} onClick={()=>setCollapsed(!collapsed)}>{collapsed?<PanelLeftOpen size={19}/>:<PanelLeftClose size={19}/>}</button></div>
     <nav aria-label="Navigasi utama">{[...new Set(visibleNav.map(item=>item[2]))].map(group=><div key={group} className="navigation-group">
       <button type="button" className="nav-group-toggle" aria-label={'Grup '+group} aria-expanded={collapsed||!closedGroups.includes(group)}
        onClick={()=>setClosedGroups(old=>old.includes(group)?old.filter(value=>value!==group):[...old,group])}>{group}<ChevronRight size={14}/></button>

@@ -1,6 +1,6 @@
 # Checklist implementasi WBL
 
-Kotak kosong menandai persyaratan yang masih memerlukan implementasi atau verifikasi menyeluruh. Bukti parsial tercatat pada checkpoint di bawah.
+Kotak kosong menandai persyaratan yang masih memerlukan implementasi atau verifikasi menyeluruh. Bukti parsial tercatat pada checkpoint di bawah. Screenshot baru dihasilkan di `verification/screenshots/` dan tersedia sebagai artefak `wbl-browser-screenshots-*` pada workflow **Verify WBL Asset**, bukan sebagai file yang di-commit.
 
 
 ## Hasil pengujian perapian produk
@@ -18,7 +18,7 @@ Basis pekerjaan ini adalah `ecf6df7` pada PR #3. Migrasi maju kini mencapai **00
 | Pemulihan | Latihan pg_dump/pg_restore ke database terpisah menghasilkan 433 aset, 42 permintaan disposal, 15 snapshot finansial dan 85 versi dokumen di sumber serta hasil pemulihan. 35 objek lokal cocok dengan SHA-256. 71 referensi pengujian tidak memiliki objek di direktori fixture ini. | Latihan kedua memakai fixture browser baru dan penyimpanan lengkap. Hasil pemulihan berisi 375 aset, 5 permintaan, 1 snapshot finansial, 1 foto pemeriksaan. Sembilan dari sembilan objek memiliki SHA-256 yang cocok. Durasi pemulihan di hosting tujuan belum diketahui. |
 | Penerimaan | Tiga skrip Chromium berjalan pada server lokal. Register operasional diperiksa untuk overflow pada 1920, 1440, 1366, 1024, 768 dan 390 px. | Matriks CI dikonfigurasi untuk Chromium, Firefox dan WebKit. Unduhan mesin Playwright tambahan diblokir HTTP 403 di lingkungan lokal. Tersisa hasil CI lintas browser, audit keyboard dan kontras per alur, preview eksternal, provider, CI kepala cabang terbaru dan rilis. |
 
-Bukti tersimpan dalam [uji operasi](operations_browser.py), [uji disposal](disposal_browser.py), [uji dashboard dan login](login_browser.py), [tes backend](../backend/cmd/api/disposal_integration_test.go) dan [screenshot Chromium](screenshots/). Bagian A–L di bawah menyimpan checklist awal. Gerbang penerimaan produk dan produksi masih terbuka.
+Bukti tersimpan dalam [uji operasi](operations_browser.py), [uji disposal](disposal_browser.py), [uji dashboard dan login](login_browser.py), [tes backend](../backend/cmd/api/disposal_integration_test.go) dan [arsip screenshot Chromium](https://github.com/zvenians/asset-wbl/tree/7cfa85e/verification/screenshots). Bagian A–L di bawah menyimpan checklist awal. Gerbang penerimaan produk dan produksi masih terbuka.
 
 ### Prosedur latihan pemulihan
 
@@ -43,7 +43,7 @@ Basis cabang PR #3 adalah `4f4a160`. Verifikasi lokal menggunakan PostgreSQL 17 
 | J–K | Modul register, disposal dan akuntansi dimuat saat dibuka. Chromium memeriksa dua login di enam lebar, pencarian, filter, ekspor, pergantian pengajuan saat upload dan alur sampai aset diarsipkan. | Jalankan sisa matriks peran, browser, aksesibilitas, kinerja, pemulihan upload dan konkurensi sebagaimana tercantum di bawah. |
 | L | Cabang tujuan pekerjaan adalah `feat/wbl-asset-intelligence-disposal` pada PR #3. | Konfirmasi CI dan preview aktual, target merge dan otorisasi. Migrasi perusahaan, kredensial provider, dan produksi belum diverifikasi. |
 
-**Bukti yang dapat dijalankan** ada di [uji browser login dan inventaris](login_browser.py), [uji browser disposal](disposal_browser.py), [pengujian integrasi Go](../backend/cmd/api/disposal_integration_test.go), dan [hasil tangkapan layar](screenshots/). Screenshot mewakili data simulasi yang tersedia pada saat pengujian. Draf pengguna lain dikecualikan dari jumlah analisis. Ringkasan finansial hanya menghitung snapshot yang tersedia dan hanya diberikan kepada administrator.
+**Bukti yang dapat dijalankan** ada di [uji browser login dan inventaris](login_browser.py), [uji browser disposal](disposal_browser.py), [pengujian integrasi Go](../backend/cmd/api/disposal_integration_test.go), dan [arsip tangkapan layar](https://github.com/zvenians/asset-wbl/tree/7cfa85e/verification/screenshots). Screenshot mewakili data simulasi yang tersedia pada saat pengujian. Draf pengguna lain dikecualikan dari jumlah analisis. Ringkasan finansial hanya menghitung snapshot yang tersedia dan hanya diberikan kepada administrator.
 
 ## WORKSTREAM A — COMPLETE UI FOUNDATION
 
