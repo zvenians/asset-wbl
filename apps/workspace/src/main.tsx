@@ -15,6 +15,7 @@ import {AssetRecordPage} from './components/AssetRecordPage';
 import {AssetPhotos} from './components/AssetPhotos';
 import {FinancialSummary} from './components/FinancialSummary';
 import {MaintenanceApprovals} from './components/MaintenanceApprovals';
+import {ActivityTimeline} from './components/ActivityTimeline';
 
 import{createRoot}from'react-dom/client';
 import{KeyRound,Landmark,ClipboardCheck,LayoutDashboard,Package,Building2,CarFront,ChartNoAxesCombined,Wrench,Files,Search,Plus,LogOut,Bell,PanelLeftClose,PanelLeftOpen,Command,ChevronRight,Menu,ScanLine,MapPinned,ArrowLeftRight,X,Fingerprint,UsersRound,Archive}from'lucide-react';
@@ -337,7 +338,8 @@ function App(){
    <header className="topbar"><div className="topbar-left"><button className="mobile-menu" aria-label="Buka navigasi" aria-expanded={mobileMenu} onClick={()=>setMobileMenu(true)}><Menu size={22}/></button><span className="breadcrumb">{visibleNav.find(item=>item[0]===page)?.[2]} / <strong>{page}</strong></span></div><div className="topbar-right"><button className="global-search" aria-label="Cari aset atau halaman" onClick={()=>setCommandOpen(true)}><Search size={18}/><span>Cari aset atau halaman</span><kbd>⌘ K</kbd></button><button className="icon-button" aria-label="Notifikasi" title="Notifikasi" onClick={()=>navigate('Notifikasi')}><Bell size={20}/>{notices.some(n=>!n.read_at)&&<i/>}</button></div></header>
    <React.Suspense fallback={<p role="status">Memuat halaman…</p>}><section className="content"><div className="heading"><div><h1>{page==='Dashboard'?'Ringkasan aset':page}</h1>{page==='Dashboard'&&<p>Data demo Balikpapan Superblock</p>}</div>{assetPage&&<button className="primary" onClick={()=>setOpen(true)}><Plus size={18}/> Tambah aset</button>}</div>{error&&<p className="error" role="alert">{error}</p>}
  {page==='Dashboard'&&<Dashboard unitsMaster={units} categories={categories} locations={locations} go={navigate} role={role}/>}
- {(page==='Pengguna'||page==='Riwayat aktivitas')&&role==='admin'&&<AdminPanel mode={page}/>}
+ {page==='Pengguna'&&role==='admin'&&<AdminPanel mode="Pengguna"/>}
+ {page==='Riwayat aktivitas'&&role==='admin'&&<ActivityTimeline api={api}/>}
  {page==='Tanah dan bangunan'&&<section className="property-showcase"><div><h2>Aset properti</h2><p>{summary?.kinds?.find((x:{name:string})=>x.name==='land')?.count??'—'} bidang tanah · {summary?.kinds?.find((x:{name:string})=>x.name==='building')?.count??'—'} bangunan tercatat</p><small>PAM Tower, foto WBL</small></div><img src="/images/pam-tower.jpg" alt="Eksterior PAM Tower di Balikpapan Superblock, sumber WBL"/></section>}
  {page==='Lokasi aset'&&<div className="mapping-workspace"><aside className="mapping-tree"><div className="card-heading"><div><h2>Unit dan area</h2></div><MapPinned size={18}/></div><p>Pilih lokasi untuk melihat aset yang ditempatkan di sana.</p>{role==='admin'&&<LocationRegistration api={api} units={units} locations={locationNodes} onSaved={id=>{
    api('/locations/tree').then(setLocationNodes).catch(e=>setError((e as Error).message));setSelectedLocation(id);setAssetPageNumber(1);

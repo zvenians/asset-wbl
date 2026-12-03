@@ -82,6 +82,11 @@ func TestDisposalLifecycle(t *testing.T) {
  check(summaryStatus,http.StatusForbidden,"staff cannot read financial summary")
  summaryStatus,_=call(tokens["admin"],"GET","/api/v1/assets/"+asset+"/financial-summary?period=2026-13",nil)
  check(summaryStatus,http.StatusUnprocessableEntity,"invalid financial period")
+ feedStatus,feedData:=call(tokens["admin"],"GET","/api/v1/admin/audit-feed?page_size=10",nil)
+ check(feedStatus,http.StatusOK,"admin audit feed")
+ if len(feedData["items"].([]any))>10{t.Fatal("audit pagination must be server-side")}
+ feedStatus,_=call(tokens["staff"],"GET","/api/v1/admin/audit-feed",nil)
+ check(feedStatus,http.StatusForbidden,"staff cannot read audit feed")
  var maintenancePlan,maintenanceOrder string
  if err=db.QueryRow(context.Background(),`INSERT INTO maintenance_plans(asset_id,title,next_due) VALUES($1,'Pemeriksaan integrasi',current_date) RETURNING id`,asset).Scan(&maintenancePlan);err!=nil{t.Fatal(err)}
  if err=db.QueryRow(context.Background(),`INSERT INTO work_orders(asset_id,plan_id,status,requested_by) VALUES($1,$2,'terjadwal',$3) RETURNING id`,asset,maintenancePlan,staff).Scan(&maintenanceOrder);err!=nil{t.Fatal(err)}

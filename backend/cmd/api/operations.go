@@ -16,6 +16,7 @@ func registerOperations(r chi.Router, a app) {
 	r.Post("/api/v1/admin/responsibilities", a.responsibilities)
 	r.Get("/api/v1/reports/export/{kind}/{format}", a.exportReport)
 	r.Get("/api/v1/storage/limits", uploadLimits)
+	r.Get("/api/v1/admin/audit-feed", a.auditFeed)
 	r.Put("/api/v1/assets/{id}", a.updateAsset)
 	r.Post("/api/v1/assets/{id}/transfer", a.transferAsset)
 	r.Get("/api/v1/assets/{id}/transfers", a.assetTransfers)

@@ -155,7 +155,9 @@ func (a app) listAudit(w http.ResponseWriter, r *http.Request) {
 		var changes json.RawMessage
 		var created time.Time
 		if rows.Scan(&id, &actor, &action, &entity, &entityID, &changes, &created) == nil {
-			items = append(items, map[string]any{"id": id, "actor": actor, "action": action, "entity": entity, "entity_id": entityID, "changes": changes, "created_at": created})
+			var decoded any
+			_ = json.Unmarshal(changes,&decoded)
+			items = append(items, map[string]any{"id": id, "actor": actor, "action": action, "entity": entity, "entity_id": entityID, "changes": redactAudit(decoded), "created_at": created})
 		}
 	}
 	if rows.Err() != nil {
