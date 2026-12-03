@@ -1,3 +1,4 @@
+import {LocationPicker} from './components/LocationPicker';
 import {rupiah} from './format';
 import {useEffect,useRef,useState} from 'react';
 import type {FormEvent} from 'react';
@@ -32,20 +33,18 @@ function firstCharge(cost:string,residual:string,months:number){
 }
 
 export function AssetRegistration({api,units,onClose,onSaved}:{api:Api;units:Option[];onClose:()=>void;onSaved:()=>void}){
- const[categories,setCategories]=useState<Category[]>([]),[locations,setLocations]=useState<Location[]>([]);
- const[form,setForm]=useState({inventory_no:'',name:'',category_id:'',unit_id:'',building_id:'',location_id:'',location_detail:'',
+ const[categories,setCategories]=useState<Category[]>([]),[locations,setLocations]=useState<Location[]>([]),[departments,setDepartments]=useState<(Option&{unit_id:string|null})[]>([]);
+ const[form,setForm]=useState({inventory_no:'',name:'',category_id:'',unit_id:'',department_id:'',building_id:'',location_id:'',location_detail:'',
   acquired_on:'',purchase_cost:'',life_months:'',residual:'0',serial_number:'',custodian:'',condition:'baik'});
  const[photo,setPhoto]=useState<File|null>(null),[busy,setBusy]=useState(false),[error,setError]=useState('');
  useEffect(()=>{
   let active=true;
-  Promise.all([api('/asset-accounting/categories'),api('/locations/tree')])
-   .then(([cats,tree])=>{if(active){setCategories(cats);setLocations(tree)}})
+  Promise.all([api('/asset-accounting/categories'),api('/locations/tree'),api('/master/asset-edit-options')])
+   .then(([cats,tree,options])=>{if(active){setCategories(cats);setLocations(tree);setDepartments(options.departments||[])}})
    .catch((e:Error)=>{if(active)setError(e.message)});
   return()=>{active=false};
  },[api]);
  const category=categories.find(c=>c.id===form.category_id);
- const buildings=locations.filter(item=>item.unit_id===form.unit_id&&!item.parent_id);
- const areas=locations.filter(item=>item.unit_id===form.unit_id&&item.parent_id===form.building_id);
  const charge=category?firstCharge(form.purchase_cost,form.residual,Number(form.life_months)):null;
  function field(key:keyof typeof form,value:string){setForm(current=>({...current,[key]:value}))}
  async function save(e:FormEvent){
@@ -79,14 +78,11 @@ export function AssetRegistration({api,units,onClose,onSaved}:{api:Api;units:Opt
     <label>Foto aset (JPEG atau PNG)<input type="file" accept="image/jpeg,image/png" onChange={e=>setPhoto(e.target.files?.[0]??null)}/></label>
    </fieldset>
    <fieldset disabled={busy}><legend>Lokasi aset</legend>
-    <label>Unit bisnis<select value={form.unit_id} required onChange={e=>setForm({...form,unit_id:e.target.value,building_id:'',location_id:''})}>
+    <label>Unit bisnis<select value={form.unit_id} required onChange={e=>setForm({...form,unit_id:e.target.value,department_id:'',building_id:'',location_id:''})}>
      <option value="">Pilih unit</option>{units.map(u=><option key={u.id} value={u.id}>{u.name}</option>)}</select></label>
-    <label>Bangunan (kelas 1)<select required value={form.building_id} disabled={!form.unit_id} onChange={e=>setForm({...form,building_id:e.target.value,location_id:''})}>
-     <option value="">Pilih bangunan</option>{buildings.map(l=><option key={l.id} value={l.id}>{l.name}</option>)}</select></label>
-    {form.unit_id&&buildings.length===0&&<p>Unit ini belum memiliki bangunan pada master lokasi.</p>}
-    <label>Lantai atau area (kelas 2)<select required value={form.location_id} disabled={!form.building_id} onChange={e=>field('location_id',e.target.value)}>
-     <option value="">Pilih lantai atau area</option>{areas.map(l=><option key={l.id} value={l.id}>{l.name}</option>)}</select></label>
-    <label>Lokasi spesifik (kelas 3)<input placeholder="Contoh: Ruang panel, rak sebelah pintu" value={form.location_detail} onChange={e=>field('location_detail',e.target.value)}/></label>
+    <label>Departemen<select aria-label="Departemen aset" value={form.department_id} onChange={event=>field('department_id',event.target.value)}><option value="">Belum ditetapkan</option>{departments.filter(department=>!department.unit_id||department.unit_id===form.unit_id).map(department=><option key={department.id} value={department.id}>{department.name}</option>)}</select></label>
+    <LocationPicker locations={locations} unitId={form.unit_id} value={form.location_id} onChange={id=>field('location_id',id)} disabled={busy}/>
+    <label>Keterangan titik penempatan<input placeholder="Contoh: Ruang panel, rak sebelah pintu" value={form.location_detail} onChange={e=>field('location_detail',e.target.value)}/></label>
    </fieldset>
    <fieldset disabled={busy}><legend>Perolehan dan penyusutan</legend>
     <label>Tanggal perolehan<input type="date" min="1900-01-01" max="9999-12-31" required value={form.acquired_on} onChange={e=>field('acquired_on',e.target.value)}/></label>

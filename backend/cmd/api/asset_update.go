@@ -15,6 +15,9 @@ func (a app) updateAsset(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	id := chi.URLParam(r, "id")
+	if !a.assetAllowed(w, r, id, "asset_write") {
+		return
+	}
 	if !disposalUUID.MatchString(id) {
 		fail(w, 404, "Aset tidak ditemukan")
 		return

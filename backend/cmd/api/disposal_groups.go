@@ -35,7 +35,7 @@ func (a app) createDisposalGroup(w http.ResponseWriter, r *http.Request) {
 	}
 	for _, asset := range q.Assets {
 		var item string
-		err = tx.QueryRow(r.Context(), `WITH active AS (SELECT id FROM assets WHERE id=$1 AND archived_at IS NULL FOR UPDATE)
+		err = tx.QueryRow(r.Context(), `WITH active AS (SELECT id FROM assets WHERE id=$1 AND archived_at IS NULL AND wbl_asset_allowed($3,id,'asset_read') FOR UPDATE)
  INSERT INTO disposal_requests(group_id,asset_id,reason,explanation,requested_by,status) SELECT $2,id,'lainnya','',$3,'draft' FROM active RETURNING id`, asset, group, who(r).ID).Scan(&item)
 		if err != nil {
 			fail(w, 409, "Salah satu aset sudah diarsipkan atau memiliki pengajuan aktif.")

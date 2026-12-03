@@ -7,7 +7,7 @@ from zipfile import ZipFile
 from xml.etree import ElementTree
 
 out = Path(__file__).resolve().parent / "screenshots"
-from urllib.parse import urlparse
+from urllib.parse import urlparse, parse_qs
 
 if urlparse(os.environ["WBL_LOCAL_TEST_URL"]).hostname not in (
     "localhost",
@@ -71,8 +71,8 @@ with sync_playwright() as pw:
                 expect(chart.locator(".activity-plot button").first).to_be_visible()
                 chart.get_by_label("Unit bisnis", exact=True).click()
                 with page.expect_response(
-                    lambda r: "/dashboard/activity?" in r.url
-                ) as filtered, page.expect_response(lambda r: "/api/v1/dashboard?" in r.url) as summary:
+                    lambda r: "/dashboard/activity?" in r.url and bool(parse_qs(urlparse(r.url).query).get("unit"))
+                ) as filtered, page.expect_response(lambda r: "/api/v1/dashboard?" in r.url and bool(parse_qs(urlparse(r.url).query).get("unit"))) as summary:
                     page.get_by_role("option", name="Developer", exact=True).click()
                 assert filtered.value.ok and filtered.value.json()
                 assert summary.value.ok,summary.value.text()
@@ -128,6 +128,7 @@ with sync_playwright() as pw:
                 expect(grid.get_by_label("Baris per halaman inventaris",exact=True)).to_have_value("10")
                 expect(grid.get_by_label("Kondisi aset",exact=True)).to_have_value("baik")
                 grid.get_by_role("switch", name="Rapat").click()
+                expect(grid.get_by_label("Tabel inventaris", exact=True)).to_have_attribute("aria-busy", "false")
                 grid.locator("tbody").get_by_role("checkbox").first.check()
                 with page.expect_download() as downloaded:
                     grid.get_by_role("button", name="Ekspor 1 aset terpilih").click()
@@ -159,9 +160,11 @@ with sync_playwright() as pw:
                 page.get_by_label("Alasan pemindahan").fill("Uji pembatalan mutasi")
                 page.get_by_role("button", name="Batal", exact=True).click()
                 page.get_by_role("button", name="Tutup detail", exact=True).click()
-                page.get_by_role("navigation", name="Navigasi utama").get_by_role(
-                    "button", name="Kendaraan", exact=True
-                ).click()
+                with page.expect_response(lambda response: "/api/v1/assets?" in response.url and "kind=vehicle" in response.url):
+                    page.get_by_role("navigation", name="Navigasi utama").get_by_role(
+                        "button", name="Kendaraan", exact=True
+                    ).click()
+                expect(page.get_by_label("Tabel inventaris", exact=True)).to_have_attribute("aria-busy", "false")
                 page.locator(".inventory-preview").first.click()
                 archive = page.get_by_role("region", name="Arsip dokumen kendaraan")
                 pdf = b"%PDF-1.4\n1 0 obj << /Type /Catalog >> endobj\n%%EOF\n"

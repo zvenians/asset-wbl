@@ -143,6 +143,9 @@
 .inventory-register{min-width:0}
 .inventory-toolbar{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
 .inventory-toolbar .search{margin:0;flex:1 1 260px}
+.inventory-unit{flex:0 1 240px;min-width:0;max-width:100%}
+.inventory-unit select{width:100%;min-width:0}
+.inventory-columns fieldset input:not([type=checkbox]){width:100%;min-width:0}
 .inventory-tools{display:flex;gap:8px;flex-wrap:wrap}
 .inventory-tools details{position:relative}
 .inventory-tools summary{display:flex;align-items:center;gap:8px;list-style:none;cursor:pointer;min-height:42px;padding:0 12px;border:1px solid var(--color-line);border-radius:8px;background:var(--color-surface)}

@@ -72,6 +72,65 @@ with sync_playwright() as pw:
     expect(admin.get_by_role("combobox",name="Alasan",exact=True)).to_have_value("hilang")
     additional_name="Petugas tambahan "+number
     additional=create("admin/users",{"name":additional_name,"email":number.lower()+"@demo.wbl.test","password":uuid4().hex+"!","role":"staff"})
+
+    def choose_combo(container, label, name):
+        container.get_by_role("combobox", name=label, exact=True).fill(name)
+        # Base UI renders options in a portal outside the form or region.
+        admin.get_by_role("option", name=name, exact=True).click()
+
+    def open_additional_scopes():
+        nav(admin, "Pengguna")
+        users = admin.get_by_role("region", name="Pengguna dan akses", exact=True)
+        users.get_by_label("Cari", exact=True).fill(additional_name)
+        user_row = users.get_by_role("row").filter(
+            has=admin.get_by_text(additional_name, exact=True)
+        )
+        user_row.locator("summary").filter(has_text="Kelola akun").click()
+        user_row.get_by_role("button", name="Cakupan unit dan departemen", exact=True).click()
+        editor = admin.get_by_role("region", name="Cakupan akses pengguna", exact=True)
+        expect(editor.get_by_role("heading", name="Berikan atau perbarui cakupan", exact=True)).to_be_visible()
+        return editor
+
+    scope_path = "admin/users/" + additional + "/access-scopes"
+    scope_response = api.get(scope_path)
+    assert scope_response.ok, scope_response.text()
+    initial_scopes = scope_response.json()
+    assert initial_scopes["items"] == [], initial_scopes
+    scope_pairs = [(business_unit, department)
+                   for business_unit in initial_scopes["units"]
+                   for department in initial_scopes["departments"]
+                   if department["unit_id"] in (None, business_unit["id"])]
+    assert scope_pairs, "Browser fixtures require a department and a compatible business unit"
+    scope_unit, scope_department = scope_pairs[0]
+    scope_editor = open_additional_scopes()
+    choose_combo(scope_editor, "Unit bisnis", scope_unit["name"])
+    choose_combo(scope_editor, "Departemen", scope_department["name"])
+    scope_editor.get_by_role("checkbox", name="Mengubah data operasional, menambah aset dan memproses mutasi", exact=True).check()
+    scope_reason = "SIMULASI penugasan unit dan departemen " + number
+    scope_editor.get_by_label("Alasan pemberian cakupan", exact=True).fill(scope_reason)
+    with admin.expect_response(lambda response: response.request.method == "POST" and response.url.endswith("/" + scope_path)) as scope_saved:
+        scope_editor.get_by_role("button", name="Simpan cakupan", exact=True).click()
+    assert scope_saved.value.ok, scope_saved.value.text()
+    expect(scope_editor.get_by_text("Cakupan tersimpan beserta histori pemberian izin.", exact=True)).to_be_visible()
+    admin.reload()
+    scope_editor = open_additional_scopes()
+    grant_row = scope_editor.get_by_role("listitem").filter(has=admin.get_by_text(scope_reason, exact=True))
+    expect(grant_row).to_have_count(1)
+    expect(grant_row).to_contain_text(scope_unit["name"] + " · " + scope_department["name"])
+    expect(grant_row).to_contain_text("Mengubah data operasional dan memproses mutasi")
+    persisted_scopes = api.get(scope_path)
+    assert persisted_scopes.ok, persisted_scopes.text()
+    ledger = persisted_scopes.json()
+    assert ledger["revision"] == initial_scopes["revision"] + 1, ledger
+    assert len(ledger["items"]) == 1, ledger
+    grant = ledger["items"][0]
+    assert grant["unit_id"] == scope_unit["id"] and grant["department_id"] == scope_department["id"], grant
+    assert set(grant["capabilities"]) == {"asset_read", "asset_write"}, grant
+    assert grant["reason"] == scope_reason and grant["revoked_at"] is None, grant
+    assert grant["granted_by"] and grant["granted_at"], grant
+    admin.screenshot(path=out / "user-access-scope-persisted.png", animations="disabled")
+    scope_editor.get_by_role("button", name="Kembali ke daftar pengguna", exact=True).click()
+    print("Cakupan unit/departemen staf tambahan dan ledger izin tersimpan lulus.", flush=True)
     nav(admin, "Stock opname")
     admin.get_by_role("button", name="Buat sesi").click()
     admin.get_by_label("Nama sesi").fill(number)
@@ -277,6 +336,64 @@ with sync_playwright() as pw:
     expect(admin.get_by_text("Dokumen simulasi diperiksa.",exact=True)).to_be_visible()
     admin.locator(".verification-detail").scroll_into_view_if_needed()
     admin.screenshot(path=out/"detail-legalitas.png")
+
+    amendments_path = "legal/" + record["id"] + "/amendments"
+    original_response = api.get(amendments_path)
+    assert original_response.ok, original_response.text()
+    original_legal = original_response.json()
+    amendments = admin.get_by_role("region", name="Perubahan legalitas", exact=True)
+    amendments.get_by_role("button", name="Ubah data legalitas", exact=True).click()
+    amended_reference = number + "-amended"
+    amendment_reason = "SIMULASI koreksi nomor berdasarkan dokumen asli " + number
+    amendments.get_by_label("Nomor dokumen", exact=True).fill(amended_reference)
+    amendments.get_by_role("button", name="Simpan perubahan", exact=True).click()
+    expect(amendments.get_by_text("Isi alasan perubahan.", exact=True)).to_be_visible()
+    amendments.get_by_label("Alasan perubahan (wajib)", exact=True).fill(amendment_reason)
+    with admin.expect_response(lambda response: response.request.method == "POST" and response.url.endswith("/" + amendments_path)) as amended:
+        amendments.get_by_role("button", name="Simpan perubahan", exact=True).click()
+    assert amended.value.ok, amended.value.text()
+    expect(amendments.get_by_text("Perubahan legalitas tersimpan.", exact=True)).to_be_visible()
+    expect(amendments.get_by_text(amendment_reason, exact=True)).to_be_visible()
+    amendments.get_by_role("button", name="Perpanjang legalitas", exact=True).click()
+    expect(amendments.get_by_label("Nomor dokumen", exact=True)).to_have_value(amended_reference)
+    amendments.get_by_label("Tanggal terbit", exact=True).fill("2031-01-01")
+    amendments.get_by_label("Masa berlaku", exact=True).fill("2032-01-01")
+    renewal_reason = "SIMULASI perpanjangan berdasarkan dokumen terbaru " + number
+    amendments.get_by_label("Alasan perpanjangan (wajib)", exact=True).fill(renewal_reason)
+    with admin.expect_response(lambda response: response.request.method == "POST" and response.url.endswith("/" + amendments_path)) as renewed:
+        amendments.get_by_role("button", name="Simpan perpanjangan", exact=True).click()
+    assert renewed.value.ok, renewed.value.text()
+    expect(amendments.get_by_text(renewal_reason, exact=True)).to_be_visible()
+    admin.reload()
+    nav(admin, "Legalitas")
+    legal_register = admin.get_by_role("region", name="Pengurusan properti", exact=True)
+    legal_register.get_by_label("Cari", exact=True).fill(amended_reference)
+    legal_register.get_by_role("button", name=property_asset["name"] + " · " + property_asset["inventory_no"], exact=True).click()
+    amendments = admin.get_by_role("region", name="Perubahan legalitas", exact=True)
+    expect(amendments.get_by_text(amendment_reason, exact=True)).to_be_visible()
+    expect(amendments.get_by_text(renewal_reason, exact=True)).to_be_visible()
+    amendments.locator("summary").filter(has_text="Data awal yang dipertahankan").click()
+    expect(amendments.locator("details").get_by_text(number, exact=True)).to_be_visible()
+    amendments.get_by_role("button", name="Ubah data legalitas", exact=True).click()
+    expect(amendments.get_by_label("Nomor dokumen", exact=True)).to_have_value(amended_reference)
+    expect(amendments.get_by_label("Tanggal terbit", exact=True)).to_have_value("2031-01-01")
+    expect(amendments.get_by_label("Masa berlaku", exact=True)).to_have_value("2032-01-01")
+    amendments.get_by_role("button", name="Batal", exact=True).click()
+    persisted_legal_response = api.get(amendments_path)
+    assert persisted_legal_response.ok, persisted_legal_response.text()
+    persisted_legal = persisted_legal_response.json()
+    assert persisted_legal["original"] == original_legal["original"], persisted_legal
+    assert persisted_legal["revision"] == original_legal["revision"] + 2, persisted_legal
+    assert len(persisted_legal["history"]) == len(original_legal["history"]) + 2, persisted_legal
+    renewal, amendment = persisted_legal["history"][:2]
+    assert amendment["kind"] == "amendment" and amendment["reason"] == amendment_reason, amendment
+    assert amendment["before"]["reference"] == number and amendment["after"]["reference"] == amended_reference, amendment
+    assert renewal["kind"] == "renewal" and renewal["reason"] == renewal_reason, renewal
+    assert renewal["before"] == amendment["after"], renewal
+    assert renewal["after"]["issued_on"] == "2031-01-01" and renewal["after"]["expires_on"] == "2032-01-01", renewal
+    assert persisted_legal["current"]["reference"] == amended_reference, persisted_legal
+    admin.screenshot(path=out / "legal-amendment-renewal-persisted.png", animations="disabled")
+    print("Koreksi beralasan, perpanjangan dan riwayat legalitas setelah reload lulus.", flush=True)
     # A rejected bulk request must leave no partial draft for its unaffected member.
     candidate=api.get("assets",params={"q":number}).json()["items"]
     ids=[row["id"] for row in candidate if row["inventory_no"] in (number,number+"-late")]
@@ -350,6 +467,79 @@ with sync_playwright() as pw:
     coordinates.get_by_role("button", name="Gunakan lokasi perangkat", exact=True).click()
     expect(coordinates.get_by_text("Lokasi perangkat tidak diperoleh.", exact=False)).to_be_visible()
     admin.screenshot(path=out / "location-coordinates.png")
+
+    admin.get_by_role("button", name="Hierarki", exact=True).click()
+    admin.get_by_role("button", name="Tambah lokasi", exact=True).click()
+    metadata_form = admin.get_by_role("form", name="Tambah lokasi", exact=True)
+    metadata_name = "SIMULASI metadata " + number
+    metadata_fields = {
+        "Kode lokasi": number + "-meta",
+        "Nama lokasi (wajib)": metadata_name,
+        "Jenis lokasi": "Ruang arsip",
+        "Alamat": "SIMULASI alamat ruang arsip " + number,
+        "Catatan lokasi": "SIMULASI penyimpanan dokumen operasional",
+        "Latitude (−90 sampai 90)": "-1.2356",
+        "Longitude (−180 sampai 180)": "116.8012",
+        "Sumber koordinat": "SIMULASI survei browser",
+        "Akurasi pengukuran (meter)": "4.5",
+        "Tanggal dan waktu pengukuran": "2026-12-01T09:30",
+    }
+    for label, value in metadata_fields.items():
+        metadata_form.get_by_label(label, exact=True).fill(value)
+    choose_combo(metadata_form, "Unit bisnis (wajib)", scope_unit["name"])
+    choose_combo(metadata_form, "Departemen", scope_department["name"])
+    metadata_reason = "SIMULASI pencatatan lokasi dan hasil pengukuran " + number
+    metadata_form.get_by_label("Alasan pencatatan atau perubahan (wajib)", exact=True).fill(metadata_reason)
+    with admin.expect_response(lambda response: response.request.method == "POST" and response.url.endswith("/locations/metadata")) as metadata_created:
+        admin.get_by_role("button", name="Simpan lokasi", exact=True).click()
+    assert metadata_created.value.status == 201, metadata_created.value.text()
+    metadata_id = metadata_created.value.json()["id"]
+    metadata_form = admin.get_by_role("form", name="Edit metadata lokasi", exact=True)
+    expect(metadata_form.get_by_text("Lokasi tersimpan beserta riwayat perubahan.", exact=True)).to_be_visible()
+
+    def reopen_metadata():
+        admin.reload()
+        nav(admin, "Lokasi aset")
+        admin.get_by_label("Cari unit atau lokasi", exact=True).fill(metadata_name)
+        # The tree button includes the asset count after its location name.
+        admin.locator(".location-browser").get_by_role("button", name=re.compile("^" + re.escape(metadata_name) + r"\s*\d+$")).click()
+        admin.get_by_role("button", name="Ubah metadata lokasi", exact=True).click()
+        form = admin.get_by_role("form", name="Edit metadata lokasi", exact=True)
+        expect(form.get_by_label("Nama lokasi (wajib)", exact=True)).to_have_value(metadata_name)
+        return form
+
+    metadata_form = reopen_metadata()
+    for label, value in metadata_fields.items():
+        field_input = metadata_form.get_by_label(label, exact=True)
+        if label in ("Latitude (−90 sampai 90)", "Longitude (−180 sampai 180)", "Akurasi pengukuran (meter)"):
+            expect(field_input).to_have_value(re.compile(r"^" + re.escape(value) + r"0*$"))
+        elif label == "Tanggal dan waktu pengukuran":
+            expect(field_input).to_have_value(re.compile(r"^2026-12-01T09:30(?::00(?:\.000)?)?$"))
+        else:
+            expect(field_input).to_have_value(value)
+    expect(metadata_form.get_by_role("combobox", name="Unit bisnis (wajib)", exact=True)).to_have_value(scope_unit["name"])
+    expect(metadata_form.get_by_role("combobox", name="Departemen", exact=True)).to_have_value(scope_department["name"])
+    revised_notes = "SIMULASI lokasi diperiksa ulang setelah reload " + number
+    metadata_form.get_by_label("Catatan lokasi", exact=True).fill(revised_notes)
+    edit_reason = "SIMULASI pembaruan catatan setelah pemeriksaan " + number
+    metadata_form.get_by_label("Alasan pencatatan atau perubahan (wajib)", exact=True).fill(edit_reason)
+    with admin.expect_response(lambda response: response.request.method == "PUT" and response.url.endswith("/locations/" + metadata_id + "/metadata")) as metadata_updated:
+        metadata_form.get_by_role("button", name="Simpan lokasi", exact=True).click()
+    assert metadata_updated.value.ok, metadata_updated.value.text()
+    expect(metadata_form.get_by_text("Lokasi tersimpan beserta riwayat perubahan.", exact=True)).to_be_visible()
+    metadata_form = reopen_metadata()
+    expect(metadata_form.get_by_label("Catatan lokasi", exact=True)).to_have_value(revised_notes)
+    metadata_history = api.get("locations/" + metadata_id + "/metadata/history")
+    assert metadata_history.ok, metadata_history.text()
+    history = metadata_history.json()["items"]
+    assert len(history) == 2, history
+    assert history[0]["reason"] == edit_reason and history[1]["reason"] == metadata_reason, history
+    assert history[0]["before_values"]["notes"] == metadata_fields["Catatan lokasi"], history
+    assert history[0]["after_values"]["notes"] == revised_notes, history
+    assert history[0]["after_values"]["department_id"] == scope_department["id"], history
+    admin.screenshot(path=out / "location-metadata-persisted.png", animations="disabled")
+    admin.get_by_role("button", name="Kembali ke daftar lokasi", exact=True).click()
+    print("Metadata, koordinat dan catatan lokasi tersimpan dengan riwayat setelah reload lulus.", flush=True)
     nav(admin, "Perawatan")
     admin.get_by_role("tab",name="Kalender",exact=True).click()
     schedule = admin.get_by_role("region", name="Kalender pemeliharaan")

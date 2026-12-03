@@ -9,11 +9,12 @@ import (
 
 func (a app) canAccessReport(w http.ResponseWriter, r *http.Request) bool {
 	var owner string
-	if a.db.QueryRow(r.Context(), `SELECT reporter_id FROM damage_reports WHERE id=$1`, chi.URLParam(r, "id")).Scan(&owner) != nil {
+	var scoped bool
+	if a.db.QueryRow(r.Context(), `SELECT reporter_id,($2='admin' OR reporter_id=$3 OR ($2='staff' AND asset_id IS NOT NULL AND wbl_asset_allowed($3,asset_id,'asset_read'))) FROM damage_reports WHERE id=$1`, chi.URLParam(r, "id"), who(r).Role, who(r).ID).Scan(&owner, &scoped) != nil {
 		fail(w, 404, "Laporan tidak ditemukan")
 		return false
 	}
-	if who(r).Role == "reporter" && owner != who(r).ID {
+	if !scoped || (who(r).Role == "reporter" && owner != who(r).ID) {
 		fail(w, 403, "Akses ditolak")
 		return false
 	}

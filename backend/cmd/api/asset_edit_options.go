@@ -11,7 +11,7 @@ func (a app) assetEditOptions(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var data json.RawMessage
-	err := a.db.QueryRow(r.Context(), `SELECT jsonb_build_object('categories',(SELECT coalesce(jsonb_agg(jsonb_build_object('id',id,'name',name,'kind',kind) ORDER BY name),'[]') FROM categories),'subcategories',(SELECT coalesce(jsonb_agg(jsonb_build_object('id',id,'name',name,'category_id',category_id) ORDER BY name),'[]') FROM asset_subcategories),'people',(SELECT coalesce(jsonb_agg(jsonb_build_object('id',id,'name',full_name) ORDER BY full_name),'[]') FROM users WHERE active))`).Scan(&data)
+	err := a.db.QueryRow(r.Context(), `SELECT jsonb_build_object('departments',(SELECT coalesce(jsonb_agg(jsonb_build_object('id',id,'name',name,'unit_id',unit_id) ORDER BY name),'[]') FROM departments),'categories',(SELECT coalesce(jsonb_agg(jsonb_build_object('id',id,'name',name,'kind',kind) ORDER BY name),'[]') FROM categories),'subcategories',(SELECT coalesce(jsonb_agg(jsonb_build_object('id',id,'name',name,'category_id',category_id) ORDER BY name),'[]') FROM asset_subcategories),'people',(SELECT coalesce(jsonb_agg(jsonb_build_object('id',id,'name',full_name) ORDER BY full_name),'[]') FROM users WHERE active))`).Scan(&data)
 	if err != nil {
 		fail(w, 503, "Pilihan identitas aset belum tersedia")
 		return

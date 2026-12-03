@@ -19,7 +19,7 @@ export type Asset={
 };
 
 type Transfer={id:string;from:string;to:string;reason:string;actor:string;created_at:string};
-type Registration=Pick<Asset,'building'|'area'|'location_detail'|'custodian'|'purchase_cost'>&{serial_number:string};
+type Registration=Pick<Asset,'building'|'area'|'location_detail'|'custodian'|'purchase_cost'>&{serial_number:string;can_write?:boolean};
 
 const columns=[
  {key:'category',title:'Kategori'},
@@ -111,7 +111,7 @@ export function Inventory({preferenceKey,assets,units,unit,query,page,total,load
    {selectedIds.length>=2&&<button className="register-bulk" onClick={()=>onGroup(selectedIds)}>Siapkan disposal untuk {selectedIds.length} aset</button>}
    <Table style={{width:table.getTotalSize()+46,tableLayout:'fixed'}}>
     <TableHeader>{table.getHeaderGroups().map(group=><TableRow key={group.id}>
-      <TableHead style={{width:46}}><Checkbox aria-label="Pilih semua aset pada halaman ini" checked={table.getIsAllRowsSelected()} indeterminate={table.getIsSomeRowsSelected()} onCheckedChange={checked=>table.toggleAllRowsSelected(checked)}/></TableHead>
+      <TableHead style={{width:46}}><Checkbox disabled={loading} aria-label="Pilih semua aset pada halaman ini" checked={table.getIsAllRowsSelected()} indeterminate={table.getIsSomeRowsSelected()} onCheckedChange={checked=>table.toggleAllRowsSelected(checked)}/></TableHead>
       {group.headers.map(header=><TableHead key={header.id} style={{width:header.getSize(),position:'relative'}} aria-sort={sort===header.id?'ascending':sort==='-'+header.id?'descending':'none'}>
         <button onClick={()=>onSort(sort===header.id?'-'+header.id:header.id)}>{String(header.column.columnDef.header)} {sort===header.id?'↑':sort==='-'+header.id?'↓':''}</button>
         <span className="register-resizer" role="separator" aria-label={'Lebar '+header.column.columnDef.header} aria-orientation="vertical" aria-valuenow={header.getSize()} tabIndex={0}
@@ -121,10 +121,10 @@ export function Inventory({preferenceKey,assets,units,unit,query,page,total,load
           }}/>
       </TableHead>)}
     </TableRow>)}</TableHeader>
-    <TableBody>{table.getRowModel().rows.map(row=><TableRow key={row.id} onClick={()=>onOpen(row.original)}>
-      <TableCell onClick={event=>event.stopPropagation()}><Checkbox aria-label={'Pilih '+row.original.inventory_no} checked={row.getIsSelected()} onCheckedChange={checked=>row.toggleSelected(checked)}/></TableCell>
+    <TableBody>{table.getRowModel().rows.map(row=><TableRow key={row.id} onClick={()=>{if(!loading)onOpen(row.original)}}>
+      <TableCell onClick={event=>event.stopPropagation()}><Checkbox disabled={loading} aria-label={'Pilih '+row.original.inventory_no} checked={row.getIsSelected()} onCheckedChange={checked=>row.toggleSelected(checked)}/></TableCell>
       <th scope="row" className="register-pinned"><a className="inventory-asset" href={'/assets/'+row.original.id} onClick={e=>{e.stopPropagation();if(!e.ctrlKey&&!e.metaKey&&!e.shiftKey){e.preventDefault();onOpenPage(row.original)}}}>
-        <AssetThumbnail asset={row.original} getFile={getFile}/><span className="inventory-asset-name"><strong>{row.original.name}</strong><span className="mono">{row.original.inventory_no}</span></span></a><button className="inventory-preview" onClick={e=>{e.stopPropagation();onOpen(row.original)}} aria-label={'Pratinjau '+row.original.inventory_no}>Pratinjau</button></th>
+        <AssetThumbnail asset={row.original} getFile={getFile}/><span className="inventory-asset-name"><strong>{row.original.name}</strong><span className="mono">{row.original.inventory_no}</span></span></a><button disabled={loading} className="inventory-preview" onClick={e=>{e.stopPropagation();onOpen(row.original)}} aria-label={'Pratinjau '+row.original.inventory_no}>Pratinjau</button></th>
       {selected.map(col=><TableCell key={col.key} className={['purchase_cost','book_value'].includes(col.key)?'numeric tabular':''}>{value(row.original,col.key)}</TableCell>)}
     </TableRow>)}</TableBody>
    </Table>
@@ -190,7 +190,7 @@ export function AssetDetail({asset,record,photo,qr,busy,error,onClose,onEdit,onM
      <img src={qr} alt={'QR aset '+asset.inventory_no}/><a href={qr} download={asset.inventory_no+'-qr.png'}>Unduh label QR</a>
     </div></AccordionPanel></AccordionItem></Accordion>}
    </>}
-   <footer className="asset-detail-actions row-actions"><button onClick={onEdit}>Ubah data</button><button onClick={onMove}>Pindahkan aset</button><button onClick={onDocument}>Unggah dokumen</button><button className="danger" onClick={onArchive}>Ajukan disposal</button></footer>
+   <footer className="asset-detail-actions row-actions">{record?.can_write&&<><button onClick={onEdit}>Ubah data</button><button onClick={onMove}>Pindahkan aset</button><button onClick={onDocument}>Unggah dokumen</button></>}<button className="danger" onClick={onArchive}>Ajukan disposal</button></footer>
   </aside>
  </div>;
 }

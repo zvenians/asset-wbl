@@ -4,6 +4,16 @@
 
 Baseline: `224bec4`. Cabang kerja: `codex/enterprise-completion`. Status produk tetap belum selesai; catatan checkpoint lama di bawah dipertahankan sebagai bukti historis.
 
+### Checkpoint 4 Desember: organisasi, lokasi dan legalitas
+
+Migrasi 00049 menyimpan metadata lokasi, versi, alasan dan histori yang tidak dapat ditimpa. `GET /api/v1/locations/metadata/options`, `POST /api/v1/locations/metadata`, serta `GET/PUT /api/v1/locations/{id}/metadata` dan endpoint `/history` dibatasi administrator. Form lokasi memakai React Hook Form, Zod, Coss combobox dan guard perubahan belum disimpan. Pemilihan lokasi aset menerima hierarki fleksibel melalui LocationPicker; perpindahan tetap melalui workflow mutasi.
+
+Migrasi 00050 menambahkan snapshot asli dan perubahan legalitas berversi. `GET/POST /api/v1/legal/{id}/amendments` menerima koreksi atau perpanjangan dengan alasan, PIC aktif dan versi yang diharapkan. Dokumen terkait diperbarui dalam transaksi yang sama, tanpa menghapus versi file sebelumnya. Pengujian PostgreSQL mencakup konflik pembaruan dan histori yang dilindungi; Chromium telah menguji koreksi dan perpanjangan setelah refresh.
+
+Migrasi 00051 menambahkan grant unit/departemen yang berversi melalui `GET/POST /api/v1/admin/users/{id}/access-scopes`. Akun baru tidak memiliki grant otomatis. Grant pengguna lama dimigrasikan dengan penanda `legacy` untuk mempertahankan kewenangan sebelumnya; administrator harus meninjau dan mempersempit grant tersebut sesuai penugasan nyata. Capability operasional tidak memberi izin koreksi finansial atau persetujuan khusus. Pencabutan berlaku pada permintaan berikutnya meskipun sesi belum berakhir. Penugasan maintenance dan stock opname tetap memberi akses terbatas sesuai workflow. Dokumen bersama hanya dapat dibaca bila seluruh aset terkait berada dalam cakupan; dokumen sensitif tetap dibatasi administrator.
+
+Build React/Vue berhasil. Semua migrasi 00001–00051 berhasil pada cluster PostgreSQL 17 pengujian terpisah. `go test ./... -p 1 -count=1` dengan `DISPOSAL_TEST_DATABASE_URL` pada database baru berhasil, bukan hasil pengujian yang melewati integrasi. CI kini menjalankan semua tes database, menggantikan pemilihan beberapa tes lama. Chromium sudah membuktikan ledger izin, stock opname, rekonsiliasi, legalitas dan login kedua portal. Uji seluruh modul menemukan overflow select berisi nama unit/departemen panjang pada 390 px; lebar kontrol sudah dibatasi dan pengujian ulang masih berlangsung. Firefox/WebKit untuk perubahan baru, preview privat dan Delivery Gate keseluruhan belum dinyatakan lulus. Tidak ada migrasi perusahaan atau posting Accounting resmi.
+
 Implementasi yang benar-benar dipakai:
 
 | Referensi / dependency | Pemakaian di aplikasi | Lisensi |

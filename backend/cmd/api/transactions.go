@@ -25,6 +25,9 @@ func (a app) assetTransfers(w http.ResponseWriter, r *http.Request) {
 	if !staff(w, r) {
 		return
 	}
+	if !a.assetAllowed(w, r, chi.URLParam(r, "id"), "asset_read") {
+		return
+	}
 	rows, err := a.db.Query(r.Context(), `
  SELECT t.id,coalesce(concat_ws(' / ',origin_parent.name,origin.name),''),concat_ws(' / ',target_parent.name,target.name),
  t.reason,u.full_name,t.created_at

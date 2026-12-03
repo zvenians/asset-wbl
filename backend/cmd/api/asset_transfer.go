@@ -13,6 +13,9 @@ func (a app) transferAsset(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	id := chi.URLParam(r, "id")
+	if !a.assetAllowed(w, r, id, "asset_write") {
+		return
+	}
 	if !disposalUUID.MatchString(id) {
 		fail(w, 404, "Aset tidak ditemukan")
 		return
@@ -59,6 +62,16 @@ func (a app) transferAsset(w http.ResponseWriter, r *http.Request) {
 		fail(w, 422, "Unit bisnis tujuan harus sesuai dengan unit pada hierarki lokasi. Konfirmasikan unit untuk mutasi lintas unit")
 		return
 	}
+	var locationDepartment *string
+	var locationGranted bool
+	if tx.QueryRow(r.Context(), effectiveLocationDepartmentSQL, input.Location).Scan(&locationDepartment) != nil {
+		fail(w, 422, "Lokasi tujuan tidak ditemukan")
+		return
+	}
+	if locationDepartment != nil && (tx.QueryRow(r.Context(), `SELECT wbl_scope_granted($1,$2,$3,'asset_write')`, who(r).ID, targetUnit, *locationDepartment).Scan(&locationGranted) != nil || !locationGranted) {
+		fail(w, 403, "Departemen lokasi tujuan berada di luar kewenangan Anda")
+		return
+	}
 	targetDepartment := oldDepartment
 	if targetUnit != oldUnit {
 		targetDepartment = nil
@@ -76,6 +89,11 @@ func (a app) transferAsset(w http.ResponseWriter, r *http.Request) {
 			fail(w, 422, "Departemen tidak berada pada unit bisnis tujuan")
 			return
 		}
+	}
+	var targetGranted bool
+	if tx.QueryRow(r.Context(), `SELECT wbl_scope_granted($1,$2,$3,'asset_write')`, who(r).ID, targetUnit, targetDepartment).Scan(&targetGranted) != nil || !targetGranted {
+		fail(w, 403, "Unit/departemen tujuan berada di luar kewenangan mutasi Anda")
+		return
 	}
 	sameDepartment := (oldDepartment == nil && targetDepartment == nil) || (oldDepartment != nil && targetDepartment != nil && *oldDepartment == *targetDepartment)
 	if oldLocation != nil && *oldLocation == input.Location && oldUnit == targetUnit && sameDepartment {

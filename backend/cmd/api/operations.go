@@ -9,9 +9,12 @@ import (
 )
 
 func registerOperations(r chi.Router, a app) {
+	registerAccessScopes(r, a)
 	registerDisposals(r, a)
 	registerVerification(r, a)
 	registerLegal(r, a)
+	registerLegalAmendments(r, a)
+	registerLocationMetadata(r, a)
 	r.Get("/api/v1/admin/responsibilities", a.responsibilities)
 	r.Post("/api/v1/admin/responsibilities", a.responsibilities)
 	r.Get("/api/v1/reports/export/{kind}/{format}", a.exportReport)
@@ -101,7 +104,7 @@ func (a app) reporterAssets(w http.ResponseWriter, r *http.Request) {
 		respond(w, 200, []any{})
 		return
 	}
-	rows, err := a.db.Query(r.Context(), `SELECT a.id,a.inventory_no,a.name,coalesce(l.name,'') FROM assets a LEFT JOIN locations l ON l.id=a.location_id WHERE a.archived_at IS NULL AND (a.inventory_no ILIKE '%'||$1||'%' OR a.name ILIKE '%'||$1||'%') ORDER BY a.inventory_no LIMIT 20`, q)
+	rows, err := a.db.Query(r.Context(), `SELECT a.id,a.inventory_no,a.name,coalesce(l.name,'') FROM assets a LEFT JOIN locations l ON l.id=a.location_id WHERE a.archived_at IS NULL AND wbl_asset_allowed($2,a.id,'asset_report') AND (a.inventory_no ILIKE '%'||$1||'%' OR a.name ILIKE '%'||$1||'%') ORDER BY a.inventory_no LIMIT 20`, q, who(r).ID)
 	if err != nil {
 		fail(w, 500, "Pencarian gagal")
 		return
@@ -121,7 +124,7 @@ func (a app) plans(w http.ResponseWriter, r *http.Request) {
 	if !staff(w, r) {
 		return
 	}
-	rows, err := a.db.Query(r.Context(), `SELECT p.id,a.name,p.title,p.next_due,p.active FROM maintenance_plans p JOIN assets a ON a.id=p.asset_id ORDER BY p.next_due LIMIT 100`)
+	rows, err := a.db.Query(r.Context(), `SELECT p.id,a.name,p.title,p.next_due,p.active FROM maintenance_plans p JOIN assets a ON a.id=p.asset_id WHERE wbl_asset_allowed($1,a.id,'asset_read') ORDER BY p.next_due LIMIT 100`, who(r).ID)
 	if err != nil {
 		fail(w, 500, "Gagal memuat rencana")
 		return
@@ -210,6 +213,17 @@ func (a app) reviewReport(w http.ResponseWriter, r *http.Request) {
 	}
 	if input.AssetID != nil {
 		assetID = input.AssetID
+	}
+	if assetID != nil {
+		var granted bool
+		if tx.QueryRow(r.Context(), `SELECT wbl_asset_allowed($1,$2,'asset_read')`, who(r).ID, *assetID).Scan(&granted) != nil || !granted {
+			fail(w, 404, "Aset laporan berada di luar cakupan Anda")
+			return
+		}
+	}
+	if assetID == nil && who(r).Role != "admin" && reporterID != who(r).ID {
+		fail(w, 404, "Laporan belum memiliki aset dalam lingkup Anda")
+		return
 	}
 	if input.Accept && incidentType == "unclassified" {
 		if input.IncidentType != "damage" && input.IncidentType != "loss" && input.IncidentType != "other" {
@@ -441,7 +455,7 @@ func (a app) documents(w http.ResponseWriter, r *http.Request) {
 	if !staff(w, r) {
 		return
 	}
-	rows, err := a.db.Query(r.Context(), `SELECT id,coalesce(number,''),title,category,coalesce(expires_on::text,'') FROM documents WHERE sensitivity='internal' OR $1='admin' ORDER BY created_at DESC LIMIT 100`, who(r).Role)
+	rows, err := a.db.Query(r.Context(), `SELECT id,coalesce(number,''),title,category,coalesce(expires_on::text,'') FROM documents WHERE (sensitivity='internal' OR $1='admin') AND wbl_document_allowed($2,id,'asset_read') ORDER BY created_at DESC LIMIT 100`, who(r).Role, who(r).ID)
 	if err != nil {
 		fail(w, 500, "Gagal memuat dokumen")
 		return

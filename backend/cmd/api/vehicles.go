@@ -16,6 +16,9 @@ func (a app) registerVehicle(w http.ResponseWriter, r *http.Request) {
 	if !staff(w, r) {
 		return
 	}
+	if !a.assetAllowed(w, r, chi.URLParam(r, "id"), "asset_write") {
+		return
+	}
 	var input struct {
 		Plate string `json:"plate_no"`
 	}
@@ -53,6 +56,9 @@ func (a app) registerVehicle(w http.ResponseWriter, r *http.Request) {
 
 func (a app) vehicleRenewals(w http.ResponseWriter, r *http.Request) {
 	if !staff(w, r) {
+		return
+	}
+	if !a.assetAllowed(w, r, chi.URLParam(r, "id"), "asset_read") {
 		return
 	}
 	id := chi.URLParam(r, "id")
@@ -98,6 +104,9 @@ func vehicleDate(t *time.Time) any {
 
 func (a app) createVehicleRenewal(w http.ResponseWriter, r *http.Request) {
 	if !staff(w, r) {
+		return
+	}
+	if !a.assetAllowed(w, r, chi.URLParam(r, "id"), "asset_write") {
 		return
 	}
 	id := chi.URLParam(r, "id")

@@ -57,6 +57,9 @@ func (a app) createMaintenanceRequest(w http.ResponseWriter, r *http.Request) {
 		}
 		checklist = append(checklist, map[string]any{"label": item, "checked": false})
 	}
+	if !a.assetAllowed(w, r, input.Asset, "asset_read") {
+		return
+	}
 	encoded, _ := json.Marshal(checklist)
 	tx, err := a.db.Begin(r.Context())
 	if err != nil {

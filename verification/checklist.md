@@ -4,6 +4,10 @@
 
 Baseline `224bec4`; perubahan masih terisolasi pada `codex/enterprise-completion`. Belum merupakan sertifikasi delivery gate atau rilis produksi.
 
+Checkpoint 4 Desember 2026: baseline cabang `d25a8fb`, run [47169042422](https://github.com/zvenians/asset-wbl/actions/runs/47169042422), lulus semua job termasuk tiga browser dan migrasi 00048. Rekonsiliasi 00047 serta persetujuan sebelum aktivasi jadwal berulang sudah tercakup. Main dan database perusahaan tidak diubah.
+
+Perubahan lokal berikutnya: metadata lokasi berversi (00049), koreksi/perpanjangan legalitas dengan snapshot dan alasan (00050), serta scope aset/dokumen berdasarkan unit dan departemen (00051). Seluruh migrasi maju berhasil pada cluster PostgreSQL 17 terpisah di laptop. `go test ./... -p 1 -count=1` dengan database baru lulus; pengujian mencakup pencabutan scope pada sesi aktif, dokumen yang ditautkan ke beberapa aset dan histori izin yang tidak dapat ditimpa. Build React/Vue lulus. Uji Chromium telah membuktikan scope, stock opname, rekonsiliasi dan perubahan legalitas setelah refresh; rangkaian penuh serta Firefox/WebKit perubahan baru belum dinyatakan lulus. Anti-Slop Delivery Gate seluruh produk tetap terbuka.
+
 Checkpoint stock opname: [47130135042](https://github.com/zvenians/asset-wbl/actions/runs/47130135042), commit `68b0e97`, lulus backend, React/Vue, migrasi 00046, PostgreSQL dan tiga browser. Tim tambahan, pencabutan akses, konflik dua penyimpan, histori dua versi dan progres lokasi telah diuji. Rekonsiliasi dengan persetujuan independen/migrasi 00047 sudah diimplementasikan; bukti PostgreSQL/browser masih menunggu run berikutnya.
 
 Checkpoint berikutnya: [47124433558](https://github.com/zvenians/asset-wbl/actions/runs/47124433558), commit `2eb9d17`, lulus semua job (backend, frontend React/Vue, PostgreSQL, migrasi 00045, Chromium/Firefox/WebKit). Scope/rincian maintenance, hasil inspeksi, template berulang dan guard navigasi dirty form kini memiliki bukti integrasi. Pusat laporan sebelas jenis sedang ditambahkan; pengujiannya belum dinyatakan lulus.

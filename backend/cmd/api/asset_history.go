@@ -16,6 +16,9 @@ func (a app) assetHistory(w http.ResponseWriter, r *http.Request) {
 		fail(w, 404, "Aset tidak ditemukan")
 		return
 	}
+	if !a.assetAllowed(w, r, id, "asset_read") {
+		return
+	}
 	page, _ := strconv.Atoi(r.URL.Query().Get("page"))
 	if page < 1 {
 		page = 1
@@ -29,7 +32,7 @@ func (a app) assetHistory(w http.ResponseWriter, r *http.Request) {
 	args := []any{id, who(r).Role, who(r).ID, (page - 1) * 25}
 	switch kind {
 	case "documents":
-		source = `SELECT d.id,d.title,d.category AS kind,d.created_at AS at,u.full_name AS actor,d.department AS detail FROM asset_documents ad JOIN documents d ON d.id=ad.document_id LEFT JOIN users u ON u.id=d.pic_id WHERE ad.asset_id=$1 AND d.archived_at IS NULL AND ($2='admin' OR d.sensitivity='internal') AND $3::uuid IS NOT NULL`
+		source = `SELECT d.id,d.title,d.category AS kind,d.created_at AS at,u.full_name AS actor,d.department AS detail FROM asset_documents ad JOIN documents d ON d.id=ad.document_id LEFT JOIN users u ON u.id=d.pic_id WHERE ad.asset_id=$1 AND d.archived_at IS NULL AND ($2='admin' OR d.sensitivity='internal') AND wbl_document_allowed($3,d.id,'asset_read')`
 	case "verification":
 		source = `SELECT i.id,s.name AS title,coalesce(i.result,'Belum diperiksa') AS kind,coalesce(i.verified_at,s.created_at) AS at,u.full_name AS actor,concat_ws(' · ',i.actual_location,i.actual_condition,i.notes) AS detail FROM verification_items i JOIN verification_sessions s ON s.id=i.session_id LEFT JOIN users u ON u.id=i.verified_by WHERE i.asset_id=$1 AND ($2='admin' OR wbl_verification_assigned($3,s.id))`
 	case "revaluation":

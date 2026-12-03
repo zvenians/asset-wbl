@@ -81,8 +81,8 @@ func (a app) documentArchive(w http.ResponseWriter, r *http.Request) {
 	AND ($4='' OR d.category=$4) AND ($5='' OR to_char(` + uploadedAt + ` AT TIME ZONE 'Asia/Makassar','YYYY-MM')=$5)
 	AND ($6='' OR to_char(` + uploadedAt + ` AT TIME ZONE 'Asia/Makassar','YYYY')=$6)
 	AND ($7='' OR (` + uploadedAt + ` AT TIME ZONE 'Asia/Makassar')::date>=nullif($7,'')::date)
-	AND ($8='' OR (` + uploadedAt + ` AT TIME ZONE 'Asia/Makassar')::date<=nullif($8,'')::date)`
-	args := []any{who(r).Role, search, department, category, month, year, from, to}
+	AND ($8='' OR (` + uploadedAt + ` AT TIME ZONE 'Asia/Makassar')::date<=nullif($8,'')::date) AND wbl_document_allowed($9,d.id,'asset_read')`
+	args := []any{who(r).Role, search, department, category, month, year, from, to, who(r).ID}
 	var total int
 	if err := a.db.QueryRow(r.Context(), `SELECT count(*)`+filter, args...).Scan(&total); err != nil {
 		fail(w, 503, "Arsip belum bisa dimuat")
@@ -90,13 +90,13 @@ func (a app) documentArchive(w http.ResponseWriter, r *http.Request) {
 	}
 	rows, err := a.db.Query(r.Context(), `SELECT d.id,d.title,d.category,d.department,d.upload_time,
  coalesce(v.filename,''),coalesce(v.mime_type,''),coalesce(v.size_bytes,0),coalesce(v.version_no,0),coalesce(u.full_name,'Pengguna tidak tersedia'),
- coalesce(first_u.full_name,'Pengguna tidak tersedia'),v.created_at,(d.pic_id=$11::uuid OR $1='admin')
- FROM (`+`SELECT d.*,`+uploadedAt+` AS upload_time`+filter+` ORDER BY `+column+` `+direction+`,d.id LIMIT $9 OFFSET $10) d
+ coalesce(first_u.full_name,'Pengguna tidak tersedia'),v.created_at,((d.pic_id=$9::uuid OR $1='admin') AND wbl_document_allowed($9,d.id,'asset_write'))
+ FROM (`+`SELECT d.*,`+uploadedAt+` AS upload_time`+filter+` ORDER BY `+column+` `+direction+`,d.id LIMIT $10 OFFSET $11) d
  LEFT JOIN LATERAL (SELECT * FROM document_versions WHERE document_id=d.id ORDER BY version_no DESC LIMIT 1) v ON true
  LEFT JOIN users u ON u.id=coalesce(v.uploaded_by,d.pic_id)
  LEFT JOIN LATERAL (SELECT uploaded_by FROM document_versions WHERE document_id=d.id ORDER BY version_no LIMIT 1) first_v ON true
  LEFT JOIN users first_u ON first_u.id=coalesce(first_v.uploaded_by,d.pic_id)
- ORDER BY d.`+column+` `+direction+`,d.id`, append(args, size, (page-1)*size, who(r).ID)...)
+ ORDER BY d.`+column+` `+direction+`,d.id`, append(args, size, (page-1)*size)...)
 	if err != nil {
 		fail(w, 503, "Arsip belum bisa dimuat")
 		return
@@ -121,7 +121,7 @@ func (a app) documentArchive(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	rows.Close()
-	folderRows, err := a.db.Query(r.Context(), `WITH stamped AS (SELECT d.*,`+uploadedAt+` AS upload_time FROM documents d) SELECT to_char(upload_time AT TIME ZONE 'Asia/Makassar','YYYY-MM'),count(*) FROM stamped WHERE archived_at IS NULL AND (sensitivity='internal' OR $1='admin') GROUP BY 1 ORDER BY 1 DESC`, who(r).Role)
+	folderRows, err := a.db.Query(r.Context(), `WITH stamped AS (SELECT d.*,`+uploadedAt+` AS upload_time FROM documents d) SELECT to_char(upload_time AT TIME ZONE 'Asia/Makassar','YYYY-MM'),count(*) FROM stamped WHERE archived_at IS NULL AND (sensitivity='internal' OR $1='admin') AND wbl_document_allowed($2,id,'asset_read') GROUP BY 1 ORDER BY 1 DESC`, who(r).Role, who(r).ID)
 	if err != nil {
 		fail(w, 503, "Folder arsip belum bisa dimuat")
 		return
@@ -142,7 +142,7 @@ func (a app) documentArchive(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	folderRows.Close()
-	categoryRows, err := a.db.Query(r.Context(), `SELECT DISTINCT category FROM documents WHERE archived_at IS NULL AND (sensitivity='internal' OR $1='admin') ORDER BY category`, who(r).Role)
+	categoryRows, err := a.db.Query(r.Context(), `SELECT DISTINCT category FROM documents WHERE archived_at IS NULL AND (sensitivity='internal' OR $1='admin') AND wbl_document_allowed($2,id,'asset_read') ORDER BY category`, who(r).Role, who(r).ID)
 	if err != nil {
 		fail(w, 503, "Jenis dokumen belum tersedia")
 		return

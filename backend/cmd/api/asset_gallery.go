@@ -13,6 +13,9 @@ func (a app) assetGallery(w http.ResponseWriter, r *http.Request) {
 	if !staff(w, r) {
 		return
 	}
+	if !a.assetAllowed(w, r, chi.URLParam(r, "id"), "asset_read") {
+		return
+	}
 	id := chi.URLParam(r, "id")
 	if !disposalUUID.MatchString(id) {
 		fail(w, 404, "Aset tidak ditemukan")
@@ -44,6 +47,9 @@ func (a app) assetGallery(w http.ResponseWriter, r *http.Request) {
 
 func (a app) uploadAssetGallery(w http.ResponseWriter, r *http.Request) {
 	if !staff(w, r) {
+		return
+	}
+	if !a.assetAllowed(w, r, chi.URLParam(r, "id"), "asset_write") {
 		return
 	}
 	id := chi.URLParam(r, "id")
@@ -126,6 +132,9 @@ func (a app) assetGalleryFile(w http.ResponseWriter, r *http.Request) {
 	if !staff(w, r) {
 		return
 	}
+	if !a.assetAllowed(w, r, chi.URLParam(r, "id"), "asset_read") {
+		return
+	}
 	id, photo := chi.URLParam(r, "id"), chi.URLParam(r, "photoId")
 	if !disposalUUID.MatchString(id) || !disposalUUID.MatchString(photo) {
 		fail(w, 404, "Foto tidak ditemukan")
@@ -149,6 +158,9 @@ func (a app) assetGalleryFile(w http.ResponseWriter, r *http.Request) {
 
 func (a app) changeAssetGallery(w http.ResponseWriter, r *http.Request) {
 	if !staff(w, r) {
+		return
+	}
+	if !a.assetAllowed(w, r, chi.URLParam(r, "id"), "asset_write") {
 		return
 	}
 	id, photo := chi.URLParam(r, "id"), chi.URLParam(r, "photoId")

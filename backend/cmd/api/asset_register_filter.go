@@ -13,7 +13,7 @@ const assetRegisterWhere = ` WHERE a.archived_at IS NULL AND ($1='' OR concat_ws
  AND ($3='' OR a.location_id IN (WITH RECURSIVE tree(id) AS(SELECT nullif($3,'')::uuid UNION SELECT child.id FROM locations child JOIN tree ON child.parent_id=tree.id) SELECT id FROM tree))
  AND ($4='' OR b.name=$4) AND ($5='' OR a.category_id=nullif($5,'')::uuid) AND ($6='' OR a.department_id=nullif($6,'')::uuid)
  AND ($7='' OR a.condition=$7) AND ($8='' OR a.usage_status=$8)
- AND ($9='' OR a.acquired_on>=nullif($9,'')::date) AND ($10='' OR a.acquired_on<=nullif($10,'')::date)`
+ AND ($9='' OR a.acquired_on>=nullif($9,'')::date) AND ($10='' OR a.acquired_on<=nullif($10,'')::date) AND wbl_asset_allowed($11,a.id,'asset_read')`
 
 type assetRegisterFilters struct {
 	Args       []any
@@ -78,6 +78,6 @@ func parseAssetRegister(w http.ResponseWriter, r *http.Request) (assetRegisterFi
 			result.Order = column + " DESC"
 		}
 	}
-	result.Args = []any{q.Get("q"), q.Get("kind"), q.Get("location_id"), q.Get("unit"), q.Get("category_id"), q.Get("department_id"), q.Get("condition"), q.Get("usage_status"), q.Get("from"), q.Get("to")}
+	result.Args = []any{q.Get("q"), q.Get("kind"), q.Get("location_id"), q.Get("unit"), q.Get("category_id"), q.Get("department_id"), q.Get("condition"), q.Get("usage_status"), q.Get("from"), q.Get("to"), who(r).ID}
 	return result, true
 }

@@ -45,7 +45,7 @@ func TestVerificationTeamAndObservationHistory(t *testing.T) {
 	}
 	tokens := map[string]string{}
 	for _, user := range []string{admin, staff, reporter, extra} {
-		token := "verification-team-" + user
+		token := "verification-team-" + user + "-" + asset
 		sum := sha256.Sum256([]byte(token))
 		if _, err = db.Exec(ctx, `INSERT INTO sessions(token_hash,user_id,expires_at) VALUES($1,$2,now()+interval '1 hour')`, hex.EncodeToString(sum[:]), user); err != nil {
 			t.Fatal(err)

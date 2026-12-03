@@ -118,7 +118,7 @@ func TestDisposalLifecycle(t *testing.T) {
 	check(assetStatus, http.StatusOK, "operational edit loads current record version")
 	subcategoryStatus, _ := call(tokens["staff"], "POST", "/api/v1/master/asset-subcategories", map[string]any{"category_id": assetProfile["category_id"], "name": "Subkategori pengujian"})
 	check(subcategoryStatus, http.StatusForbidden, "staff cannot create classification master")
-	subcategoryStatus, subcategory := call(tokens["admin"], "POST", "/api/v1/master/asset-subcategories", map[string]any{"category_id": assetProfile["category_id"], "name": "Subkategori pengujian"})
+	subcategoryStatus, subcategory := call(tokens["admin"], "POST", "/api/v1/master/asset-subcategories", map[string]any{"category_id": assetProfile["category_id"], "name": "Subkategori pengujian " + asset})
 	check(subcategoryStatus, http.StatusCreated, "admin creates subcategory under actual parent")
 	operationalInput := map[string]any{"name": assetProfile["name"], "condition": assetProfile["condition"], "usage_status": assetProfile["usage_status"], "category_id": assetProfile["category_id"], "subcategory_id": subcategory["id"], "assigned_user_id": staff, "brand": "Simulasi", "model": "MODEL-01", "expected_updated_at": assetProfile["updated_at"]}
 	assetStatus, updatedAsset := call(tokens["staff"], "PUT", "/api/v1/assets/"+asset, operationalInput)
@@ -294,15 +294,15 @@ func TestDisposalLifecycle(t *testing.T) {
 		t.Fatal(err)
 	}
 	workRoute := "/api/v1/maintenance/work-orders/" + maintenanceOrder
-	if _, err = db.Exec(context.Background(), `INSERT INTO work_orders(asset_id,plan_id,title,status,requested_by) SELECT $1,$2,'Pagination simulasi '||n,'menunggu_persetujuan',$3 FROM generate_series(1,230)n`, asset, maintenancePlan, staff); err != nil {
+	if _, err = db.Exec(context.Background(), `INSERT INTO work_orders(asset_id,plan_id,title,status,requested_by) SELECT $1,$2,'Pagination simulasi '||$4::text||' '||n,'menunggu_persetujuan',$3 FROM generate_series(1,230)n`, asset, maintenancePlan, staff, asset); err != nil {
 		t.Fatal(err)
 	}
-	registerStatus, registerPage := call(tokens["admin"], "GET", "/api/v1/registers/maintenance?q=Pagination%20simulasi&page_size=100&page=3", nil)
+	registerStatus, registerPage := call(tokens["admin"], "GET", "/api/v1/registers/maintenance?q=Pagination%20simulasi%20"+asset+"&page_size=100&page=3", nil)
 	check(registerStatus, http.StatusOK, "server register beyond legacy 200-record cap")
 	if registerPage["total"] != float64(230) || len(registerPage["items"].([]any)) != 30 {
 		t.Fatal("server pagination truncated or miscounted", registerPage)
 	}
-	exportRequest := httptest.NewRequest("GET", "/api/v1/registers/maintenance?q=Pagination%20simulasi&format=xlsx", nil)
+	exportRequest := httptest.NewRequest("GET", "/api/v1/registers/maintenance?q=Pagination%20simulasi%20"+asset+"&format=xlsx", nil)
 	exportRequest.Header.Set("Authorization", "Bearer "+tokens["admin"])
 	exportResponse := httptest.NewRecorder()
 	handler.ServeHTTP(exportResponse, exportRequest)
@@ -460,7 +460,7 @@ func TestDisposalLifecycle(t *testing.T) {
 	}
 	maintenanceStatus, _ = call(tokens["staff"], "PATCH", workRoute, map[string]any{"status": "verifikasi", "diagnosis": "Sudah diperiksa", "action_taken": "Pembersihan filter", "test_results": "Aliran lancar"})
 	check(maintenanceStatus, http.StatusUnprocessableEntity, "unchecked inspection cannot be submitted")
-	costInput := map[string]any{"kind": "material", "stage": "actual", "description": "Material pemeriksaan integrasi", "unit": "liter", "quantity": "1.125", "unit_price": "12000.50", "request_key": "b7b0a9c9-1200-4000-8000-000000000037"}
+	costInput := map[string]any{"kind": "material", "stage": "actual", "description": "Material pemeriksaan integrasi", "unit": "liter", "quantity": "1.125", "unit_price": "12000.50", "request_key": asset}
 	maintenanceStatus, _ = call(tokens["admin"], "POST", workRoute+"/costs", costInput)
 	check(maintenanceStatus, http.StatusForbidden, "approver cannot record technician actual costs")
 	maintenanceStatus, costResult := call(tokens["staff"], "POST", workRoute+"/costs", costInput)

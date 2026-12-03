@@ -41,7 +41,7 @@ func (a app) exportAssets(w http.ResponseWriter, r *http.Request) {
 	if ids == nil {
 		ids = []string{}
 	}
-	rows, err := a.db.Query(r.Context(), `SELECT a.inventory_no,a.name,c.name,b.name,a.condition,a.usage_status`+assetRegisterFrom+assetRegisterWhere+` AND (cardinality($11::uuid[])=0 OR a.id=ANY($11::uuid[])) ORDER BY `+filters.Order+` NULLS LAST,a.id`, append(filters.Args, ids)...)
+	rows, err := a.db.Query(r.Context(), `SELECT a.inventory_no,a.name,c.name,b.name,a.condition,a.usage_status`+assetRegisterFrom+assetRegisterWhere+` AND (cardinality($12::uuid[])=0 OR a.id=ANY($12::uuid[])) ORDER BY `+filters.Order+` NULLS LAST,a.id`, append(filters.Args, ids)...)
 	if err != nil {
 		fail(w, 503, "Data ekspor belum tersedia")
 		return
@@ -161,7 +161,7 @@ func (a app) importAssets(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	cr.Close()
-	ur, err := a.db.Query(r.Context(), `SELECT name,id FROM business_units`)
+	ur, err := a.db.Query(r.Context(), `SELECT name,id FROM business_units WHERE wbl_scope_granted($1,id,NULL,'asset_write')`, who(r).ID)
 	if err != nil {
 		fail(w, 500, "Unit gagal dimuat")
 		return

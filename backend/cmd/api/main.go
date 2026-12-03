@@ -208,6 +208,7 @@ func (a app) master(w http.ResponseWriter, r *http.Request) {
 	}
 	kind := chi.URLParam(r, "kind")
 	var sql string
+	var args []any
 	switch kind {
 	case "categories":
 		sql = "SELECT id,name,kind FROM categories ORDER BY name"
@@ -220,12 +221,13 @@ func (a app) master(w http.ResponseWriter, r *http.Request) {
 	case "usage-status":
 		sql = "SELECT DISTINCT usage_status,replace(usage_status,'_',' '),'' FROM assets ORDER BY 1"
 	case "locations":
-		sql = "SELECT id,name,'' FROM locations ORDER BY name"
+		sql = "SELECT id,name,'' FROM locations WHERE wbl_location_allowed($1,id) ORDER BY name"
+		args = []any{who(r).ID}
 	default:
 		fail(w, 404, "Master tidak ditemukan")
 		return
 	}
-	rows, err := a.db.Query(r.Context(), sql)
+	rows, err := a.db.Query(r.Context(), sql, args...)
 	if err != nil {
 		fail(w, 500, "Gagal memuat master")
 		return
@@ -242,7 +244,7 @@ func (a app) master(w http.ResponseWriter, r *http.Request) {
 }
 func (a app) reports(w http.ResponseWriter, r *http.Request) {
 	id := who(r)
-	rows, err := a.db.Query(r.Context(), "SELECT id,asset_id,description,location_text,urgency,status,created_at,incident_type,EXISTS(SELECT 1 FROM report_photos p WHERE p.report_id=r.id) FROM damage_reports r WHERE $1<>'reporter' OR reporter_id=$2 ORDER BY created_at DESC LIMIT 100", id.Role, id.ID)
+	rows, err := a.db.Query(r.Context(), "SELECT id,asset_id,description,location_text,urgency,status,created_at,incident_type,EXISTS(SELECT 1 FROM report_photos p WHERE p.report_id=r.id) FROM damage_reports r WHERE reporter_id=$2 OR ($1<>'reporter' AND (r.asset_id IS NOT NULL AND wbl_asset_allowed($2,r.asset_id,'asset_read'))) OR $1='admin' ORDER BY created_at DESC LIMIT 100", id.Role, id.ID)
 	if err != nil {
 		fail(w, 500, "Gagal memuat laporan")
 		return
@@ -288,6 +290,9 @@ func (a app) createReport(w http.ResponseWriter, r *http.Request) {
 	}
 	if q.Urgency != "rendah" && q.Urgency != "sedang" && q.Urgency != "tinggi" {
 		fail(w, 422, "Urgensi tidak valid")
+		return
+	}
+	if q.AssetID != nil && !a.assetAllowed(w, r, *q.AssetID, "asset_report") {
 		return
 	}
 	var id string
