@@ -7,6 +7,7 @@
 .maintenance-request select,.maintenance-record select{min-height:38px;border:1px solid var(--border,#e3e3ea);border-radius:8px;padding:8px;background:#fff;width:100%;max-width:100%}
 .maintenance-request textarea{width:100%;padding:10px;border:1px solid var(--border,#e3e3ea);border-radius:8px;resize:vertical;min-height:100px}
 .maintenance-request footer{display:flex;align-items:center;justify-content:space-between;gap:16px;margin-top:24px;padding-top:16px;border-top:1px solid var(--border,#e3e3ea)}
+.maintenance-request .maintenance-scope-fields{margin:24px 0 0;padding:20px 0 0;border:0;border-top:1px solid var(--color-line);min-width:0}.maintenance-scope-fields legend{font-size:16px;font-weight:500;padding:0 12px 0 0}.maintenance-record .record-facts dd{white-space:pre-wrap;overflow-wrap:anywhere}
 .maintenance-record table{width:100%;border-collapse:collapse;text-align:left;font-size:13px;white-space:nowrap}
 .maintenance-record th,.maintenance-record td{padding:12px;border-bottom:1px solid var(--border,#e3e3ea)}
 .maintenance-record th{background:#f4f4f6;font-weight:500;position:sticky;top:0}

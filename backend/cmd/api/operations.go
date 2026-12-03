@@ -264,15 +264,16 @@ func (a app) updateWorkOrder(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var input struct {
-		Status      string             `json:"status"`
-		Diagnosis   string             `json:"diagnosis"`
-		Action      string             `json:"action_taken"`
-		RootCause   string             `json:"root_cause"`
-		TestResults string             `json:"test_results"`
-		Downtime    int                `json:"downtime_minutes"`
-		Checklist   []maintenanceCheck `json:"checklist"`
+		Status      string                 `json:"status"`
+		Diagnosis   string                 `json:"diagnosis"`
+		Action      string                 `json:"action_taken"`
+		RootCause   string                 `json:"root_cause"`
+		TestResults string                 `json:"test_results"`
+		Downtime    int                    `json:"downtime_minutes"`
+		Checklist   []maintenanceCheck     `json:"checklist"`
+		Inspection  *maintenanceInspection `json:"inspection_result"`
 	}
-	if json.NewDecoder(http.MaxBytesReader(w, r.Body, 32768)).Decode(&input) != nil || len(input.Diagnosis) > 4000 || len(input.Action) > 4000 || len(input.RootCause) > 4000 || len(input.TestResults) > 4000 || input.Downtime < 0 || input.Downtime > 5256000 {
+	if json.NewDecoder(http.MaxBytesReader(w, r.Body, 32768)).Decode(&input) != nil || len(input.Diagnosis) > 4000 || len(input.Action) > 4000 || len(input.RootCause) > 4000 || len(input.TestResults) > 4000 || input.Downtime < 0 || input.Downtime > 5256000 || (input.Inspection != nil && !input.Inspection.valid()) {
 		fail(w, 400, "Input tidak valid")
 		return
 	}
@@ -287,6 +288,11 @@ func (a app) updateWorkOrder(w http.ResponseWriter, r *http.Request) {
 	err = tx.QueryRow(r.Context(), `SELECT status,report_id FROM work_orders WHERE id=$1 FOR UPDATE`, chi.URLParam(r, "id")).Scan(&current, &reportID)
 	if err != nil {
 		fail(w, 404, "Pekerjaan tidak ditemukan")
+		return
+	}
+	var beforeResult []byte
+	if tx.QueryRow(r.Context(), `SELECT jsonb_build_object('status',status,'diagnosis',diagnosis,'action_taken',action_taken,'root_cause',root_cause,'test_results',test_results,'downtime_minutes',downtime_minutes,'inspection_result',inspection_result,'checklist',checklist) FROM work_orders WHERE id=$1`, chi.URLParam(r, "id")).Scan(&beforeResult) != nil {
+		fail(w, 503, "Snapshot hasil pekerjaan belum tersedia")
 		return
 	}
 	allowed := map[string][]string{"terjadwal": {"dikerjakan"}, "dikerjakan": {"menunggu_material", "verifikasi"}, "menunggu_material": {"dikerjakan"}, "verifikasi": {"selesai", "dikerjakan"}}
@@ -359,6 +365,13 @@ func (a app) updateWorkOrder(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	if input.Status == "verifikasi" && input.Inspection != nil {
+		inspection, _ := json.Marshal(input.Inspection)
+		if _, err = tx.Exec(r.Context(), `UPDATE work_orders SET inspection_result=$2 WHERE id=$1`, chi.URLParam(r, "id"), inspection); err != nil {
+			fail(w, 503, "Hasil inspeksi belum tersimpan")
+			return
+		}
+	}
 	if reportID != nil {
 		_, err = tx.Exec(r.Context(), `UPDATE damage_reports SET status=$2 WHERE id=$1`, reportID, input.Status)
 		if err != nil {
@@ -385,7 +398,7 @@ func (a app) updateWorkOrder(w http.ResponseWriter, r *http.Request) {
 		fail(w, 503, "Riwayat pekerjaan belum tersimpan")
 		return
 	}
-	_, err = tx.Exec(r.Context(), `INSERT INTO audit_log(actor_id,action,entity_type,entity_id,changes) VALUES($1,'status','work_order',$2,jsonb_build_object('from',$3::text,'to',$4::text))`, who(r).ID, chi.URLParam(r, "id"), current, input.Status)
+	_, err = tx.Exec(r.Context(), `INSERT INTO audit_log(actor_id,action,entity_type,entity_id,changes) SELECT $1,'status','work_order',id,jsonb_build_object('from',$3::text,'to',$4::text,'before',$5::jsonb,'after',jsonb_build_object('status',status,'diagnosis',diagnosis,'action_taken',action_taken,'root_cause',root_cause,'test_results',test_results,'downtime_minutes',downtime_minutes,'inspection_result',inspection_result,'checklist',checklist)) FROM work_orders WHERE id=$2`, who(r).ID, chi.URLParam(r, "id"), current, input.Status, string(beforeResult))
 	if err != nil {
 		fail(w, 500, "Audit gagal")
 		return

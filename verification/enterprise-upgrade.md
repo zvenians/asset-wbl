@@ -34,6 +34,8 @@ CI `47116961345` lulus Go/PostgreSQL/migrasi dan ketiga browser termasuk invoice
 - 00039: log eksekusi scheduler dan perlindungan biaya yang sudah diverifikasi.
 - 00040: kunci idempotensi serta hash unggahan foto, tanpa menghapus file/bukti historis.
 - 00041: indeks waktu unggah versi untuk navigasi arsip berdasarkan unggahan pertama.
+- 00042–00044: subkategori/PIC dan mutasi unit, bukti maintenance privat beserta relasi biaya, notifikasi event yang ditujukan kepada aktor relevan.
+- 00045: scope pekerjaan dan hasil inspeksi terstruktur; template rencana berulang mempertahankan scope, deskripsi, vendor dan prioritas. Revisi scope masuk diff audit serta menghapus persetujuan lama. Hasil inspeksi tidak otomatis mengubah kondisi master aset. Down migration menolak menghapus histori scope/hasil yang sudah terisi.
 
 Kontrak baru meliputi `/assets/{id}/financial-summary`, `/assets/{id}/financial-corrections`, `/assets/{id}/history`, `/assets/{id}/maintenance`, `/maintenance/requests`, `/maintenance/work-orders/{id}/detail`, `/approval`, `/revision`, `/costs`, `/maintenance/calendar`, `/admin/maintenance-responsibilities`, `/admin/audit-feed`, `/admin/worker-status`, `/registers/{kind}`, `/locations/map` dan `/locations/{id}/coordinates`. Seluruh path memakai prefix `/api/v1` dan autentikasi yang sama. Endpoint register mengembalikan `items`, `total`, `page`, `page_size` dan `facets`; ekspor memakai `format=xlsx` serta filter yang sama. Tipe register yang sudah dihubungkan: maintenance, plans, incidents, notifications, users dan legal.
 

@@ -13,14 +13,15 @@ func (a app) maintenanceRevision(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var input struct {
-		Action      string `json:"action"`
-		Note        string `json:"note"`
-		Title       string `json:"title"`
-		Description string `json:"description"`
-		Vendor      string `json:"vendor"`
-		Due         string `json:"due_on"`
+		Action      string            `json:"action"`
+		Note        string            `json:"note"`
+		Title       string            `json:"title"`
+		Description string            `json:"description"`
+		Vendor      string            `json:"vendor"`
+		Due         string            `json:"due_on"`
+		Scope       *maintenanceScope `json:"scope"`
 	}
-	decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, 16384))
+	decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, 64<<10))
 	decoder.DisallowUnknownFields()
 	if decoder.Decode(&input) != nil || len([]rune(strings.TrimSpace(input.Note))) < 8 || len(input.Note) > 2000 || len(input.Title) > 240 || len(input.Description) > 4000 || len(input.Vendor) > 240 {
 		fail(w, 422, "Lengkapi alasan minimal 8 karakter dan rincian yang valid")
@@ -31,6 +32,10 @@ func (a app) maintenanceRevision(w http.ResponseWriter, r *http.Request) {
 			fail(w, 422, "Target selesai tidak valid")
 			return
 		}
+	}
+	if input.Scope != nil && !input.Scope.valid() {
+		fail(w, 422, "Rincian lingkup pekerjaan tidak valid")
+		return
 	}
 	id := chi.URLParam(r, "id")
 	if !disposalUUID.MatchString(id) {
@@ -85,7 +90,7 @@ func (a app) maintenanceRevision(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	editing := input.Action == "revise" || input.Action == "resubmit"
-	if !editing && (input.Title != "" || input.Description != "" || input.Vendor != "" || input.Due != "") {
+	if !editing && (input.Title != "" || input.Description != "" || input.Vendor != "" || input.Due != "" || input.Scope != nil) {
 		fail(w, 422, "Rincian hanya dapat diubah melalui revisi pengajuan")
 		return
 	}
@@ -97,7 +102,7 @@ func (a app) maintenanceRevision(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	var before []byte
-	if tx.QueryRow(r.Context(), `SELECT jsonb_build_object('title',title,'description',description,'vendor',vendor,'due_on',due_on,'status',status) FROM work_orders WHERE id=$1`, id).Scan(&before) != nil {
+	if tx.QueryRow(r.Context(), `SELECT jsonb_build_object('title',title,'description',description,'vendor',vendor,'due_on',due_on,'status',status,'scope',scope) FROM work_orders WHERE id=$1`, id).Scan(&before) != nil {
 		fail(w, 503, "Snapshot revisi belum tersedia")
 		return
 	}
@@ -105,6 +110,13 @@ func (a app) maintenanceRevision(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		fail(w, 503, "Revisi belum tersimpan")
 		return
+	}
+	if editing && input.Scope != nil {
+		scope, _ := json.Marshal(input.Scope)
+		if _, err = tx.Exec(r.Context(), `UPDATE work_orders SET scope=$2 WHERE id=$1`, id, scope); err != nil {
+			fail(w, 503, "Rincian revisi belum tersimpan")
+			return
+		}
 	}
 	if _, err = tx.Exec(r.Context(), `UPDATE damage_reports r SET status=CASE WHEN $2::text IN ('menunggu_persetujuan','perlu_revisi') THEN 'diterima' ELSE $2::text END FROM work_orders w WHERE w.id=$1 AND r.id=w.report_id`, id, next); err != nil {
 		fail(w, 503, "Perkembangan laporan belum tersimpan")
@@ -114,7 +126,7 @@ func (a app) maintenanceRevision(w http.ResponseWriter, r *http.Request) {
 		fail(w, 503, "Riwayat belum tersimpan")
 		return
 	}
-	if _, err = tx.Exec(r.Context(), `INSERT INTO audit_log(actor_id,action,entity_type,entity_id,changes) SELECT $1,$2,'work_order',id,jsonb_build_object('reason',$3::text,'before',$4::jsonb,'after',jsonb_build_object('title',title,'description',description,'vendor',vendor,'due_on',due_on,'status',status)) FROM work_orders WHERE id=$5`, who(r).ID, input.Action, input.Note, string(before), id); err != nil || tx.Commit(r.Context()) != nil {
+	if _, err = tx.Exec(r.Context(), `INSERT INTO audit_log(actor_id,action,entity_type,entity_id,changes) SELECT $1,$2,'work_order',id,jsonb_build_object('reason',$3::text,'before',$4::jsonb,'after',jsonb_build_object('title',title,'description',description,'vendor',vendor,'due_on',due_on,'status',status,'scope',scope)) FROM work_orders WHERE id=$5`, who(r).ID, input.Action, input.Note, string(before), id); err != nil || tx.Commit(r.Context()) != nil {
 		fail(w, 503, "Audit revisi belum tersimpan")
 		return
 	}

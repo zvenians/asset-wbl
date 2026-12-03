@@ -327,15 +327,28 @@ func TestDisposalLifecycle(t *testing.T) {
 	}
 	registerStatus, _ = call(tokens["staff"], "GET", "/api/v1/registers/maintenance?sort=drop-table", nil)
 	check(registerStatus, http.StatusUnprocessableEntity, "register sorting whitelist")
-	requestStatus, requestData := call(tokens["staff"], "POST", "/api/v1/maintenance/requests", map[string]any{"kind": "preventive", "asset_id": asset, "title": "Inspeksi bulanan terpisah", "description": "Pemeriksaan dan pengujian berkala", "priority": "normal", "starts_on": "2031-01-01", "due_on": "2031-01-03", "interval_days": 30, "checklist": []string{"Periksa filter", "Uji aliran"}})
+	requestStatus, requestData := call(tokens["staff"], "POST", "/api/v1/maintenance/requests", map[string]any{"kind": "preventive", "asset_id": asset, "scope": maintenanceScope{WorkType: "Inspeksi pompa", EstimatedDuration: 90, MaterialRequirements: "Filter dan seal"}, "title": "Inspeksi bulanan terpisah", "description": "Pemeriksaan dan pengujian berkala", "priority": "normal", "starts_on": "2031-01-01", "due_on": "2031-01-03", "interval_days": 30, "checklist": []string{"Periksa filter", "Uji aliran"}})
 	check(requestStatus, http.StatusCreated, "create recurring plan and actual work order")
 	requestRoute := "/api/v1/maintenance/work-orders/" + requestData["id"].(string)
+	requestStatus, requestDetails := call(tokens["staff"], "GET", requestRoute+"/detail", nil)
+	check(requestStatus, http.StatusOK, "read structured maintenance scope")
+	if requestDetails["scope"].(map[string]any)["estimated_duration_minutes"] != float64(90) {
+		t.Fatal(requestDetails)
+	}
 	requestStatus, _ = call(tokens["admin"], "POST", requestRoute+"/approval", map[string]any{"action": "revision", "note": "Lengkapi lingkup pemeriksaan"})
 	check(requestStatus, http.StatusOK, "approver requests revision")
 	requestStatus, _ = call(tokens["admin"], "POST", requestRoute+"/revision", map[string]any{"action": "resubmit", "note": "Mencoba menggantikan pemohon"})
 	check(requestStatus, http.StatusForbidden, "non-owner cannot resubmit")
-	requestStatus, _ = call(tokens["staff"], "POST", requestRoute+"/revision", map[string]any{"action": "resubmit", "note": "Lingkup pemeriksaan dilengkapi", "title": "Inspeksi filter dan aliran", "description": "Periksa filter kemudian uji aliran", "due_on": "2031-01-04"})
+	requestStatus, _ = call(tokens["staff"], "POST", requestRoute+"/revision", map[string]any{"action": "resubmit", "note": "Lingkup pemeriksaan dilengkapi", "scope": maintenanceScope{WorkType: "Inspeksi aliran", EstimatedDuration: 120, MaterialRequirements: "Filter baru"}, "title": "Inspeksi filter dan aliran", "description": "Periksa filter kemudian uji aliran", "due_on": "2031-01-04"})
 	check(requestStatus, http.StatusOK, "requester resubmits revision")
+	_, requestDetails = call(tokens["staff"], "GET", requestRoute+"/detail", nil)
+	if requestDetails["scope"].(map[string]any)["estimated_duration_minutes"] != float64(120) {
+		t.Fatal("revised scope not retained", requestDetails)
+	}
+	var scopeAudit bool
+	if err = db.QueryRow(context.Background(), `SELECT EXISTS(SELECT 1 FROM audit_log WHERE entity_id=$1 AND action='resubmit' AND changes->'before'->'scope'->>'estimated_duration_minutes'='90' AND changes->'after'->'scope'->>'estimated_duration_minutes'='120')`, requestData["id"]).Scan(&scopeAudit); err != nil || !scopeAudit {
+		t.Fatal("scope diff missing", scopeAudit, err)
+	}
 	requestStatus, _ = call(tokens["staff"], "POST", requestRoute+"/revision", map[string]any{"action": "cancel", "note": "Pembatalan pengujian terisolasi"})
 	check(requestStatus, http.StatusOK, "requester cancels before execution")
 	requestStatus, _ = call(tokens["admin"], "POST", requestRoute+"/approval", map[string]any{"action": "approve", "assignee_id": staff})

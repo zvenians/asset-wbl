@@ -12,21 +12,22 @@ func (a app) createMaintenanceRequest(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var input struct {
-		Kind        string   `json:"kind"`
-		Asset       string   `json:"asset_id"`
-		Report      string   `json:"report_id"`
-		Title       string   `json:"title"`
-		Description string   `json:"description"`
-		Priority    string   `json:"priority"`
-		Vendor      string   `json:"vendor"`
-		Starts      string   `json:"starts_on"`
-		Due         string   `json:"due_on"`
-		Interval    int      `json:"interval_days"`
-		Checklist   []string `json:"checklist"`
+		Kind        string           `json:"kind"`
+		Asset       string           `json:"asset_id"`
+		Report      string           `json:"report_id"`
+		Title       string           `json:"title"`
+		Description string           `json:"description"`
+		Priority    string           `json:"priority"`
+		Vendor      string           `json:"vendor"`
+		Starts      string           `json:"starts_on"`
+		Due         string           `json:"due_on"`
+		Interval    int              `json:"interval_days"`
+		Checklist   []string         `json:"checklist"`
+		Scope       maintenanceScope `json:"scope"`
 	}
-	decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, 32<<10))
+	decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, 64<<10))
 	decoder.DisallowUnknownFields()
-	if decoder.Decode(&input) != nil || !disposalUUID.MatchString(input.Asset) || len([]rune(strings.TrimSpace(input.Title))) < 4 || len(input.Title) > 240 || len(input.Description) > 4000 || len(input.Vendor) > 240 || len(input.Checklist) > 100 {
+	if decoder.Decode(&input) != nil || !input.Scope.valid() || !disposalUUID.MatchString(input.Asset) || len([]rune(strings.TrimSpace(input.Title))) < 4 || len(input.Title) > 240 || len(input.Description) > 4000 || len(input.Vendor) > 240 || len(input.Checklist) > 100 {
 		fail(w, 422, "Lengkapi aset, judul dan rincian pekerjaan")
 		return
 	}
@@ -110,6 +111,18 @@ func (a app) createMaintenanceRequest(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		fail(w, 409, "Pekerjaan sudah ada untuk laporan atau jadwal ini")
 		return
+	}
+	scope, _ := json.Marshal(input.Scope)
+	if _, err = tx.Exec(r.Context(), `UPDATE work_orders SET scope=$2 WHERE id=$1`, id, scope); err != nil {
+		fail(w, 503, "Rincian pekerjaan belum tersimpan")
+		return
+	}
+	if input.Kind == "preventive" {
+		template, _ := json.Marshal(map[string]any{"scope": input.Scope, "description": input.Description, "priority": input.Priority, "vendor": input.Vendor})
+		if _, err = tx.Exec(r.Context(), `UPDATE maintenance_plans SET request_template=$2 WHERE id=$1`, planID, template); err != nil {
+			fail(w, 503, "Template rencana belum tersimpan")
+			return
+		}
 	}
 	if _, err = tx.Exec(r.Context(), `INSERT INTO maintenance_events(work_order_id,actor_id,action,from_status,to_status,note) VALUES($1,$2,'submit','draft','menunggu_persetujuan',$3)`, id, who(r).ID, input.Description); err != nil {
 		fail(w, 503, "Riwayat pengajuan belum tersimpan")

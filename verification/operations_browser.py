@@ -310,7 +310,25 @@ with sync_playwright() as pw:
     print("Lebar halaman, koordinat dan kalender operasional lulus.", flush=True)
 
     job_title="Inspeksi biaya dan bukti "+number
-    requested=field.post("maintenance/requests",data={"kind":"preventive","asset_id":gallery_asset,"title":job_title,"description":"SIMULASI inspeksi filter dan pengujian aliran","priority":"normal","starts_on":"2031-01-01","due_on":"2031-01-03","interval_days":0,"checklist":["Periksa filter"]})
+    nav(staff,"Perawatan")
+    request_form=staff.locator(".maintenance-request")
+    request_form.get_by_role("button",name="Buat pengajuan maintenance",exact=True).click()
+    request_form.get_by_role("combobox",name="Aset",exact=True).fill(number+"-gallery")
+    staff.get_by_role("option",name=number+"-gallery · Pompa simulasi foto privat",exact=True).click()
+    request_form.get_by_label("Judul pekerjaan",exact=True).fill(job_title)
+    request_form.get_by_label("Deskripsi pekerjaan",exact=True).fill("SIMULASI inspeksi filter dan pengujian aliran")
+    request_form.get_by_label("Tanggal mulai",exact=True).fill("2031-01-01")
+    request_form.get_by_label("Target selesai",exact=True).fill("2031-01-03")
+    request_form.get_by_label("Interval hari (0 untuk satu kali)",exact=True).fill("0")
+    request_form.get_by_label("Checklist, satu pemeriksaan per baris",exact=True).fill("Periksa filter")
+    request_form.get_by_label("Jenis pemeliharaan",exact=True).fill("Inspeksi pompa")
+    request_form.get_by_label("Estimasi durasi (menit)",exact=True).fill("90")
+    request_form.get_by_label("Rencana tindakan",exact=True).fill("Bersihkan media filter dan uji tekanan")
+    request_form.get_by_label("Kebutuhan material dan suku cadang",exact=True).fill("Filter dan seal")
+    staff.screenshot(path=out/"maintenance-request-scope.png",animations="disabled")
+    with staff.expect_response(lambda response: response.request.method=="POST" and response.url.endswith("/maintenance/requests")) as request_saved:
+        request_form.get_by_role("button",name="Kirim untuk persetujuan",exact=True).click()
+    requested=request_saved.value
     assert requested.status==201,requested.text()
     work_id=requested.json()["id"]
     technician=field.get("auth/me").json()["ID"]
@@ -349,10 +367,16 @@ with sync_playwright() as pw:
     work_detail.get_by_label("Tindakan perbaikan",exact=True).fill("Pembersihan dan pemasangan ulang filter")
     work_detail.get_by_label("Hasil pengujian",exact=True).fill("Aliran stabil setelah pengujian")
     work_detail.get_by_label("Downtime aktual (menit)",exact=True).fill("25")
+    work_detail.get_by_label("Temuan inspeksi",exact=True).fill("Filter berdebu; dudukan tetap baik")
+    work_detail.get_by_label("Rekomendasi tindak lanjut",exact=True).fill("Periksa filter pada jadwal berikutnya")
+    work_detail.get_by_label("Hasil pemeriksaan",exact=True).fill("Tekanan dan aliran kembali normal")
+    work_detail.get_by_label("Kondisi setelah perbaikan",exact=True).select_option("baik")
     work_detail.get_by_role("checkbox",name="Periksa filter",exact=True).check()
     with staff.expect_response(lambda response: response.request.method=="PATCH" and response.url.endswith("/"+work_id)) as submitted:
         work_detail.get_by_role("button",name="Kirim hasil dan biaya untuk verifikasi",exact=True).click()
     assert submitted.value.ok,submitted.value.text()
+    saved_result=field.get("maintenance/work-orders/"+work_id+"/detail").json()
+    assert saved_result["inspection_result"]["condition_after"]=="baik",saved_result
     register.get_by_label("Cari",exact=True).fill(job_title)
     expect(register.locator("tbody tr")).to_have_count(1)
     register.get_by_role("button",name="Selesaikan",exact=True).click()

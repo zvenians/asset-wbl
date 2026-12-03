@@ -65,7 +65,7 @@ func Run(ctx context.Context, db *pgxpool.Pool) (runErr error) {
 	}
 	for _, p := range plans {
 		key := p.id + ":" + p.due.Format("2006-01-02")
-		if _, err = tx.Exec(ctx, `INSERT INTO work_orders(asset_id,plan_id,occurrence_key,status,due_on,checklist,title,requested_by) VALUES($1,$2,$3,'menunggu_persetujuan',$4,$5,$6,$7) ON CONFLICT(occurrence_key) DO NOTHING`, p.asset, p.id, key, p.due, p.checklist, p.title, p.owner); err != nil {
+		if _, err = tx.Exec(ctx, `INSERT INTO work_orders(asset_id,plan_id,occurrence_key,status,due_on,checklist,title,requested_by,scope,description,priority,vendor) SELECT $1,$2,$3,'menunggu_persetujuan',$4,$5,$6,$7,coalesce(request_template->'scope','{}'::jsonb),coalesce(request_template->>'description',''),coalesce(request_template->>'priority','normal'),coalesce(request_template->>'vendor','') FROM maintenance_plans WHERE id=$2 ON CONFLICT(occurrence_key) DO NOTHING`, p.asset, p.id, key, p.due, p.checklist, p.title, p.owner); err != nil {
 			return err
 		}
 		if _, err = tx.Exec(ctx, `WITH created AS (INSERT INTO notifications(recipient_id,event_key,title,body,entity_type,entity_id)
