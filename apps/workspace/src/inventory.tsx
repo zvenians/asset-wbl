@@ -1,5 +1,7 @@
 import {Accordion,AccordionItem,AccordionTrigger,AccordionPanel} from './components/coss/accordion';
 import {rupiah} from './format';
+import {InventoryFilterBar,emptyInventoryFilters,type InventoryFilters} from './components/InventoryFilterBar';
+import {AssetThumbnail} from './components/AssetThumbnail';
 import {RecordHeader,Facts} from './components/RecordLayout';
 import {useEffect,useRef,useState} from 'react';
 import {getCoreRowModel, useReactTable, type ColumnDef} from '@tanstack/react-table';
@@ -13,7 +15,7 @@ import {ChevronRight,Columns3,Image as ImageIcon,Search,X} from 'lucide-react';
 export type Asset={
  id:string;inventory_no:string;name:string;category:string;kind:string;unit:string;
  condition:string;usage_status:string;building?:string|null;area?:string|null;location_detail?:string;
- custodian?:string;purchase_cost?:string|null;
+ custodian?:string;purchase_cost?:string|null;book_value?:string|null;has_photo?:boolean;
 };
 
 type Transfer={id:string;from:string;to:string;reason:string;actor:string;created_at:string};
@@ -27,19 +29,21 @@ const columns=[
  {key:'usage_status',title:'Status'},
  {key:'custodian',title:'PIC'},
  {key:'purchase_cost',title:'Harga perolehan'},
+ {key:'book_value',title:'Nilai buku terkini'},
 ] as const;
 
 type Column=typeof columns[number]['key'];
 const defaults:Column[]=['category','unit','location','condition'];
 const label=(v:string)=>v.replaceAll('_',' ').replace(/^./,c=>c.toUpperCase());
 const location=(asset:Partial<Asset>)=>[asset.building,asset.area,asset.location_detail].filter(Boolean).join(' / ');
-type View={visible:Column[];compact:boolean;widths:Record<string,number>;unit:string;query:string;sort:string};
+type View={visible:Column[];compact:boolean;widths:Record<string,number>;unit:string;query:string;sort:string;filters?:InventoryFilters;pageSize?:number};
 function readStored<T>(key:string,fallback:T):T{
  try{return JSON.parse(localStorage.getItem(key)??'null')??fallback}catch{return fallback}
 }
 function remember(key:string,value:unknown){if(key)try{localStorage.setItem(key,JSON.stringify(value))}catch{/* Storage can be disabled. */}}
 
-export function Inventory({preferenceKey,assets,units,unit,query,page,total,loading,failed,canSeeCost,onUnit,onQuery,onPage,onOpen,onOpenPage,excel,sort,onSort,onExport,onGroup}:{
+export function Inventory({preferenceKey,assets,units,unit,query,page,total,loading,failed,canSeeCost,onUnit,onQuery,onPage,onOpen,onOpenPage,excel,sort,onSort,onExport,onGroup,filters,onFilters,pageSize,onPageSize,api,getFile}:{
+ filters:InventoryFilters;onFilters:(value:InventoryFilters)=>void;pageSize:number;onPageSize:(value:number)=>void;api:(path:string,options?:RequestInit)=>Promise<any>;getFile:(path:string,signal:AbortSignal)=>Promise<Blob>;
  preferenceKey:string;assets:Asset[];units:{id:string;name:string}[];unit:string;query:string;page:number;total:number;loading:boolean;
  failed:boolean;canSeeCost:boolean;onUnit:(value:string)=>void;onQuery:(value:string)=>void;onPage:(value:number)=>void;
  onGroup:(ids:string[])=>void;sort:string;onSort:(value:string)=>void;onExport:(ids:string[])=>void;onOpen:(asset:Asset)=>void;onOpenPage:(asset:Asset)=>void;excel:ReactNode;
@@ -48,18 +52,18 @@ export function Inventory({preferenceKey,assets,units,unit,query,page,total,load
  const [widths,setWidths]=useState<Record<string,number>>(()=>readStored(preferenceKey+'.widths',{}));
  const [views,setViews]=useState<Record<string,View>>(()=>readStored(preferenceKey+'.views',{}));
  const [viewName,setViewName]=useState('');
- const available=columns.filter(col=>canSeeCost||col.key!=='purchase_cost');
+ const available=columns.filter(col=>canSeeCost||!['purchase_cost','book_value'].includes(col.key));
  const selected=available.filter(col=>visible.includes(col.key));
- const lastPage=Math.max(1,Math.ceil(total/25));
+ const lastPage=Math.max(1,Math.ceil(total/pageSize));
  function value(asset:Asset,key:Column){
   if(key==='location')return location(asset)||'Belum dicatat';
-  if(key==='purchase_cost')return asset.purchase_cost==null?'—':rupiah(asset.purchase_cost);
+  if(key==='purchase_cost'||key==='book_value')return asset[key]==null?'—':rupiah(asset[key]);
   if(key==='condition'||key==='usage_status')return label(asset[key]);
   return asset[key]||'—';
  }
  const [compact,setCompact]=useState(()=>readStored(preferenceKey+'.compact',false));
  useEffect(()=>{if(preferenceKey){remember(preferenceKey+'.compact',compact);remember(preferenceKey+'.columns',visible);remember(preferenceKey+'.widths',widths)}},[preferenceKey,compact,visible,widths]);
- function applyView(view:View){setCompact(view.compact);setVisible(view.visible);setWidths(view.widths);onUnit(view.unit);onQuery(view.query);onSort(view.sort);onPage(1)}
+ function applyView(view:View){setCompact(view.compact);setVisible(view.visible);setWidths(view.widths);onUnit(view.unit);onQuery(view.query);onSort(view.sort);onFilters(view.filters||emptyInventoryFilters);onPageSize(view.pageSize||25);onPage(1)}
 
  const [selection,setSelection]=useState<Record<string,boolean>>({});
  const definitions:ColumnDef<Asset>[]=[{id:'name',header:'Aset',size:245,minSize:160},
@@ -67,7 +71,7 @@ export function Inventory({preferenceKey,assets,units,unit,query,page,total,load
  const table=useReactTable({data:assets,columns:definitions,getCoreRowModel:getCoreRowModel(),getRowId:row=>row.id,
   columnResizeMode:'onChange',state:{columnSizing:widths,rowSelection:selection},onColumnSizingChange:setWidths,onRowSelectionChange:setSelection,manualSorting:true});
  const selectedIds=table.getSelectedRowModel().rows.map(row=>row.id);
- useEffect(()=>setSelection({}),[page,unit,query,sort]);
+ useEffect(()=>setSelection({}),[page,unit,query,sort,pageSize,filters]);
  return <section className={compact?"inventory-register compact":"inventory-register"} aria-label="Daftar inventaris">
   <div className="inventory-toolbar">
    <label className="search"><Search size={17} aria-hidden="true"/><span className="sr-only">Cari aset</span>
@@ -93,10 +97,11 @@ export function Inventory({preferenceKey,assets,units,unit,query,page,total,load
     {preferenceKey&&<details className="inventory-columns"><summary>Tampilan</summary><fieldset><legend>Tampilan tersimpan</legend>
       {Object.entries(views).map(([name,view])=><button type="button" key={name} onClick={()=>applyView(view)}>{name}</button>)}
       <label>Nama tampilan<input value={viewName} maxLength={60} onChange={e=>setViewName(e.target.value)}/></label>
-      <button type="button" disabled={!viewName.trim()} onClick={()=>{const next={...views,[viewName.trim()]:{compact,visible,widths,unit,query,sort}};remember(preferenceKey+'.views',next);setViews(next);setViewName('')}}>Simpan tampilan</button>
+      <button type="button" disabled={!viewName.trim()} onClick={()=>{const next={...views,[viewName.trim()]:{compact,visible,widths,unit,query,sort,filters,pageSize}};remember(preferenceKey+'.views',next);setViews(next);setViewName('')}}>Simpan tampilan</button>
     </fieldset></details>}<details className="inventory-excel"><summary>Excel</summary>{excel}</details>
    </div>
   </div>
+  <InventoryFilterBar filters={filters} onChange={onFilters} api={api}/>
   <div className="inventory-meta">
    <span>{loading?'Memuat aset…':failed?'Sebagian data gagal dimuat':total.toLocaleString('id-ID')+' aset'}</span>
    {(unit||query)&&<button onClick={()=>{onUnit('');onQuery('')}}>Hapus filter</button>}
@@ -119,14 +124,14 @@ export function Inventory({preferenceKey,assets,units,unit,query,page,total,load
     <TableBody>{table.getRowModel().rows.map(row=><TableRow key={row.id} onClick={()=>onOpen(row.original)}>
       <TableCell onClick={event=>event.stopPropagation()}><Checkbox aria-label={'Pilih '+row.original.inventory_no} checked={row.getIsSelected()} onCheckedChange={checked=>row.toggleSelected(checked)}/></TableCell>
       <th scope="row" className="register-pinned"><a className="inventory-asset" href={'/assets/'+row.original.id} onClick={e=>{e.stopPropagation();if(!e.ctrlKey&&!e.metaKey&&!e.shiftKey){e.preventDefault();onOpenPage(row.original)}}}>
-        <strong>{row.original.name}</strong><span className="mono">{row.original.inventory_no}</span></a><button className="inventory-preview" onClick={e=>{e.stopPropagation();onOpen(row.original)}} aria-label={'Pratinjau '+row.original.inventory_no}>Pratinjau</button></th>
-      {selected.map(col=><TableCell key={col.key} className={col.key==='purchase_cost'?'numeric tabular':''}>{value(row.original,col.key)}</TableCell>)}
+        <AssetThumbnail asset={row.original} getFile={getFile}/><span className="inventory-asset-name"><strong>{row.original.name}</strong><span className="mono">{row.original.inventory_no}</span></span></a><button className="inventory-preview" onClick={e=>{e.stopPropagation();onOpen(row.original)}} aria-label={'Pratinjau '+row.original.inventory_no}>Pratinjau</button></th>
+      {selected.map(col=><TableCell key={col.key} className={['purchase_cost','book_value'].includes(col.key)?'numeric tabular':''}>{value(row.original,col.key)}</TableCell>)}
     </TableRow>)}</TableBody>
    </Table>
    {loading && assets.length===0 && <Skeleton className="h-12 w-full" aria-label="Memuat aset"/>}
    {!loading&&!assets.length&&<p className="table-message">{failed?'Coba muat ulang halaman.':'Tidak ada aset yang cocok dengan filter ini.'}</p>}
   </div>
-  <div className="pagination"><span>Halaman {Math.min(page,lastPage)} dari {lastPage}</span><div className="row-actions">
+  <div className="pagination"><label>Baris per halaman<select aria-label="Baris per halaman inventaris" value={pageSize} onChange={event=>onPageSize(Number(event.target.value))}>{[10,25,50,100].map(value=><option key={value}>{value}</option>)}</select></label><span>Halaman {Math.min(page,lastPage)} dari {lastPage}</span><div className="row-actions">
    <button disabled={page<=1||loading} onClick={()=>onPage(page-1)}>Sebelumnya</button>
    <button disabled={page>=lastPage||loading} onClick={()=>onPage(page+1)}>Berikutnya</button>
   </div></div>

@@ -1,0 +1,14 @@
+import {useEffect,useState} from 'react';
+import {Button} from './coss/button';
+import {Input} from './coss/input';
+import './inventory-filters.css';
+export type InventoryFilters={category_id:string;department_id:string;condition:string;usage_status:string;location_id:string;from:string;to:string};
+export const emptyInventoryFilters:InventoryFilters={category_id:'',department_id:'',condition:'',usage_status:'',location_id:'',from:'',to:''};
+type Option={id:string;name:string};
+export function InventoryFilterBar({filters,onChange,api}:{filters:InventoryFilters;onChange:(value:InventoryFilters)=>void;api:(path:string,options?:RequestInit)=>Promise<any>}){
+ const[options,setOptions]=useState<Record<string,Option[]>>({}),[error,setError]=useState('');
+ const fields=[['category_id','Kategori aset','categories'],['department_id','Departemen aset','departments'],['condition','Kondisi aset','conditions'],['usage_status','Status penggunaan aset','usage-status'],['location_id','Lokasi aset','locations']] as const;
+ useEffect(()=>{const controller=new AbortController();void Promise.all(fields.map(async([key,,path])=>{try{const values=await api('/master/'+path,{signal:controller.signal});if(!controller.signal.aborted)setOptions(previous=>({...previous,[key]:values}))}catch(cause){if(!controller.signal.aborted)setError((cause as Error).message)}}));return()=>controller.abort()},[api]);
+ function change(key:keyof InventoryFilters,value:string){onChange({...filters,[key]:value})}
+ return <div className="inventory-advanced"><details><summary>Filter lanjutan {Object.values(filters).filter(Boolean).length>0&&'('+Object.values(filters).filter(Boolean).length+')'}</summary><div className="inventory-filter-fields">{fields.map(([key,label])=><label key={key}>{label}<select aria-label={label} value={filters[key]} onChange={event=>change(key,event.target.value)}><option value="">Semua</option>{options[key]?.map(option=><option key={option.id} value={option.id}>{option.name}</option>)}</select></label>)}<label>Tanggal perolehan dari<Input nativeInput type="date" value={filters.from} onChange={event=>change('from',event.target.value)}/></label><label>Tanggal perolehan sampai<Input nativeInput type="date" min={filters.from||undefined} value={filters.to} onChange={event=>change('to',event.target.value)}/></label></div></details>{error&&<p role="alert">{error}</p>}{Object.values(filters).some(Boolean)&&<div className="enterprise-filter-chips" aria-label="Filter inventaris aktif">{Object.entries(filters).filter(([,value])=>value).map(([key,value])=><Button variant="outline" size="sm" key={key} onClick={()=>change(key as keyof InventoryFilters,'')}>{fields.find(item=>item[0]===key)?.[1]||(key==='from'?'Dari tanggal':'Sampai tanggal')}: {options[key]?.find(option=>option.id===value)?.name||value} ×</Button>)}<Button variant="ghost" size="sm" onClick={()=>onChange(emptyInventoryFilters)}>Reset filter lanjutan</Button></div>}</div>
+}

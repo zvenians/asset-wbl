@@ -23,9 +23,13 @@ func (a app) exportAssets(w http.ResponseWriter, r *http.Request) {
 	if !staff(w, r) {
 		return
 	}
+	filters, ok := parseAssetRegister(w, r)
+	if !ok {
+		return
+	}
 	ids := r.URL.Query()["id"]
-	if len(ids) > 100 {
-		fail(w, 422, "Maksimal 100 aset per ekspor pilihan")
+	if len(ids) > 1000 {
+		fail(w, 422, "Maksimal 1.000 aset per ekspor pilihan")
 		return
 	}
 	for _, id := range ids {
@@ -34,41 +38,65 @@ func (a app) exportAssets(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	rows, err := a.db.Query(r.Context(), `SELECT a.inventory_no,a.name,c.name,b.name,a.condition,a.usage_status FROM assets a JOIN categories c ON c.id=a.category_id JOIN business_units b ON b.id=a.unit_id WHERE a.archived_at IS NULL AND (coalesce(cardinality($1::uuid[]),0)=0 OR a.id=ANY($1)) ORDER BY a.inventory_no LIMIT 10000`, ids)
+	if ids == nil {
+		ids = []string{}
+	}
+	rows, err := a.db.Query(r.Context(), `SELECT a.inventory_no,a.name,c.name,b.name,a.condition,a.usage_status`+assetRegisterFrom+assetRegisterWhere+` AND (cardinality($11::uuid[])=0 OR a.id=ANY($11::uuid[])) ORDER BY `+filters.Order+` NULLS LAST,a.id`, append(filters.Args, ids)...)
 	if err != nil {
-		fail(w, 500, "Gagal memuat aset")
+		fail(w, 503, "Data ekspor belum tersedia")
 		return
 	}
 	defer rows.Close()
-	f := excelize.NewFile()
-	defer f.Close()
-	sheet := f.GetSheetName(0)
-	for i, v := range assetColumns {
-		cell, _ := excelize.CoordinatesToCellName(i+1, 1)
-		_ = f.SetCellStr(sheet, cell, v)
+	book := excelize.NewFile()
+	defer book.Close()
+	sheet := book.GetSheetName(0)
+	stream, err := book.NewStreamWriter(sheet)
+	if err != nil {
+		fail(w, 503, "Workbook belum tersedia")
+		return
+	}
+	header := []any{}
+	for _, column := range assetColumns {
+		header = append(header, column)
+	}
+	if stream.SetRow("A1", header) != nil {
+		fail(w, 503, "Header ekspor gagal dibuat")
+		return
 	}
 	line := 2
 	for rows.Next() {
-		var v [6]string
-		if rows.Scan(&v[0], &v[1], &v[2], &v[3], &v[4], &v[5]) != nil {
-			fail(w, 500, "Gagal membaca aset")
+		var values [6]string
+		if rows.Scan(&values[0], &values[1], &values[2], &values[3], &values[4], &values[5]) != nil {
+			fail(w, 503, "Baris aset belum lengkap")
 			return
 		}
-		for i, x := range v {
-			cell, _ := excelize.CoordinatesToCellName(i+1, line)
-			_ = f.SetCellStr(sheet, cell, x)
+		if line > 1048576 {
+			fail(w, 413, "Hasil melebihi kapasitas XLSX. Persempit filter")
+			return
+		}
+		row := []any{}
+		for _, value := range values {
+			row = append(row, value)
+		}
+		cell, _ := excelize.CoordinatesToCellName(1, line)
+		if stream.SetRow(cell, row) != nil {
+			fail(w, 503, "Penulisan ekspor gagal")
+			return
 		}
 		line++
 	}
-	if rows.Err() != nil {
-		fail(w, 500, "Gagal membaca aset")
+	if rows.Err() != nil || stream.Flush() != nil {
+		fail(w, 503, "Ekspor belum lengkap")
+		return
+	}
+	buffer, err := book.WriteToBuffer()
+	if err != nil {
+		fail(w, 503, "Workbook gagal dibuat")
 		return
 	}
 	w.Header().Set("Content-Type", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
 	w.Header().Set("Content-Disposition", `attachment; filename="wbl-aset-simulasi.xlsx"`)
-	if err = f.Write(w); err != nil {
-		return
-	}
+	w.Write(buffer.Bytes())
 }
 
 func (a app) importAssets(w http.ResponseWriter, r *http.Request) {

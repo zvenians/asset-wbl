@@ -148,6 +148,31 @@ func TestDisposalLifecycle(t *testing.T) {
 	check(transferStatus, http.StatusUnprocessableEntity, "move cannot attach a department from another unit")
 	transferStatus, _ = call(tokens["staff"], "POST", transferRoute, map[string]any{"location_id": foreignLocation, "unit_id": foreignUnit, "department_id": "", "reason": "Simulasi mutasi lintas unit"})
 	check(transferStatus, http.StatusOK, "move records business unit and location atomically")
+	assetFilterQuery := "q=" + assetProfile["inventory_no"].(string) + "&category_id=" + assetProfile["category_id"].(string) + "&location_id=" + foreignLocation + "&condition=" + assetProfile["condition"].(string) + "&page_size=10"
+	filteredStatus, filteredAssets := call(tokens["admin"], "GET", "/api/v1/assets?"+assetFilterQuery, nil)
+	check(filteredStatus, http.StatusOK, "combined asset filters query server")
+	if filteredAssets["total"] != float64(1) || filteredAssets["page_size"] != float64(10) {
+		t.Fatal("asset filters/page size ignored", filteredAssets)
+	}
+	assetExportRequest := httptest.NewRequest("GET", "/api/v1/assets/export.xlsx?"+assetFilterQuery, nil)
+	assetExportRequest.Header.Set("Authorization", "Bearer "+tokens["admin"])
+	assetExportResponse := httptest.NewRecorder()
+	handler.ServeHTTP(assetExportResponse, assetExportRequest)
+	check(assetExportResponse.Code, http.StatusOK, "asset export shares active register filters")
+	assetWorkbook, err := excelize.OpenReader(bytes.NewReader(assetExportResponse.Body.Bytes()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	assetRows, err := assetWorkbook.GetRows(assetWorkbook.GetSheetName(0))
+	assetWorkbook.Close()
+	if err != nil || len(assetRows) != 2 || assetRows[1][0] != assetProfile["inventory_no"] {
+		t.Fatal("asset export differs from active filters", assetRows, err)
+	}
+	filteredStatus, filteredAssets = call(tokens["staff"], "GET", "/api/v1/assets?"+assetFilterQuery, nil)
+	check(filteredStatus, http.StatusOK, "staff register preserves operational filters")
+	if filteredAssets["items"].([]any)[0].(map[string]any)["book_value"] != nil {
+		t.Fatal("staff register exposed book value")
+	}
 	var preservedMove bool
 	if err = db.QueryRow(context.Background(), `SELECT EXISTS(SELECT 1 FROM transfers WHERE asset_id=$1 AND from_unit_id=$2 AND to_unit_id=$3 AND to_location_id=$4)`, asset, assetProfile["unit_id"], foreignUnit, foreignLocation).Scan(&preservedMove); err != nil || !preservedMove {
 		t.Fatal("unit movement history missing", err)

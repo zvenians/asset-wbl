@@ -114,6 +114,19 @@ with sync_playwright() as pw:
                 expect(
                     grid.get_by_role("columnheader", name=re.compile("^Aset"))
                 ).to_have_attribute("aria-sort", "ascending")
+                grid.locator(".inventory-advanced summary").click()
+                with page.expect_response(lambda r: "/api/v1/assets?" in r.url and "condition=baik" in r.url):
+                    grid.get_by_label("Kondisi aset",exact=True).select_option("baik")
+                with page.expect_response(lambda r: "/api/v1/assets?" in r.url and "page_size=10" in r.url):
+                    grid.get_by_label("Baris per halaman inventaris",exact=True).select_option("10")
+                grid.get_by_role("button",name="Berikutnya",exact=True).click()
+                expect(grid.get_by_text(re.compile(r"Halaman 2 dari"))).to_be_visible()
+                page.locator(".inventory-asset").first.click()
+                expect(page).to_have_url(re.compile(r"/assets/[0-9a-f-]+$"))
+                page.get_by_role("button",name="Kembali ke daftar aset",exact=True).click()
+                expect(grid.get_by_text(re.compile(r"Halaman 2 dari"))).to_be_visible()
+                expect(grid.get_by_label("Baris per halaman inventaris",exact=True)).to_have_value("10")
+                expect(grid.get_by_label("Kondisi aset",exact=True)).to_have_value("baik")
                 grid.get_by_role("switch", name="Rapat").click()
                 grid.locator("tbody").get_by_role("checkbox").first.check()
                 with page.expect_download() as downloaded:
