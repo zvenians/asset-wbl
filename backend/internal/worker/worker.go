@@ -2,11 +2,6 @@ package worker
 
 import (
 	"context"
-	"fmt"
-	"net"
-	"net/smtp"
-	"os"
-	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -87,58 +82,3 @@ func Run(ctx context.Context, db *pgxpool.Pool) error {
 	return tx.Commit(ctx)
 }
 
-func SendPending(ctx context.Context, db *pgxpool.Pool) error {
-	host, port := os.Getenv("SMTP_HOST"), os.Getenv("SMTP_PORT")
-	allow := strings.Split(strings.ToLower(os.Getenv("DEMO_EMAIL_ALLOWLIST")), ",")
-	if host == "" || port == "" || len(allow) == 0 || allow[0] == "" {
-		return nil
-	}
-	rows, err := db.Query(ctx, `SELECT d.id,u.email,n.title,n.body FROM email_deliveries d JOIN notifications n ON n.id=d.notification_id JOIN users u ON u.id=n.recipient_id WHERE d.status='pending' AND d.next_attempt_at<=now() ORDER BY d.next_attempt_at LIMIT 20`)
-	if err != nil {
-		return err
-	}
-	type email struct{ id, address, title, body string }
-	items := []email{}
-	for rows.Next() {
-		var e email
-		if err = rows.Scan(&e.id, &e.address, &e.title, &e.body); err != nil {
-			rows.Close()
-			return err
-		}
-		items = append(items, e)
-	}
-	rows.Close()
-	for _, e := range items {
-		allowed := false
-		for _, address := range allow {
-			if strings.TrimSpace(address) == strings.ToLower(e.address) {
-				allowed = true
-			}
-		}
-		if !allowed {
-			if _, err = db.Exec(ctx, `UPDATE email_deliveries SET status='skipped',last_error='recipient not in demo allowlist' WHERE id=$1`, e.id); err != nil {
-				return err
-			}
-			continue
-		}
-		from := os.Getenv("SMTP_FROM")
-		if from == "" {
-			from = "wbl-demo@localhost"
-		}
-		message := fmt.Sprintf("From: %s\r\nTo: %s\r\nSubject: %s\r\nContent-Type: text/plain; charset=UTF-8\r\n\r\n%s\r\n", from, e.address, e.title, e.body)
-		var auth smtp.Auth
-		if user := os.Getenv("SMTP_USER"); user != "" {
-			auth = smtp.PlainAuth("", user, os.Getenv("SMTP_PASSWORD"), host)
-		}
-		sendErr := smtp.SendMail(net.JoinHostPort(host, port), auth, from, []string{e.address}, []byte(message))
-		if sendErr != nil {
-			_, err = db.Exec(ctx, `UPDATE email_deliveries SET attempts=attempts+1,last_error=$2,next_attempt_at=now()+interval '1 minute'*power(2,least(attempts,6)),status=CASE WHEN attempts>=4 THEN 'failed' ELSE 'pending' END WHERE id=$1`, e.id, sendErr.Error())
-		} else {
-			_, err = db.Exec(ctx, `UPDATE email_deliveries SET attempts=attempts+1,status='sent',last_error=NULL WHERE id=$1`, e.id)
-		}
-		if err != nil {
-			return err
-		}
-	}
-	return nil
-}

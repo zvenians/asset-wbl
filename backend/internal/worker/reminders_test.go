@@ -55,4 +55,13 @@ func TestDeadlineReminders(t *testing.T) {
 	if firstCount!=secondCount{t.Fatal("rerun changed existing monthly entries")}
 	if err=db.QueryRow(ctx,`SELECT count(*) FROM wbl_asset_period_values v JOIN LATERAL wbl_asset_movement(v.period_start) m ON m.asset_id=v.asset_id WHERE v.expense<>m.expense OR v.closing_value<>m.closing_value`).Scan(&mismatches);err!=nil||mismatches!=0{t.Fatalf("monthly results differ from authoritative calculation: %d %v",mismatches,err)}
 	if err=db.QueryRow(ctx,`SELECT count(*) FROM wbl_calculation_periods WHERE period_start>=date_trunc('month',now() AT TIME ZONE 'Asia/Makassar')`).Scan(&currentMonth);err!=nil||currentMonth!=0{t.Fatal("current month must remain a calculation, not a processed closed month",err)}
+	t.Setenv("SMTP_HOST","127.0.0.1")
+	t.Setenv("SMTP_PORT","1")
+	t.Setenv("DEMO_EMAIL_ALLOWLIST","nobody@demo.invalid")
+	results:=make(chan error,2)
+	for range 2{go func(){results<-SendPending(ctx,db)}()}
+	for range 2{if err=<-results;err!=nil{t.Fatal(err)}}
+	var repeated,leaked int
+	if err=db.QueryRow(ctx,`SELECT count(*) FROM email_delivery_attempts WHERE outcome='skipped' AND attempt<>1`).Scan(&repeated);err!=nil||repeated!=0{t.Fatal("concurrent workers processed an excluded recipient twice",err)}
+	if err=db.QueryRow(ctx,`SELECT count(*) FROM email_deliveries WHERE status='sending'`).Scan(&leaked);err!=nil||leaked!=0{t.Fatal("worker left an active lease after processing",err)}
 }
