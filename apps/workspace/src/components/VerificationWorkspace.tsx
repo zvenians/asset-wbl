@@ -38,7 +38,7 @@ export default function VerificationWorkspace({api,role,viewer,units,onPhotos}:{
  async function save(path:string,data:unknown,method='POST'){
   if(busy)return;setBusy(true);setError('');
   try{const response=await api('/verification/sessions'+path,{method,body:JSON.stringify(data)});setRevision(r=>r+1);
-    if(path===''){choose(response.id);setNewSession(false)}else{setObservation(blank);setNote('')}
+    if(path===''){choose(response.id);setNewSession(false)}else{setObservation(blank);setObservationDirty(false);setExpectedRevision(undefined);setNote('')}
   }catch(e){setError((e as Error).message)}finally{setBusy(false)}
  }
  const change=(key:keyof typeof observation,value:string)=>{setObservationDirty(true);if(key==='inventory')setExpectedRevision(items.find(item=>item.inventory_no===value.replace(/^WBL-ASSET:/,'').trim())?.revision);setObservation(old=>({...old,[key]:value}))};
