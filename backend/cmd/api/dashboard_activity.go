@@ -135,7 +135,7 @@ func (a app) dashboard(w http.ResponseWriter, r *http.Request) {
 		}
 		var cost, book, accumulated *string
 		var coverage int
-		err := a.db.QueryRow(r.Context(), dashboardScope+` SELECT (SELECT sum(purchase_cost)::text FROM scope WHERE archived_at IS NULL),
+		err := a.db.QueryRow(r.Context(), dashboardScope+` SELECT (SELECT sum(f.purchase_cost)::text FROM scope s CROSS JOIN LATERAL wbl_financial_profile(s.id,$7::date) f WHERE s.archived_at IS NULL),
   sum(m.closing_value)::text,sum(m.accumulated)::text,count(m.closing_value)
   FROM wbl_asset_movement($7::date) m JOIN scope s ON s.id=m.asset_id`, append(dimensions, period+"-01")...).Scan(&cost, &book, &accumulated, &coverage)
 		if err != nil {

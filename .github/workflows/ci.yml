@@ -141,6 +141,7 @@ jobs:
           WEB_DIST_DIR: ../apps/workspace/dist
           PORTAL_DIST_DIR: ../apps/reporting-portal/dist
           WBL_APP_ENV: local
+          WBL_FINANCIAL_CORRECTIONS: simulation
           WBL_DISPOSAL_POLICY: demo-opening-v1
           API_ADDR: 127.0.0.1:17443
           WBL_LOCAL_TEST_URL: http://127.0.0.1:17443

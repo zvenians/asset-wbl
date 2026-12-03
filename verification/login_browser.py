@@ -247,6 +247,18 @@ with sync_playwright() as pw:
                 assert private_file.ok and private_file.body() == png
                 assert page.request.get(photo_base + "/" + archived_photo["id"]).status == 401
                 page.screenshot(path=out / "asset-edit-page.png")
+                financial = page.locator(".financial-correction")
+                financial.get_by_label("Harga perolehan", exact=True).fill("7500000.00")
+                financial.get_by_label("Tanggal perolehan", exact=True).fill("2026-01-15")
+                financial.get_by_label("Masa manfaat (bulan)", exact=True).fill("48")
+                financial.get_by_label("Nilai residu", exact=True).fill("0")
+                financial.get_by_label("Alasan koreksi", exact=True).fill("Koreksi simulasi dari formulir browser")
+                with page.expect_response(lambda r: r.request.method=="POST" and r.url.endswith("/financial-corrections")) as correction:
+                    financial.get_by_role("button",name="Simpan koreksi berversi",exact=True).click()
+                assert correction.value.ok, correction.value.text()
+                expect(financial.get_by_text("Koreksi simulasi tersimpan sebagai versi baru.")).to_be_visible()
+                page.reload()
+                expect(page.locator(".financial-correction").get_by_label("Harga perolehan",exact=True)).to_have_value("7500000.00")
                 page.get_by_role("button", name="Batal", exact=True).click()
                 expect(page.get_by_role("navigation", name="Navigasi utama")).to_be_visible()
                 for tab in ("Penyusutan", "Pemeliharaan", "Dokumen dan foto", "Stock opname", "Revaluasi", "Riwayat aktivitas"):

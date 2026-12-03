@@ -65,11 +65,12 @@ func (a app) assetMovement(w http.ResponseWriter, r *http.Request) {
 	err = a.db.QueryRow(r.Context(), `
 	WITH detail AS (
 	  SELECT a.id,a.inventory_no,a.name,c.name AS category,u.name AS unit,
-	    a.acquired_on,a.purchase_cost,m.begins_on,m.months,m.basis,m.expense,
+	    f.acquired_on,f.purchase_cost,m.begins_on,m.months,m.basis,m.expense,
 	    m.accumulated,m.closing_value,m.revaluation_delta
 	  FROM assets a JOIN categories c ON c.id=a.category_id JOIN business_units u ON u.id=a.unit_id
+	  CROSS JOIN LATERAL wbl_financial_profile(a.id,$1) f
 	  LEFT JOIN wbl_asset_movement($1) m ON m.asset_id=a.id
-	  WHERE (a.acquired_on < $1::date + interval '1 month' OR a.acquired_on IS NULL)
+	  WHERE (f.acquired_on < $1::date + interval '1 month' OR f.acquired_on IS NULL)
 	    AND (a.archived_at IS NULL OR coalesce((SELECT d.effective_on FROM disposal_requests d WHERE d.asset_id=a.id AND d.status='completed' ORDER BY d.realized_on DESC LIMIT 1),(a.archived_at AT TIME ZONE 'Asia/Makassar')::date) >= $1::date + interval '1 month')
 	    AND ($2='' OR u.id::text=$2) AND ($3='' OR c.id::text=$3)
 	)

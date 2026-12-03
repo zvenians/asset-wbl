@@ -71,6 +71,8 @@ func registerOperations(r chi.Router, a app) {
 	r.Post("/api/v1/asset-accounting/revaluations/{id}/approve", a.approveRevaluation)
 	r.Get("/api/v1/assets/{id}/photo", a.assetPhoto)
 	r.Get("/api/v1/assets/{id}/financial-summary", a.assetFinancialSummary)
+	r.Get("/api/v1/assets/{id}/financial-corrections", a.financialCorrection)
+	r.Post("/api/v1/assets/{id}/financial-corrections", a.financialCorrection)
 	r.Get("/api/v1/assets/{id}/photos", a.assetGallery)
 	r.Post("/api/v1/assets/{id}/photos", a.uploadAssetGallery)
 	r.Get("/api/v1/assets/{id}/photos/{photoId}", a.assetGalleryFile)

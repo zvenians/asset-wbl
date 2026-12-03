@@ -110,6 +110,41 @@ func TestDisposalLifecycle(t *testing.T) {
 	}
 	financialStatus, _ := call(tokens["staff"], "PUT", "/api/v1/assets/"+asset, map[string]any{"name": "Uji", "condition": "baik", "usage_status": "aktif", "purchase_cost": "1.00"})
 	check(financialStatus, http.StatusUnprocessableEntity, "asset edit rejects direct financial modification")
+	t.Setenv("WBL_FINANCIAL_CORRECTIONS", "simulation")
+	correctionAsset := newAsset()
+	correctionRoute := "/api/v1/assets/" + correctionAsset + "/financial-corrections"
+	periodNow := time.Now().In(time.FixedZone("WITA", 8*3600)).Format("2006-01")
+	var oldBook string
+	if err = db.QueryRow(context.Background(), `SELECT closing_value::text FROM wbl_asset_movement('2025-01-01') WHERE asset_id=$1`, correctionAsset).Scan(&oldBook); err != nil {
+		t.Fatal(err)
+	}
+	correctionInput := map[string]any{"purchase_cost": "2000000.00", "acquired_on": "2020-01-15", "life_months": 96, "residual": "100000.00", "effective_period": periodNow, "reason": "Koreksi simulasi berdasarkan bukti pengujian", "expected_revision": 0}
+	correctionStatus, _ := call(tokens["staff"], "POST", correctionRoute, correctionInput)
+	check(correctionStatus, http.StatusForbidden, "staff cannot correct financial values through API")
+	if _, err = db.Exec(context.Background(), `INSERT INTO depreciation_periods(book,period_start,locked_at) VALUES('correction-test',$1::date,now())`, periodNow+"-01"); err != nil {
+		t.Fatal(err)
+	}
+	correctionStatus, _ = call(tokens["admin"], "POST", correctionRoute, correctionInput)
+	check(correctionStatus, http.StatusConflict, "financial correction protects locked periods")
+	if _, err = db.Exec(context.Background(), `DELETE FROM depreciation_periods WHERE book='correction-test'`); err != nil {
+		t.Fatal(err)
+	}
+	correctionStatus, _ = call(tokens["admin"], "POST", correctionRoute, correctionInput)
+	check(correctionStatus, http.StatusOK, "admin creates versioned financial correction")
+	correctionStatus, _ = call(tokens["admin"], "POST", correctionRoute, correctionInput)
+	check(correctionStatus, http.StatusConflict, "stale financial revision rejected")
+	var retainedBook string
+	if err = db.QueryRow(context.Background(), `SELECT closing_value::text FROM wbl_asset_movement('2025-01-01') WHERE asset_id=$1`, correctionAsset).Scan(&retainedBook); err != nil || retainedBook != oldBook {
+		t.Fatal("correction changed a prior period", oldBook, retainedBook, err)
+	}
+	correctionStatus, correctedSummary := call(tokens["admin"], "GET", "/api/v1/assets/"+correctionAsset+"/financial-summary?period="+periodNow, nil)
+	check(correctionStatus, http.StatusOK, "corrected authoritative financial summary")
+	if correctedSummary["purchase_cost"] != "2000000.00" {
+		t.Fatal("corrected purchase cost missing", correctedSummary)
+	}
+	if _, err = db.Exec(context.Background(), `UPDATE asset_financial_corrections SET reason='rewritten history' WHERE asset_id=$1`, correctionAsset); err == nil {
+		t.Fatal("financial correction history must be immutable")
+	}
 	summaryStatus, summaryData := call(tokens["admin"], "GET", "/api/v1/assets/"+asset+"/financial-summary?period=2026-12", nil)
 	check(summaryStatus, http.StatusOK, "financial summary")
 	var expectedBook, expectedExpense string

@@ -270,9 +270,10 @@ func (a app) transitionDisposal(w http.ResponseWriter,r *http.Request) {
   if q.Method=="dijual" && q.ActualProceeds==nil{fail(w,422,"Isi nilai realisasi penjualan");return}
   if _,err=tx.Exec(r.Context(),`SELECT id FROM assets WHERE id=$1 FOR UPDATE`,assetID);err!=nil{fail(w,503,"Aset belum dapat dikunci");return}
   tag,err:=tx.Exec(r.Context(),`INSERT INTO disposal_financial_snapshots(request_id,asset_id,effective_on,policy_version,acquisition,basis,accumulated,revaluation_delta,book_value,residual,proceeds,costs)
-  SELECT $1,a.id,$3,'demo-opening-v1',a.purchase_cost,m.basis,m.accumulated-m.expense,
-    rv.proposed_value-rv.previous_value,m.closing_value+m.expense,coalesce(rv.residual,a.wbl_residual),$4,$5
+  SELECT $1,a.id,$3,'demo-opening-v1',f.purchase_cost,m.basis,m.accumulated-m.expense,
+    rv.proposed_value-rv.previous_value,m.closing_value+m.expense,coalesce(rv.residual,f.residual),$4,$5
   FROM assets a JOIN wbl_asset_movement(date_trunc('month',$3::date)::date) m ON m.asset_id=a.id
+  CROSS JOIN LATERAL wbl_financial_profile(a.id,date_trunc('month',$3::date)::date) f
   LEFT JOIN LATERAL (SELECT proposed_value,previous_value,residual FROM asset_revaluations
     WHERE asset_id=a.id AND approved_at IS NOT NULL AND applies_from<=date_trunc('month',$3::date)::date
     ORDER BY applies_from DESC LIMIT 1) rv ON true WHERE a.id=$2`,id,assetID,q.EffectiveOn,q.ActualProceeds,q.Costs)

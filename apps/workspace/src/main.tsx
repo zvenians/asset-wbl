@@ -157,12 +157,12 @@ function Dashboard({go,role,unitsMaster,categories,locations}:{unitsMaster:Maste
 function App(){
  const[assetPath,setAssetPath]=useState(window.location.pathname);
  useEffect(()=>{const update=()=>setAssetPath(window.location.pathname);window.addEventListener('popstate',update);return()=>window.removeEventListener('popstate',update)},[]);
- function goAssetPath(path:string){window.history.pushState({},'',path);setAssetPath(path)}
+ function goAssetPath(path:string){window.history.pushState({},'',path);setAssetPath(path);if(path.startsWith('/assets/')&&!['Inventaris','Tanah dan bangunan','Kendaraan'].includes(page))setPage('Inventaris')}
  const[token,setToken]=useState(sessionStorage.getItem('wbl_token'));
  const [viewer,setViewer]=useState('');
  useEffect(()=>{if(!token){setViewer('');return}const req=new AbortController();api('/auth/me',{signal:req.signal}).then(me=>{if(!req.signal.aborted)setViewer(me.ID)}).catch(()=>{});return()=>req.abort()},[token]);
  const[role,setRole]=useState(sessionStorage.getItem('wbl_role')||'');
- const[page,setPage]=useState('Dashboard');
+ const[page,setPage]=useState(()=>window.location.pathname.startsWith('/assets/')?'Inventaris':'Dashboard');
  const[locationView,setLocationView]=useState<'tree'|'list'|'map'>('tree');
  const[assets,setAssets]=useState<Asset[]>([]),[summary,setSummary]=useState<any>(null),[categories,setCategories]=useState<Master[]>([]),[units,setUnits]=useState<Master[]>([]),[locations,setLocations]=useState<Master[]>([]);
  const[reports,setReports]=useState<Report[]>([]),[orders,setOrders]=useState<Order[]>([]),[plans,setPlans]=useState<Plan[]>([]),[documents,setDocuments]=useState<Document[]>([]),[notices,setNotices]=useState<Notice[]>([]);
