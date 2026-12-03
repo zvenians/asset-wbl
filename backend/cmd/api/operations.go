@@ -44,6 +44,7 @@ func registerOperations(r chi.Router, a app) {
 	r.Get("/api/v1/notifications", a.notifications)
 	r.Patch("/api/v1/notifications/{id}/read", a.readNotification)
 	r.Get("/api/v1/documents", a.documents)
+	r.Get("/api/v1/document-archive", a.documentArchive)
 	r.Post("/api/v1/documents", a.createDocument)
 	r.Post("/api/v1/documents/{id}/versions", a.uploadDocument)
 	r.Get("/api/v1/documents/{id}/file", a.downloadDocument)

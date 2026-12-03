@@ -185,6 +185,22 @@ with sync_playwright() as pw:
                 with page.expect_download() as actual:
                     archive.get_by_role("link", name="Unduh versi ini").click()
                 assert actual.value.path().read_bytes() == pdf
+                page.get_by_role("button", name="Tutup detail", exact=True).click()
+                page.get_by_role("navigation", name="Navigasi utama").get_by_role("button", name="Dokumen", exact=True).click()
+                browser_archive = page.locator(".archive-browser")
+                expect(browser_archive.get_by_role("heading", name="Arsip Dokumen", exact=True)).to_be_visible()
+                expect(browser_archive.locator("tbody tr").first).to_be_visible()
+                with page.expect_response(lambda r: "/api/v1/document-archive?" in r.url and "q=tidak-ada-dokumen-uji" in r.url):
+                    browser_archive.get_by_label("Cari nama dokumen").fill("tidak-ada-dokumen-uji")
+                expect(browser_archive.get_by_role("heading", name="Tidak ada dokumen")).to_be_visible()
+                browser_archive.get_by_role("button", name="Reset filter").click()
+                expect(browser_archive.locator("tbody tr").first).to_be_visible()
+                browser_archive.get_by_role("button", name="Tampilan grid").click()
+                expect(browser_archive.locator(".archive-grid article").first).to_be_visible()
+                for width in (1366, 768, 390):
+                    page.set_viewport_size({"width": width, "height": 844})
+                    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth"), ("archive", width)
+                    page.screenshot(path=out / ("document-archive-" + str(width) + ".png"))
                 print(
                     "Filter, validasi edit aset, dan pencarian lokasi lulus.",
                     flush=True,

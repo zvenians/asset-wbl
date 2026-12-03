@@ -27,6 +27,7 @@ func (a app) createDocument(w http.ResponseWriter, r *http.Request) {
 		ExpiresOn        *string `json:"expires_on"`
 		PhysicalLocation string  `json:"physical_location"`
 		AssetID          string  `json:"asset_id"`
+		Department       string  `json:"department"`
 	}
 	var metadata io.Reader = io.LimitReader(r.Body, 64*1024)
 	var upload *documentFile
@@ -52,6 +53,10 @@ func (a app) createDocument(w http.ResponseWriter, r *http.Request) {
 	if input.Sensitivity == "" {
 		input.Sensitivity = "internal"
 	}
+	if input.Department != "" && !strings.Contains("|Developer|Estate|CNC|Ewalk|Pentacity|", "|"+input.Department+"|") {
+		fail(w, 422, "Departemen arsip tidak valid")
+		return
+	}
 	if input.Sensitivity != "internal" && input.Sensitivity != "sensitive" {
 		fail(w, 422, "Klasifikasi tidak valid")
 		return
@@ -67,7 +72,7 @@ func (a app) createDocument(w http.ResponseWriter, r *http.Request) {
 	}
 	defer tx.Rollback(r.Context())
 	var id string
-	err = tx.QueryRow(r.Context(), `INSERT INTO documents(number,title,category,sensitivity,expires_on,physical_location,pic_id) VALUES($1,$2,$3,$4,$5,$6,$7) RETURNING id`, input.Number, input.Title, input.Category, input.Sensitivity, input.ExpiresOn, input.PhysicalLocation, who(r).ID).Scan(&id)
+	err = tx.QueryRow(r.Context(), `INSERT INTO documents(number,title,category,sensitivity,expires_on,physical_location,pic_id,department) VALUES($1,$2,$3,$4,$5,$6,$7,$8) RETURNING id`, input.Number, input.Title, input.Category, input.Sensitivity, input.ExpiresOn, input.PhysicalLocation, who(r).ID, input.Department).Scan(&id)
 	if err != nil {
 		fail(w, 422, "Dokumen gagal disimpan")
 		return
