@@ -26,6 +26,8 @@ func (a app) createDocument(w http.ResponseWriter, r *http.Request) {
 		Sensitivity      string  `json:"sensitivity"`
 		ExpiresOn        *string `json:"expires_on"`
 		PhysicalLocation string  `json:"physical_location"`
+		AssetID          string  `json:"asset_id"`
+		Department       string  `json:"department"`
 	}
 	var metadata io.Reader = io.LimitReader(r.Body, 64*1024)
 	var upload *documentFile
@@ -51,6 +53,10 @@ func (a app) createDocument(w http.ResponseWriter, r *http.Request) {
 	if input.Sensitivity == "" {
 		input.Sensitivity = "internal"
 	}
+	if input.Department != "" && !strings.Contains("|Developer|Estate|CNC|Ewalk|Pentacity|", "|"+input.Department+"|") {
+		fail(w, 422, "Departemen arsip tidak valid")
+		return
+	}
 	if input.Sensitivity != "internal" && input.Sensitivity != "sensitive" {
 		fail(w, 422, "Klasifikasi tidak valid")
 		return
@@ -66,10 +72,25 @@ func (a app) createDocument(w http.ResponseWriter, r *http.Request) {
 	}
 	defer tx.Rollback(r.Context())
 	var id string
-	err = tx.QueryRow(r.Context(), `INSERT INTO documents(number,title,category,sensitivity,expires_on,physical_location,pic_id) VALUES($1,$2,$3,$4,$5,$6,$7) RETURNING id`, input.Number, input.Title, input.Category, input.Sensitivity, input.ExpiresOn, input.PhysicalLocation, who(r).ID).Scan(&id)
+	err = tx.QueryRow(r.Context(), `INSERT INTO documents(number,title,category,sensitivity,expires_on,physical_location,pic_id,department) VALUES($1,$2,$3,$4,$5,$6,$7,$8) RETURNING id`, input.Number, input.Title, input.Category, input.Sensitivity, input.ExpiresOn, input.PhysicalLocation, who(r).ID, input.Department).Scan(&id)
 	if err != nil {
 		fail(w, 422, "Dokumen gagal disimpan")
 		return
+	}
+	if input.AssetID != "" {
+		if !disposalUUID.MatchString(input.AssetID) {
+			fail(w, 422, "Aset tidak valid")
+			return
+		}
+		var active bool
+		if err = tx.QueryRow(r.Context(), "SELECT EXISTS(SELECT 1 FROM assets WHERE id=$1 AND archived_at IS NULL)", input.AssetID).Scan(&active); err != nil || !active {
+			fail(w, 422, "Aset aktif tidak ditemukan")
+			return
+		}
+		if _, err = tx.Exec(r.Context(), "INSERT INTO asset_documents(asset_id,document_id) VALUES($1,$2)", input.AssetID, id); err != nil {
+			fail(w, 500, "Dokumen gagal dihubungkan ke aset")
+			return
+		}
 	}
 	if upload != nil {
 		if _, err = insertDocumentVersion(r.Context(), tx, id, who(r).ID, 1, upload); err != nil {
@@ -102,7 +123,8 @@ func receiveDocument(w http.ResponseWriter, r *http.Request) (*documentFile, boo
 }
 
 func receiveAssetAttachment(w http.ResponseWriter, r *http.Request, maxMB int, allowPDF bool) (*documentFile, bool) {
-	r.Body = http.MaxBytesReader(w, r.Body, int64(maxMB+1)<<20)
+	limit := attachmentLimit(maxMB)
+	r.Body = http.MaxBytesReader(w, r.Body, limit+(128<<10))
 	file, header, err := r.FormFile("file")
 	if err != nil {
 		fail(w, 422, "File tidak ditemukan atau ukurannya terlalu besar")
@@ -110,7 +132,7 @@ func receiveAssetAttachment(w http.ResponseWriter, r *http.Request, maxMB int, a
 	}
 	defer file.Close()
 	defer r.MultipartForm.RemoveAll()
-	if header.Size > int64(maxMB)<<20 {
+	if header.Size > limit {
 		fail(w, 422, "File melebihi batas ukuran")
 		return nil, false
 	}
@@ -120,6 +142,16 @@ func receiveAssetAttachment(w http.ResponseWriter, r *http.Request, maxMB int, a
 	if mime != "image/jpeg" && mime != "image/png" && (!allowPDF || mime != "application/pdf") {
 		fail(w, 422, "Tipe file tidak diizinkan")
 		return nil, false
+	}
+	if !attachmentNameMatches(header.Filename, mime) {
+		fail(w, 422, "Ekstensi tidak sesuai isi file")
+		return nil, false
+	}
+	if strings.HasPrefix(mime, "image/") {
+		if _, err = decodeEvidence(file); err != nil {
+			fail(w, 422, "Foto rusak atau dimensi terlalu besar")
+			return nil, false
+		}
 	}
 	if _, err = file.Seek(0, io.SeekStart); err != nil {
 		fail(w, 500, "Gagal membaca file")
@@ -191,7 +223,7 @@ func (a app) downloadDocument(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var key, name, contentType string
-	err := a.db.QueryRow(r.Context(), `SELECT v.storage_key,v.filename,v.mime_type FROM document_versions v JOIN documents d ON d.id=v.document_id WHERE v.document_id=$1 AND (d.sensitivity='internal' OR $2='admin') ORDER BY v.version_no DESC LIMIT 1`, chi.URLParam(r, "id"), who(r).Role).Scan(&key, &name, &contentType)
+	err := a.db.QueryRow(r.Context(), `SELECT v.storage_key,v.filename,v.mime_type FROM document_versions v JOIN documents d ON d.id=v.document_id WHERE v.document_id=$1 AND (d.sensitivity='internal' OR $2='admin') AND ($3='' OR v.id::text=$3) ORDER BY v.version_no DESC LIMIT 1`, chi.URLParam(r, "id"), who(r).Role, r.URL.Query().Get("version")).Scan(&key, &name, &contentType)
 	if err != nil {
 		fail(w, 404, "File tidak ditemukan")
 		return

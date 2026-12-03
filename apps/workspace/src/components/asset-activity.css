@@ -1,0 +1,17 @@
+.activity-analysis{grid-column:1/-1;background:var(--color-surface);border:1px solid var(--color-line);border-radius:12px;padding:20px}
+.activity-analysis header,.activity-legend,.activity-period{display:flex;align-items:center;gap:14px}
+.activity-analysis header{justify-content:space-between}.activity-analysis h2{font-size:18px;font-weight:550;margin:0}
+.activity-analysis header span,.activity-period,.activity-analysis p{font-size:12px;color:var(--color-muted)}
+.activity-controls{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin:18px 0}
+.activity-controls label{display:block;font-size:12px;margin-bottom:5px}.activity-controls button{min-width:0}
+.activity-legend{font-size:12px}.activity-legend button{display:flex;align-items:center;gap:6px;padding:5px 0}.activity-legend button[aria-pressed=false]{opacity:.55;text-decoration:line-through}
+.activity-legend i{width:10px;height:10px;border-radius:2px}.activity-analysis .additions{background:var(--color-primary)}.activity-analysis .disposals{background:var(--color-muted)}
+.activity-plot{display:flex;overflow-x:auto;align-items:end;gap:3px;margin-top:12px;border-bottom:1px solid var(--color-line);background:repeating-linear-gradient(to top,transparent 0 35px,var(--color-line) 35px 36px)}
+.activity-plot button{flex:1 0 5px;height:144px;padding:0;max-width:64px}.activity-plot button:is(:hover,:focus-visible){background:var(--color-accent-soft)}.activity-stack{height:100%;display:flex;flex-direction:column-reverse}.activity-stack i{display:block}
+.activity-period{justify-content:space-between;font-variant-numeric:tabular-nums}.activity-analysis p{margin:8px 0 0}
+.dashboard-v2 .metric-assets,.dashboard-v2 .metric-work{grid-column:span 6}
+@media(max-width:720px){.activity-analysis{padding:14px}.activity-controls{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.disposal-analytics{margin-top:12px}.disposal-analytics .activity-controls{grid-template-columns:repeat(auto-fit,minmax(min(150px,100%),1fr))}
+.disposal-kpis,.disposal-breakdowns{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(156px,100%),1fr));gap:12px;margin:16px 0}
+.disposal-kpis div,.disposal-breakdown{border:1px solid var(--color-line);border-radius:8px;padding:12px}.disposal-kpis dt{font-size:12px;color:var(--color-muted)}.disposal-kpis dd{margin:4px 0 0;font-size:20px;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.disposal-analytics h3{font-size:14px;font-weight:600}.disposal-breakdown ul{list-style:none;padding:0;max-height:240px;overflow:auto}.disposal-breakdown li{display:grid;grid-template-columns:1fr auto;gap:5px;padding:6px 0;font-size:12px}.disposal-breakdown i{display:block;grid-column:1/-1;height:4px;border-radius:2px;background:var(--color-primary)}

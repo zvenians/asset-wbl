@@ -23,7 +23,18 @@ func (a app) exportAssets(w http.ResponseWriter, r *http.Request) {
 	if !staff(w, r) {
 		return
 	}
-	rows, err := a.db.Query(r.Context(), `SELECT a.inventory_no,a.name,c.name,b.name,a.condition,a.usage_status FROM assets a JOIN categories c ON c.id=a.category_id JOIN business_units b ON b.id=a.unit_id WHERE a.archived_at IS NULL ORDER BY a.inventory_no LIMIT 10000`)
+	ids := r.URL.Query()["id"]
+	if len(ids) > 100 {
+		fail(w, 422, "Maksimal 100 aset per ekspor pilihan")
+		return
+	}
+	for _, id := range ids {
+		if !disposalUUID.MatchString(id) {
+			fail(w, 422, "Identitas aset tidak valid")
+			return
+		}
+	}
+	rows, err := a.db.Query(r.Context(), `SELECT a.inventory_no,a.name,c.name,b.name,a.condition,a.usage_status FROM assets a JOIN categories c ON c.id=a.category_id JOIN business_units b ON b.id=a.unit_id WHERE a.archived_at IS NULL AND (coalesce(cardinality($1::uuid[]),0)=0 OR a.id=ANY($1)) ORDER BY a.inventory_no LIMIT 10000`, ids)
 	if err != nil {
 		fail(w, 500, "Gagal memuat aset")
 		return
@@ -64,13 +75,19 @@ func (a app) importAssets(w http.ResponseWriter, r *http.Request) {
 	if !staff(w, r) {
 		return
 	}
-	r.Body = http.MaxBytesReader(w, r.Body, 6<<20)
-	file, _, err := r.FormFile("file")
+	limit := attachmentLimit(6)
+	r.Body = http.MaxBytesReader(w, r.Body, limit+(128<<10))
+	file, header, err := r.FormFile("file")
 	if err != nil {
-		fail(w, 422, "Pilih file XLSX maksimal 6 MB")
+		fail(w, 422, "File XLSX tidak tersedia atau terlalu besar")
 		return
 	}
 	defer file.Close()
+	defer r.MultipartForm.RemoveAll()
+	if header.Size > limit {
+		fail(w, 422, "File XLSX melebihi batas ukuran")
+		return
+	}
 	f, err := excelize.OpenReader(file)
 	if err != nil {
 		fail(w, 422, "File XLSX tidak valid")

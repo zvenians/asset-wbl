@@ -70,7 +70,7 @@ func (a app) assetMovement(w http.ResponseWriter, r *http.Request) {
 	  FROM assets a JOIN categories c ON c.id=a.category_id JOIN business_units u ON u.id=a.unit_id
 	  LEFT JOIN wbl_asset_movement($1) m ON m.asset_id=a.id
 	  WHERE (a.acquired_on < $1::date + interval '1 month' OR a.acquired_on IS NULL)
-	    AND (a.archived_at IS NULL OR (a.archived_at AT TIME ZONE 'Asia/Makassar')::date >= $1::date + interval '1 month')
+	    AND (a.archived_at IS NULL OR coalesce((SELECT d.effective_on FROM disposal_requests d WHERE d.asset_id=a.id AND d.status='completed' ORDER BY d.realized_on DESC LIMIT 1),(a.archived_at AT TIME ZONE 'Asia/Makassar')::date) >= $1::date + interval '1 month')
 	    AND ($2='' OR u.id::text=$2) AND ($3='' OR c.id::text=$3)
 	)
 	SELECT json_build_object('total',count(*),'incomplete',count(*) FILTER(WHERE basis IS NULL),

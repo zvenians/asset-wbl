@@ -1,0 +1,162 @@
+name: Verify WBL Asset
+on:
+  push:
+    branches: [main, feat/wbl-asset-intelligence-disposal]
+  pull_request:
+    branches: [main]
+jobs:
+  frontend:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10.28.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm build
+  backend:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: backend/go.mod
+          cache-dependency-path: backend/go.sum
+      - run: go test ./...
+        working-directory: backend
+  migrations:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_DB: wbl
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: test-only
+        options: >-
+          --health-cmd "pg_isready -U postgres -d wbl"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Apply all forward migrations
+        env:
+          POSTGRES_CONTAINER: ${{ job.services.postgres.id }}
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import os, subprocess
+          for path in sorted(Path('backend/migrations').glob('*.sql')):
+              up = path.read_text().split('-- +goose Down', 1)[0]
+              result = subprocess.run(
+                  ['docker','exec','-i',os.environ['POSTGRES_CONTAINER'],'psql',
+                   '-v','ON_ERROR_STOP=1','-U','postgres','-d','wbl'],
+                  input=up, text=True, capture_output=True)
+              if result.returncode:
+                  print(f'{path}: {result.stderr}')
+                  raise SystemExit(result.returncode)
+              print(f'{path}: applied')
+          PY
+  disposal-integration:
+    strategy:
+      fail-fast: false
+      matrix:
+        browser: [chromium, firefox, webkit]
+    env:
+      WBL_TEST_BROWSER: ${{ matrix.browser }}
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_DB: wbl
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: test-only
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d wbl"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: backend/go.mod
+          cache-dependency-path: backend/go.sum
+      - name: Apply forward migrations
+        env:
+          POSTGRES_CONTAINER: ${{ job.services.postgres.id }}
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import os, subprocess
+          for path in sorted(Path('backend/migrations').glob('*.sql')):
+              up = path.read_text().split('-- +goose Down', 1)[0]
+              result = subprocess.run(
+                  ['docker','exec','-i',os.environ['POSTGRES_CONTAINER'],'psql',
+                   '-v','ON_ERROR_STOP=1','-U','postgres','-d','wbl'],
+                  input=up, text=True, capture_output=True)
+              if result.returncode:
+                  print(f'{path}: {result.stderr}')
+                  raise SystemExit(result.returncode)
+          PY
+      - name: Run disposal lifecycle test
+        working-directory: backend
+        env:
+          DISPOSAL_TEST_DATABASE_URL: postgres://postgres:test-only@localhost:5432/wbl?sslmode=disable
+        run: go test ./cmd/api -run '^TestDisposalLifecycle$' -count=1
+      - name: Check draft isolation, file validation and concurrent requests
+        working-directory: backend
+        env:
+          DISPOSAL_TEST_DATABASE_URL: postgres://postgres:test-only@localhost:5432/wbl?sslmode=disable
+        run: |
+          go test ./cmd/api -run '^(TestPrivateDraftAndEvidence|TestAccountRevocation|TestDisposalResponsibilities)$' -count=1
+          go test ./internal/worker -run '^TestDeadlineReminders$' -count=1
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10.28.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: pnpm
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Prepare browser tests
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm build
+          pip install playwright==1.62.0
+          python -m playwright install --with-deps "$WBL_TEST_BROWSER"
+      - name: Exercise both portals and private disposal evidence
+        env:
+          DATABASE_URL: postgres://postgres:test-only@localhost:5432/wbl?sslmode=disable
+          WEB_DIST_DIR: ../apps/workspace/dist
+          PORTAL_DIST_DIR: ../apps/reporting-portal/dist
+          WBL_APP_ENV: local
+          WBL_DISPOSAL_POLICY: demo-opening-v1
+          API_ADDR: 127.0.0.1:17443
+          WBL_LOCAL_TEST_URL: http://127.0.0.1:17443
+        run: |
+          cd backend
+          go build -o "$RUNNER_TEMP/wbl-server" ./cmd/server
+          "$RUNNER_TEMP/wbl-server" >"$RUNNER_TEMP/wbl-server.log" 2>&1 &
+          server_pid=$!
+          trap 'kill "$server_pid"' EXIT
+          curl --retry 10 --retry-connrefused --retry-delay 1 -fsS "$WBL_LOCAL_TEST_URL/health"
+          cd ..
+          python verification/login_browser.py
+          python verification/disposal_browser.py
+          python verification/operations_browser.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: wbl-browser-screenshots-${{ matrix.browser }}
+          path: verification/screenshots/

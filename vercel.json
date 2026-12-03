@@ -4,6 +4,8 @@
   "installCommand": "pnpm install --frozen-lockfile",
   "outputDirectory": "apps/workspace/dist",
   "rewrites": [
+    { "source": "/assets/:id([0-9a-fA-F-]{36})/edit", "destination": "/index.html" },
+    { "source": "/assets/:id([0-9a-fA-F-]{36})", "destination": "/index.html" },
     { "source": "/health", "destination": "/api?__route=health" },
     { "source": "/api/internal/worker", "destination": "/api?__route=api/internal/worker" },
     { "source": "/api/v1/:path*", "destination": "/api?__route=api/v1/:path*" }

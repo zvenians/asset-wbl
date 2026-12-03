@@ -1,4 +1,4 @@
-# WBL Asset Management Phase 01
+# WBL Asset Intelligence — pengembangan Phase 01
 
 Monorepo demo operasional WBL. **Implementasi Phase 01 belum lengkap dan belum layak produksi.** Seluruh identitas dan data seed adalah simulasi.
 
@@ -36,9 +36,9 @@ Alur demo yang disarankan
 
 Saat mengembangkan antarmuka, gunakan `pnpm dev:workspace` dan `pnpm dev:portal` dengan API pada port 8080. Uji kompilasi backend dengan `go test ./...` dari folder `backend`.
 
-Migrasi kedua membuat akun demo lokal: `admin@demo.wbl.test` / `DemoAdmin!2026`, `staff@demo.wbl.test` / `DemoStaff!2026`, dan `reporter@demo.wbl.test` / `DemoReport!2026`. Kredensial ini hanya untuk lingkungan development.
+Migrasi kedua membuat akun demo lokal untuk peran admin, staff, dan pelapor. Gunakan akun tersebut hanya pada database demo terpisah; sebelum menggunakan lingkungan bersama, ganti seluruh kata sandi demo dan jangan aktifkan seed pada data perusahaan.
 
-Ledger penyusutan dan period locking tersedia sebagai **simulasi**, bukan kebijakan Accounting WBL. Belum tersedia workflow legalitas properti, unggah STNK/BPKB yang terkait langsung ke kendaraan, penonaktifan akun dan reset kata sandi melalui UI, laporan PDF, OpenAPI, serta seluruh detail ERD/PRD. Pemindaian kamera belum diuji pada perangkat fisik. Logo dan foto resmi tercatat beserta sumbernya di `ASSETS.md`; hak publikasi perlu dipastikan sebelum rilis publik. Konfigurasi Vercel membangun workspace dan portal pelaporan di `/pelaporan/`. Aplikasi web memakai API Go di origin yang sama secara default. Untuk deployment Vercel dengan backend terpisah, tetapkan `VITE_WBL_API_ORIGIN` ke URL HTTPS API, lalu masukkan origin frontend yang diizinkan ke `WEB_ORIGIN` pada backend (pisahkan dengan koma jika lebih dari satu). Untuk demo yang memakai data dan alur transaksi, jalankan kedua frontend melalui API Go seperti langkah di atas. Deployment online lengkap memerlukan API, worker, PostgreSQL, dan penyimpanan privat yang persisten.
+Ledger penyusutan dan period locking tersedia sebagai **simulasi**, bukan kebijakan Accounting WBL. Belum tersedia workflow legalitas properti, laporan PDF, OpenAPI, serta seluruh detail ERD/PRD. Pemindaian kamera belum diuji pada perangkat fisik. Logo dan foto resmi tercatat beserta sumbernya di `ASSETS.md`; hak publikasi perlu dipastikan sebelum rilis publik. Konfigurasi Vercel membangun workspace dan portal pelaporan di `/pelaporan/`. Aplikasi web memakai API Go di origin yang sama secara default. Untuk deployment Vercel dengan backend terpisah, tetapkan `VITE_WBL_API_ORIGIN` ke URL HTTPS API, lalu masukkan origin frontend yang diizinkan ke `WEB_ORIGIN` pada backend (pisahkan dengan koma jika lebih dari satu). Untuk demo yang memakai data dan alur transaksi, jalankan kedua frontend melalui API Go seperti langkah di atas. Deployment online lengkap memerlukan API, worker, PostgreSQL, dan penyimpanan privat yang persisten.
 
 
 ## Penyusutan dan revaluasi WBL
@@ -59,3 +59,20 @@ Integrasi ini belum memindahkan saldo historis dari workbook perusahaan. Untuk p
 - Di **Revaluasi**, dua draf KJPP fiktif memperlihatkan skenario nilai naik untuk Bangunan PI dan nilai turun untuk Tanah PI. Periksa nilai buku dan selisih, terapkan salah satu draf, lalu buka **Penyusutan** pada bulan berlaku untuk melihat dampaknya. Sebelum diterapkan, draf belum mengubah angka.
 
 Semua entri demo dibuat dari data sintetis. Workbook perusahaan hanya menjadi referensi untuk alur dan perhitungan.
+
+## Disposal (cabang pengembangan)
+
+Jalankan migrasi `backend/migrations/00009_disposal_requests.sql`, `00010_disposal_accounting.sql`, dan `00011_disposal_details.sql` sebelum membuka workspace terbaru. Menu **Disposal** memerlukan login staff atau admin. Dari detail aset, pilih **Unggah dokumen** untuk membuat dokumen privat yang langsung ditautkan ke aset. Alasan rusak memerlukan laporan pada aset yang sama beserta foto kerusakan; alasan hilang memerlukan laporan kehilangan dan tidak mewajibkan foto. Setelah itu pilih **Ajukan disposal** dan lampirkan dokumen serta laporan bila diperlukan.
+
+Alur tersedia: pengajuan → permintaan revisi/penolakan/persetujuan oleh admin → realisasi oleh admin. Pemohon dapat membatalkan pengajuan yang belum disetujui. Admin yang membuat pengajuan tidak dapat menyetujui atau merealisasikan pengajuannya sendiri. Nomor pengajuan, metode pelepasan, estimasi dan hasil aktual dicatat; setiap perubahan status masuk ke `disposal_events` dan `audit_log`. Persetujuan tidak mengarsipkan aset; realisasi mengarsipkan aset dan menonaktifkan jadwal preventive. Realisasi menolak periode penyusutan yang sudah terkunci. Endpoint pengarsipan langsung sekarang memberi respons 409 agar tidak melewati pemeriksaan. Daftar pengajuan memiliki pencarian, filter status, dan pagination.
+
+**Batas saat ini:** pengajuan yang dikembalikan dapat diperbaiki dan dikirim ulang oleh pemohon. Tanggal efektif dan pencatatan historis penyusutan sesudah realisasi harus direkonsiliasi dengan Accounting; register historis mengikuti tanggal efektif disposal dengan batas akhir bulan seperti aturan arsip sebelumnya. Kebijakan cutoff ini harus disetujui Accounting; sistem belum menghitung jurnal atau rugi/laba pelepasan. Migrasi ini menambah tabel tanpa memindahkan atau menghapus data lama. Kanvas netral dan aksen kobalt dipakai bersama; teks dan angka finansial memakai Instrument Sans, sedangkan pengenal teknis memakai Source Code Pro. Komponen Coss UI dipakai pada login dan disposal, Animate UI pada dialog pencarian, dan Inspira UI pada pembuka portal. Adopsi komponen ke seluruh halaman dan verifikasi visual di browser masih diperlukan sebelum menyebut transformasi desain selesai.
+
+
+### Dokumen kendaraan dan pengingat simulasi
+
+Administrator dapat membuka aset di **Kendaraan** untuk menambahkan STNK atau BPKB dan melihat versi sebelumnya. Lampiran memakai penyimpanan privat. Pada demo, worker membuat pengingat jatuh tempo dokumen dan perpanjangan kendaraan dalam 30 hari kalender WITA. Untuk scheduler eksternal, jalankan `go run ./cmd/worker -once` dari folder `backend` dengan database dan konfigurasi SMTP lingkungan terkait. Mode biasa memproses antrean setiap menit. Pengiriman email tetap mengikuti allowlist demo.
+
+### Lingkungan dan kebijakan disposal
+
+Realisasi simulasi memerlukan `WBL_DISPOSAL_POLICY=demo-opening-v1`. Gunakan `WBL_APP_ENV=local` pada database pengembangan atau `preview` pada preview terisolasi. Alias produksi Vercel untuk demo manajemen memerlukan `WBL_APP_ENV=management-demo`, database dummy tersendiri, store Blob privat tersendiri, dan worker terpisah. Provisioning database demo harus mengisi satu baris `wbl_demo_environment_binding` dengan UUID lingkungan dan hostname store privat. Keduanya harus cocok dengan `WBL_DEMO_ENV_ID` dan `WBL_PRIVATE_STORE_HOST`. Migrasi meninggalkan tabel binding kosong. Gunakan `company-production` untuk perusahaan. Kebijakan simulasi ditolak di sana sampai diputuskan kebijakan Accounting yang resmi.

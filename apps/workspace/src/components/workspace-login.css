@@ -1,0 +1,21 @@
+.workspace-entry{min-height:100svh;background:var(--color-canvas);padding:0 clamp(20px,5vw,90px) 28px;color:var(--color-ink)}
+.workspace-entry header,.entry-composition{max-width:1500px;margin:auto}
+.workspace-entry header{height:84px;display:flex;align-items:center;justify-content:space-between;border-bottom:1px solid var(--color-line)}
+.workspace-entry header img{width:85px;height:60px;object-fit:contain}
+.workspace-entry header a{display:inline-flex;gap:8px;align-items:center;font-size:14px;color:var(--color-primary)}
+.entry-composition{display:grid;grid-template-columns:minmax(0,1.6fr) minmax(280px,.8fr);column-gap:clamp(32px,7vw,120px)}
+.entry-composition h1{grid-column:1;letter-spacing:-.065em;font-size:clamp(58px,6vw,108px);font-weight:500;line-height:.95;margin:clamp(28px,4vw,66px) 0 24px}
+.entry-composition figure{grid-column:1;min-width:0;margin:0}
+.entry-photo{overflow:hidden;clip-path:polygon(0 0,90% 0,100% 22%,100% 100%,0 100%);height:clamp(210px,39vh,490px)}
+.entry-photo img{width:100%;height:100%;object-fit:cover;object-position:50% 46%}
+.entry-composition figcaption{display:flex;justify-content:space-between;gap:12px;margin-top:9px;font-size:12px}
+.entry-composition figcaption span{color:var(--color-muted)}
+.entry-composition form{grid-column:2;grid-row:1/3;align-self:center;padding-block:24px;border-top:2px solid var(--color-ink)}
+.entry-composition h2{font-size:clamp(24px,2.1vw,36px);font-weight:500;letter-spacing:-.035em;margin:0 0 24px}
+.entry-composition label{display:block;font-size:14px;margin:16px 0 7px}
+.entry-composition input{min-height:44px}
+.entry-password{position:relative}
+.entry-password input{padding-right:46px}
+.entry-password button{position:absolute;right:3px;top:50%;transform:translateY(-50%)}
+.entry-submit{margin-top:24px;width:100%;min-height:44px}
+@media(max-width:760px){.workspace-entry header{height:65px}.entry-composition{display:flex;flex-direction:column}.entry-composition h1{font-size:clamp(43px,9vw,66px);margin:22px 0 15px}.entry-composition h1 br{display:none}.entry-composition h1 br:after{content:" "}.entry-photo{height:clamp(110px,21vh,180px)}.entry-composition form{align-self:stretch;margin-top:22px;padding:18px 0}.entry-composition h2{margin:0 0 16px}}

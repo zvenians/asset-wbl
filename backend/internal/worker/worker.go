@@ -56,6 +56,29 @@ func Run(ctx context.Context, db *pgxpool.Pool) error {
 			return err
 		}
 	}
+	// One reminder per recipient, deadline type, asset/document and due date.
+	_, err = tx.Exec(ctx, `WITH deadlines AS (
+   SELECT 'document' AS kind,d.id,d.expires_on AS due,'Dokumen mendekati jatuh tempo' AS title,
+    d.title AS description,d.sensitivity='sensitive' AS restricted
+   FROM documents d WHERE d.expires_on IS NOT NULL
+   UNION ALL SELECT 'legal',r.id,r.deadline,'Batas pengurusan legalitas',a.inventory_no,true FROM property_legal_records r JOIN assets a ON a.id=r.asset_id WHERE r.deadline IS NOT NULL
+   UNION ALL
+   SELECT t.kind,v.asset_id,t.due,t.title,a.inventory_no,false
+   FROM vehicles v JOIN assets a ON a.id=v.asset_id
+   CROSS JOIN LATERAL (VALUES ('annual',v.annual_due,'Perpanjangan tahunan kendaraan'),
+    ('five_year',v.five_year_due,'Perpanjangan lima tahunan kendaraan')) t(kind,due,title)
+   WHERE a.archived_at IS NULL AND t.due IS NOT NULL
+ ), created AS (
+   INSERT INTO notifications(recipient_id,event_key,title,body,entity_type,entity_id)
+   SELECT u.id,'due:'||d.kind||':'||d.id::text||':'||d.due::text,d.title,d.description||' · '||d.due::text,
+     CASE WHEN d.kind IN ('legal','document') THEN d.kind ELSE 'vehicle' END,d.id
+   FROM deadlines d JOIN users u ON u.active AND (u.role='admin' OR (u.role='staff' AND NOT d.restricted))
+   WHERE d.due BETWEEN (now() AT TIME ZONE 'Asia/Makassar')::date AND (now() AT TIME ZONE 'Asia/Makassar')::date+30
+   ON CONFLICT(recipient_id,event_key) DO NOTHING RETURNING id
+ ) INSERT INTO email_deliveries(notification_id) SELECT id FROM created ON CONFLICT DO NOTHING`)
+	if err != nil {
+		return err
+	}
 	return tx.Commit(ctx)
 }
 

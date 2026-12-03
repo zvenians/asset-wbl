@@ -9,6 +9,13 @@ import (
 )
 
 func registerOperations(r chi.Router, a app) {
+	registerDisposals(r, a)
+	registerVerification(r, a)
+	registerLegal(r, a)
+	r.Get("/api/v1/admin/responsibilities", a.responsibilities)
+	r.Post("/api/v1/admin/responsibilities", a.responsibilities)
+	r.Get("/api/v1/reports/export/{kind}/{format}", a.exportReport)
+	r.Get("/api/v1/storage/limits", uploadLimits)
 	r.Put("/api/v1/assets/{id}", a.updateAsset)
 	r.Post("/api/v1/assets/{id}/transfer", a.transferAsset)
 	r.Get("/api/v1/assets/{id}/transfers", a.assetTransfers)
@@ -19,9 +26,12 @@ func registerOperations(r chi.Router, a app) {
 	r.Post("/api/v1/locations", a.createLocation)
 	r.Post("/api/v1/vehicles/{id}/registration", a.registerVehicle)
 	r.Get("/api/v1/vehicles/{id}/renewals", a.vehicleRenewals)
+	r.Get("/api/v1/vehicles/{id}/documents", a.vehicleDocuments)
+	r.Post("/api/v1/vehicles/{id}/documents/{category}", a.saveVehicleDocument)
 	r.Post("/api/v1/vehicles/{id}/renewals", a.createVehicleRenewal)
 	r.Get("/api/v1/admin/users", a.listUsers)
 	r.Post("/api/v1/admin/users", a.createUser)
+	r.Post("/api/v1/admin/users/{id}/account", a.updateAccount)
 	r.Patch("/api/v1/admin/users/{id}/role", a.changeUserRole)
 	r.Get("/api/v1/admin/audit", a.listAudit)
 	r.Get("/api/v1/maintenance/plans", a.plans)
@@ -34,6 +44,7 @@ func registerOperations(r chi.Router, a app) {
 	r.Get("/api/v1/notifications", a.notifications)
 	r.Patch("/api/v1/notifications/{id}/read", a.readNotification)
 	r.Get("/api/v1/documents", a.documents)
+	r.Get("/api/v1/document-archive", a.documentArchive)
 	r.Post("/api/v1/documents", a.createDocument)
 	r.Post("/api/v1/documents/{id}/versions", a.uploadDocument)
 	r.Get("/api/v1/documents/{id}/file", a.downloadDocument)
@@ -43,6 +54,10 @@ func registerOperations(r chi.Router, a app) {
 	r.Post("/api/v1/asset-accounting/revaluations", a.draftRevaluation)
 	r.Post("/api/v1/asset-accounting/revaluations/{id}/approve", a.approveRevaluation)
 	r.Get("/api/v1/assets/{id}/photo", a.assetPhoto)
+	r.Get("/api/v1/assets/{id}/photos", a.assetGallery)
+	r.Post("/api/v1/assets/{id}/photos", a.uploadAssetGallery)
+	r.Get("/api/v1/assets/{id}/photos/{photoId}", a.assetGalleryFile)
+	r.Post("/api/v1/assets/{id}/photos/{photoId}/{action}", a.changeAssetGallery)
 	r.Get("/api/v1/depreciation/policies", a.depreciationPolicies)
 	r.Post("/api/v1/depreciation/policies", a.createDepreciationPolicy)
 	r.Post("/api/v1/depreciation/periods", a.generateDepreciation)
@@ -119,9 +134,10 @@ func (a app) reviewReport(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var input struct {
-		Accept  bool    `json:"accept"`
-		Reason  string  `json:"reason"`
-		AssetID *string `json:"asset_id"`
+		IncidentType string  `json:"incident_type"`
+		Accept       bool    `json:"accept"`
+		Reason       string  `json:"reason"`
+		AssetID      *string `json:"asset_id"`
 	}
 	if json.NewDecoder(r.Body).Decode(&input) != nil {
 		fail(w, 400, "Input tidak valid")
@@ -139,8 +155,8 @@ func (a app) reviewReport(w http.ResponseWriter, r *http.Request) {
 	defer tx.Rollback(r.Context())
 	var assetID *string
 	var reporterID string
-	var status string
-	err = tx.QueryRow(r.Context(), `SELECT asset_id,reporter_id,status FROM damage_reports WHERE id=$1 FOR UPDATE`, chi.URLParam(r, "id")).Scan(&assetID, &reporterID, &status)
+	var status, incidentType string
+	err = tx.QueryRow(r.Context(), `SELECT asset_id,reporter_id,status,incident_type FROM damage_reports WHERE id=$1 FOR UPDATE`, chi.URLParam(r, "id")).Scan(&assetID, &reporterID, &status, &incidentType)
 	if err != nil {
 		fail(w, 404, "Laporan tidak ditemukan")
 		return
@@ -152,6 +168,13 @@ func (a app) reviewReport(w http.ResponseWriter, r *http.Request) {
 	if input.AssetID != nil {
 		assetID = input.AssetID
 	}
+	if input.Accept && incidentType == "unclassified" {
+		if input.IncidentType != "damage" && input.IncidentType != "loss" && input.IncidentType != "other" {
+			fail(w, 422, "Pilih jenis insiden sebelum meninjau")
+			return
+		}
+		incidentType = input.IncidentType
+	}
 	next := "ditolak"
 	if input.Accept {
 		next = "diterima"
@@ -160,12 +183,12 @@ func (a app) reviewReport(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	_, err = tx.Exec(r.Context(), `UPDATE damage_reports SET status=$2,asset_id=$3 WHERE id=$1`, chi.URLParam(r, "id"), next, assetID)
+	_, err = tx.Exec(r.Context(), `UPDATE damage_reports SET status=$2,asset_id=$3,incident_type=$4 WHERE id=$1`, chi.URLParam(r, "id"), next, assetID, incidentType)
 	if err != nil {
 		fail(w, 422, "Pembaruan laporan gagal")
 		return
 	}
-	if input.Accept {
+	if input.Accept && incidentType == "damage" {
 		_, err = tx.Exec(r.Context(), `INSERT INTO work_orders(asset_id,report_id,status) VALUES($1,$2,'terjadwal')`, assetID, chi.URLParam(r, "id"))
 		if err != nil {
 			fail(w, 409, "Work order sudah ada")

@@ -1,11 +1,8 @@
 package apiapp
 
 import (
-	"crypto/rand"
-	"encoding/hex"
 	"io"
 	"net/http"
-	"path/filepath"
 
 	"github.com/go-chi/chi/v5"
 )
@@ -26,44 +23,14 @@ func (a app) uploadReportPhoto(w http.ResponseWriter, r *http.Request) {
 	if !a.canAccessReport(w, r) {
 		return
 	}
-	r.Body = http.MaxBytesReader(w, r.Body, 9<<20)
-	file, header, err := r.FormFile("file")
-	if err != nil {
-		fail(w, 422, "Foto JPEG/PNG maksimal 8 MB diperlukan")
-		return
-	}
-	defer file.Close()
-	defer r.MultipartForm.RemoveAll()
-	if header.Size > 8<<20 {
-		fail(w, 422, "Foto maksimal 8 MB")
-		return
-	}
-	head := make([]byte, 512)
-	n, _ := io.ReadFull(file, head)
-	mime := http.DetectContentType(head[:n])
-	if mime != "image/jpeg" && mime != "image/png" {
-		fail(w, 422, "Foto harus JPEG atau PNG")
-		return
-	}
-	if _, err = file.Seek(0, io.SeekStart); err != nil {
-		fail(w, 500, "Foto gagal dibaca")
-		return
-	}
-	random := make([]byte, 24)
-	if _, err = rand.Read(random); err != nil {
-		fail(w, 500, "Gagal membuat kunci foto")
-		return
-	}
-	key := hex.EncodeToString(random)
-	stored, err := persistFile(r.Context(), key, mime, file)
-	if err != nil {
-		fail(w, 500, "Gagal menyimpan foto")
+	file, ok := receiveAssetAttachment(w, r, 8, false)
+	if !ok {
 		return
 	}
 	var id string
-	err = a.db.QueryRow(r.Context(), `INSERT INTO report_photos(report_id,storage_key,filename,mime_type,size_bytes,uploaded_by) VALUES($1,$2,$3,$4,$5,$6) RETURNING id`, chi.URLParam(r, "id"), stored.key, filepath.Base(header.Filename), mime, stored.size, who(r).ID).Scan(&id)
+	err := a.db.QueryRow(r.Context(), `INSERT INTO report_photos(report_id,storage_key,filename,mime_type,size_bytes,uploaded_by) VALUES($1,$2,$3,$4,$5,$6) RETURNING id`, chi.URLParam(r, "id"), file.key, file.name, file.mime, file.size, who(r).ID).Scan(&id)
 	if err != nil {
-		removeStoredFile(r.Context(), stored)
+		removeStoredFile(r.Context(), file.storedFile)
 		fail(w, 500, "Foto gagal dicatat")
 		return
 	}
@@ -103,6 +70,10 @@ func (a app) downloadReportPhoto(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer file.Close()
+	if r.URL.Query().Get("size") == "thumbnail" {
+		serveThumbnail(w, file)
+		return
+	}
 	w.Header().Set("Content-Type", mime)
 	w.Header().Set("Content-Disposition", "inline")
 	w.Header().Set("X-Content-Type-Options", "nosniff")

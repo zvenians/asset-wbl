@@ -1,3 +1,4 @@
+import {rupiah} from './format';
 import {useEffect,useRef,useState} from 'react';
 import type {FormEvent} from 'react';
 
@@ -17,12 +18,6 @@ function startMonth(date:string){
  if(!date)return '';
  const [year,month,day]=date.split('-').map(Number);
  return new Date(Date.UTC(year,month-1+(day>15?1:0),1)).toISOString().slice(0,7);
-}
-function rupiah(value:string|null|undefined){
- if(value==null)return '—';
- const negative=value.startsWith('-');
- const [whole,fraction='00']=value.replace(/^-/, '').split('.');
- return (negative?'−':'')+'Rp '+BigInt(whole).toLocaleString('id-ID')+','+fraction.padEnd(2,'0').slice(0,2);
 }
 function firstCharge(cost:string,residual:string,months:number){
  const amount=(value:string)=>{
@@ -81,7 +76,7 @@ export function AssetRegistration({api,units,onClose,onSaved}:{api:Api;units:Opt
     <label>Kondisi<select value={form.condition} onChange={e=>field('condition',e.target.value)}>
      <option value="baik">Baik</option><option value="perlu_perbaikan">Perlu perbaikan</option><option value="rusak">Rusak</option>
     </select></label>
-    <label>Foto aset (JPEG atau PNG, maksimal 8 MB)<input type="file" accept="image/jpeg,image/png" onChange={e=>setPhoto(e.target.files?.[0]??null)}/></label>
+    <label>Foto aset (JPEG atau PNG)<input type="file" accept="image/jpeg,image/png" onChange={e=>setPhoto(e.target.files?.[0]??null)}/></label>
    </fieldset>
    <fieldset disabled={busy}><legend>Lokasi aset</legend>
     <label>Unit bisnis<select value={form.unit_id} required onChange={e=>setForm({...form,unit_id:e.target.value,building_id:'',location_id:''})}>
@@ -262,9 +257,9 @@ export function LocationRegistration({api,units,locations,onSaved}:{api:Api;unit
    <label>Unit bisnis<select required value={unit} onChange={e=>{setUnit(e.target.value);setParent('')}}>
     <option value="">Pilih unit</option>{units.map(item=><option value={item.id} key={item.id}>{item.name}</option>)}
    </select></label>
-   <label>Bangunan induk<select value={parent} onChange={e=>setParent(e.target.value)}>
+   <label>Lokasi induk<select value={parent} onChange={e=>setParent(e.target.value)}>
     <option value="">Tambah bangunan baru</option>
-    {locations.filter(l=>!l.parent_id&&l.unit_id===unit).map(item=><option value={item.id} key={item.id}>{item.name}</option>)}
+    {locations.filter(l=>l.unit_id===unit).map(item=><option value={item.id} key={item.id}>{item.name}</option>)}
    </select></label>
    <label>{parent?'Nama lantai atau area':'Nama bangunan'}<input required maxLength={160} value={name} onChange={e=>setName(e.target.value)}/></label>
    {error&&<p role="alert" className="error">{error}</p>}

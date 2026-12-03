@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"flag"
 	"log"
 	"os"
 	"time"
@@ -11,6 +12,8 @@ import (
 )
 
 func main() {
+	once := flag.Bool("once", false, "Process one scheduled run and exit")
+	flag.Parse()
 	databaseURL := os.Getenv("DATABASE_URL")
 	if databaseURL == "" {
 		log.Fatal("DATABASE_URL required")
@@ -28,7 +31,13 @@ func main() {
 		}
 		cancel()
 		if err != nil {
+			if *once {
+				log.Fatal(err)
+			}
 			log.Printf("worker: %v", err)
+		}
+		if *once {
+			return
 		}
 		time.Sleep(time.Minute)
 	}

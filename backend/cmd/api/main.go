@@ -64,7 +64,7 @@ func (a app) auth(next http.Handler) http.Handler {
 		}
 		h := sha256.Sum256([]byte(t))
 		var id identity
-		err := a.db.QueryRow(r.Context(), "SELECT u.id,u.role FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.token_hash=$1 AND s.expires_at>now()", hex.EncodeToString(h[:])).Scan(&id.ID, &id.Role)
+		err := a.db.QueryRow(r.Context(), "SELECT u.id,u.role FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.token_hash=$1 AND s.expires_at>now() AND u.active", hex.EncodeToString(h[:])).Scan(&id.ID, &id.Role)
 		if errors.Is(err, pgx.ErrNoRows) {
 			fail(w, 401, "Sesi tidak valid")
 			return
@@ -125,7 +125,7 @@ func (a app) login(w http.ResponseWriter, r *http.Request) {
 	loginAttempts.entries[host] = record
 	loginAttempts.Unlock()
 	var id, role, hash string
-	err := a.db.QueryRow(r.Context(), "SELECT id,role,password_hash FROM users WHERE email=$1", strings.ToLower(strings.TrimSpace(q.Email))).Scan(&id, &role, &hash)
+	err := a.db.QueryRow(r.Context(), "SELECT id,role,password_hash FROM users WHERE email=$1 AND active", strings.ToLower(strings.TrimSpace(q.Email))).Scan(&id, &role, &hash)
 	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 		fail(w, 503, "Layanan masuk sedang tidak tersedia. Coba lagi.")
 		return
@@ -149,77 +149,32 @@ func (a app) login(w http.ResponseWriter, r *http.Request) {
 	}
 	token := hex.EncodeToString(b)
 	h := sha256.Sum256([]byte(token))
-	_, err = a.db.Exec(r.Context(), "INSERT INTO sessions(token_hash,user_id,expires_at) VALUES($1,$2,now()+interval '12 hours')", hex.EncodeToString(h[:]), id)
+	// Verify the identity again under a row lock after the expensive password comparison.
+	// A concurrent reset or deactivation must either invalidate or precede this session.
+	tx, err := a.db.Begin(r.Context())
 	if err != nil {
-		fail(w, 500, "Gagal menyimpan sesi")
+		fail(w, 503, "Layanan masuk sedang tidak tersedia")
+		return
+	}
+	defer tx.Rollback(r.Context())
+	var current string
+	err = tx.QueryRow(r.Context(), `SELECT role FROM users WHERE id=$1 AND active AND password_hash=$2 FOR SHARE`, id, hash).Scan(&current)
+	if errors.Is(err, pgx.ErrNoRows) || current != role {
+		fail(w, 401, "Akun berubah. Silakan masuk lagi.")
+		return
+	}
+	if err != nil {
+		fail(w, 503, "Layanan masuk sedang tidak tersedia")
+		return
+	}
+	_, err = tx.Exec(r.Context(), `INSERT INTO sessions(token_hash,user_id,expires_at) VALUES($1,$2,now()+interval '12 hours')`, hex.EncodeToString(h[:]), id)
+	if err != nil || tx.Commit(r.Context()) != nil {
+		fail(w, 503, "Sesi belum tersimpan")
 		return
 	}
 	respond(w, 200, map[string]string{"token": token, "role": role})
 }
 func (a app) me(w http.ResponseWriter, r *http.Request) { id := who(r); respond(w, 200, id) }
-func (a app) dashboard(w http.ResponseWriter, r *http.Request) {
-	if !staff(w, r) {
-		return
-	}
-	var total, vehicles, openWO, openReports, duePlans, dueVehicles, dueDocuments int
-	var cost string
-	err := a.db.QueryRow(r.Context(), "SELECT count(*),count(*) FILTER(WHERE c.kind='vehicle'),coalesce(sum(a.purchase_cost),0)::text FROM assets a JOIN categories c ON c.id=a.category_id WHERE a.archived_at IS NULL").Scan(&total, &vehicles, &cost)
-	if err != nil {
-		fail(w, 500, "Gagal memuat ringkasan")
-		return
-	}
-	err = a.db.QueryRow(r.Context(), `
-	 SELECT
-	  (SELECT count(*) FROM work_orders WHERE status NOT IN ('selesai','ditolak')),
-	  (SELECT count(*) FROM damage_reports WHERE status='baru'),
-	  (SELECT count(*) FROM maintenance_plans p JOIN assets a ON a.id=p.asset_id
-	   WHERE p.active AND a.archived_at IS NULL AND p.next_due <= (now() AT TIME ZONE 'Asia/Makassar')::date+30),
-	  (SELECT count(*) FROM vehicles v JOIN assets a ON a.id=v.asset_id
-	   WHERE a.archived_at IS NULL AND least(v.annual_due,v.five_year_due) <= (now() AT TIME ZONE 'Asia/Makassar')::date+30),
-	  (SELECT count(*) FROM documents WHERE (sensitivity='internal' OR $1='admin')
-	   AND expires_on <= (now() AT TIME ZONE 'Asia/Makassar')::date+30)`, who(r).Role).
-		Scan(&openWO, &openReports, &duePlans, &dueVehicles, &dueDocuments)
-	if err != nil {
-		fail(w, 503, "Ringkasan pekerjaan belum bisa dimuat.")
-		return
-	}
-	readGroups := func(sql string) []map[string]any {
-		rows, e := a.db.Query(r.Context(), sql)
-		if e != nil {
-			return []map[string]any{}
-		}
-		defer rows.Close()
-		out := []map[string]any{}
-		for rows.Next() {
-			var name string
-			var count int
-			if rows.Scan(&name, &count) == nil {
-				out = append(out, map[string]any{"name": name, "count": count})
-			}
-		}
-		return out
-	}
-	kinds := readGroups("SELECT c.kind,count(*) FROM assets a JOIN categories c ON c.id=a.category_id WHERE a.archived_at IS NULL GROUP BY c.kind ORDER BY count(*) DESC")
-	units := readGroups("SELECT b.name,count(*) FROM assets a JOIN business_units b ON b.id=a.unit_id WHERE a.archived_at IS NULL GROUP BY b.name ORDER BY count(*) DESC LIMIT 8")
-	conditions := readGroups("SELECT condition,count(*) FROM assets WHERE archived_at IS NULL GROUP BY condition ORDER BY count(*) DESC")
-	activity := []map[string]any{}
-	rows, e := a.db.Query(r.Context(), "SELECT action,entity_type,created_at FROM audit_log ORDER BY created_at DESC LIMIT 6")
-	if e == nil {
-		for rows.Next() {
-			var action, entity string
-			var at time.Time
-			if rows.Scan(&action, &entity, &at) == nil {
-				activity = append(activity, map[string]any{"action": action, "entity": entity, "at": at})
-			}
-		}
-		rows.Close()
-	}
-	result := map[string]any{"total_assets": total, "vehicles": vehicles, "open_work_orders": openWO, "open_reports": openReports, "due_plans": duePlans, "due_vehicles": dueVehicles, "due_documents": dueDocuments, "kinds": kinds, "units": units, "conditions": conditions, "activity": activity, "simulation": true}
-	if who(r).Role == "admin" {
-		result["purchase_cost"] = cost
-	}
-	respond(w, 200, result)
-}
 
 func (a app) assets(w http.ResponseWriter, r *http.Request) {
 	if !staff(w, r) {
@@ -249,13 +204,30 @@ func (a app) assets(w http.ResponseWriter, r *http.Request) {
 			fail(w, 422, "Jenis aset tidak valid")
 			return
 		}
-		filter := " FROM assets a JOIN categories c ON c.id=a.category_id JOIN business_units b ON b.id=a.unit_id LEFT JOIN locations l ON l.id=a.location_id LEFT JOIN locations parent ON parent.id=l.parent_id WHERE a.archived_at IS NULL AND ($1='' OR a.inventory_no ILIKE '%'||$1||'%' OR a.name ILIKE '%'||$1||'%') AND ($2='' OR ($2='property' AND c.kind IN ('land','building')) OR c.kind=$2) AND ($3='' OR a.location_id=nullif($3,'')::uuid) AND ($4='' OR b.name=$4)"
+		filter := " FROM assets a JOIN categories c ON c.id=a.category_id JOIN business_units b ON b.id=a.unit_id LEFT JOIN locations l ON l.id=a.location_id LEFT JOIN locations parent ON parent.id=l.parent_id WHERE a.archived_at IS NULL AND ($1='' OR a.inventory_no ILIKE '%'||$1||'%' OR a.name ILIKE '%'||$1||'%') AND ($2='' OR ($2='property' AND c.kind IN ('land','building')) OR c.kind=$2) AND ($3='' OR a.location_id IN (WITH RECURSIVE tree(id) AS (SELECT nullif($3,'')::uuid UNION SELECT child.id FROM locations child JOIN tree ON child.parent_id=tree.id) SELECT id FROM tree)) AND ($4='' OR b.name=$4)"
 		var total int
 		if err := a.db.QueryRow(r.Context(), "SELECT count(*)"+filter, q, kind, locationID, unit).Scan(&total); err != nil {
 			fail(w, 500, "Gagal menghitung aset")
 			return
 		}
-		rows, err := a.db.Query(r.Context(), "SELECT a.id,a.inventory_no,a.name,c.name,c.kind,b.name,a.condition,a.usage_status,coalesce(parent.name,l.name),CASE WHEN parent.id IS NOT NULL THEN l.name END,a.location_detail,a.custodian,CASE WHEN $6='admin' THEN a.purchase_cost::text END"+filter+" ORDER BY a.created_at DESC,a.id LIMIT 25 OFFSET $5", q, kind, locationID, unit, (page-1)*25, who(r).Role)
+		order := "a.created_at DESC"
+		if requested := r.URL.Query().Get("sort"); requested != "" {
+			fields := map[string]string{"name": "a.name", "category": "c.name", "unit": "b.name", "location": "coalesce(parent.name,l.name)", "condition": "a.condition", "usage_status": "a.usage_status", "custodian": "a.custodian"}
+			if who(r).Role == "admin" {
+				fields["purchase_cost"] = "a.purchase_cost"
+			}
+			key := strings.TrimPrefix(requested, "-")
+			column, ok := fields[key]
+			if !ok {
+				fail(w, 422, "Kolom pengurutan tidak tersedia")
+				return
+			}
+			order = column + " ASC"
+			if key != requested {
+				order = column + " DESC"
+			}
+		}
+		rows, err := a.db.Query(r.Context(), "SELECT a.id,a.inventory_no,a.name,c.name,c.kind,b.name,a.condition,a.usage_status,coalesce(parent.name,l.name),CASE WHEN parent.id IS NOT NULL THEN l.name END,a.location_detail,a.custodian,CASE WHEN $6='admin' THEN a.purchase_cost::text END"+filter+" ORDER BY "+order+" NULLS LAST,a.id LIMIT 25 OFFSET $5", q, kind, locationID, unit, (page-1)*25, who(r).Role)
 		if err != nil {
 			fail(w, 500, "Gagal memuat aset")
 			return
@@ -287,26 +259,7 @@ func (a app) asset(w http.ResponseWriter, r *http.Request) {
 	case "GET":
 		a.assetRecord(w, r, id)
 	case "DELETE":
-		tx, err := a.db.Begin(r.Context())
-		if err != nil {
-			fail(w, 500, "Transaksi gagal")
-			return
-		}
-		defer tx.Rollback(r.Context())
-		tag, err := tx.Exec(r.Context(), "UPDATE assets SET archived_at=now(),updated_at=now() WHERE id=$1 AND archived_at IS NULL", id)
-		if err != nil || tag.RowsAffected() == 0 {
-			fail(w, 404, "Aset tidak ditemukan")
-			return
-		}
-		if _, err = tx.Exec(r.Context(), "INSERT INTO audit_log(actor_id,action,entity_type,entity_id) VALUES($1,'archive','asset',$2)", who(r).ID, id); err != nil {
-			fail(w, 500, "Audit gagal")
-			return
-		}
-		if err = tx.Commit(r.Context()); err != nil {
-			fail(w, 500, "Transaksi gagal")
-			return
-		}
-		respond(w, 200, map[string]string{"status": "archived"})
+		fail(w, 409, "Gunakan alur disposal untuk mengeluarkan aset dari daftar aktif")
 	default:
 		w.WriteHeader(405)
 	}
@@ -322,6 +275,12 @@ func (a app) master(w http.ResponseWriter, r *http.Request) {
 		sql = "SELECT id,name,kind FROM categories ORDER BY name"
 	case "units":
 		sql = "SELECT id,name,'' FROM business_units ORDER BY name"
+	case "departments":
+		sql = "SELECT d.id,d.name || coalesce(' · ' || u.name,''),'' FROM departments d LEFT JOIN business_units u ON u.id=d.unit_id ORDER BY d.name,u.name"
+	case "conditions":
+		sql = "SELECT DISTINCT condition,replace(condition,'_',' '),'' FROM assets ORDER BY 1"
+	case "usage-status":
+		sql = "SELECT DISTINCT usage_status,replace(usage_status,'_',' '),'' FROM assets ORDER BY 1"
 	case "locations":
 		sql = "SELECT id,name,'' FROM locations ORDER BY name"
 	default:
@@ -345,7 +304,7 @@ func (a app) master(w http.ResponseWriter, r *http.Request) {
 }
 func (a app) reports(w http.ResponseWriter, r *http.Request) {
 	id := who(r)
-	rows, err := a.db.Query(r.Context(), "SELECT id,asset_id,description,location_text,urgency,status,created_at,EXISTS(SELECT 1 FROM report_photos p WHERE p.report_id=r.id) FROM damage_reports r WHERE $1<>'reporter' OR reporter_id=$2 ORDER BY created_at DESC LIMIT 100", id.Role, id.ID)
+	rows, err := a.db.Query(r.Context(), "SELECT id,asset_id,description,location_text,urgency,status,created_at,incident_type,EXISTS(SELECT 1 FROM report_photos p WHERE p.report_id=r.id) FROM damage_reports r WHERE $1<>'reporter' OR reporter_id=$2 ORDER BY created_at DESC LIMIT 100", id.Role, id.ID)
 	if err != nil {
 		fail(w, 500, "Gagal memuat laporan")
 		return
@@ -353,25 +312,34 @@ func (a app) reports(w http.ResponseWriter, r *http.Request) {
 	defer rows.Close()
 	items := []any{}
 	for rows.Next() {
-		var reportID, description, location, urgency, status string
+		var reportID, description, location, urgency, status, incidentType string
 		var assetID *string
 		var created time.Time
 		var hasPhoto bool
-		if rows.Scan(&reportID, &assetID, &description, &location, &urgency, &status, &created, &hasPhoto) == nil {
-			items = append(items, map[string]any{"id": reportID, "asset_id": assetID, "description": description, "location": location, "urgency": urgency, "status": status, "created_at": created, "has_photo": hasPhoto})
+		if rows.Scan(&reportID, &assetID, &description, &location, &urgency, &status, &created, &incidentType, &hasPhoto) == nil {
+			items = append(items, map[string]any{"id": reportID, "asset_id": assetID, "description": description, "location": location, "urgency": urgency, "status": status, "created_at": created, "has_photo": hasPhoto, "incident_type": incidentType})
 		}
 	}
 	respond(w, 200, items)
 }
 func (a app) createReport(w http.ResponseWriter, r *http.Request) {
 	var q struct {
-		AssetID     *string `json:"asset_id"`
-		Location    string  `json:"location"`
-		Description string  `json:"description"`
-		Urgency     string  `json:"urgency"`
+		IncidentType string  `json:"incident_type"`
+		AssetID      *string `json:"asset_id"`
+		Location     string  `json:"location"`
+		Description  string  `json:"description"`
+		Urgency      string  `json:"urgency"`
 	}
 	if json.NewDecoder(http.MaxBytesReader(w, r.Body, 32<<10)).Decode(&q) != nil {
 		fail(w, 422, "Input laporan tidak valid")
+		return
+	}
+	// Older clients used the damage-only reporting form.
+	if q.IncidentType == "" {
+		q.IncidentType = "damage"
+	}
+	if q.IncidentType != "damage" && q.IncidentType != "loss" && q.IncidentType != "other" {
+		fail(w, 422, "Jenis insiden tidak valid")
 		return
 	}
 	q.Description = strings.TrimSpace(q.Description)
@@ -385,7 +353,7 @@ func (a app) createReport(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var id string
-	err := a.db.QueryRow(r.Context(), "INSERT INTO damage_reports(reporter_id,asset_id,location_text,description,urgency) VALUES($1,$2,$3,$4,$5) RETURNING id", who(r).ID, q.AssetID, q.Location, q.Description, q.Urgency).Scan(&id)
+	err := a.db.QueryRow(r.Context(), "INSERT INTO damage_reports(reporter_id,asset_id,location_text,description,urgency,incident_type) VALUES($1,$2,$3,$4,$5,$6) RETURNING id", who(r).ID, q.AssetID, q.Location, q.Description, q.Urgency, q.IncidentType).Scan(&id)
 	if err != nil {
 		fail(w, 422, "Laporan gagal disimpan")
 		return
@@ -449,6 +417,7 @@ func NewHandler(db *pgxpool.Pool) http.Handler {
 		r.Get("/api/v1/auth/me", a.me)
 		r.Post("/api/v1/auth/logout", a.logout)
 		r.Get("/api/v1/dashboard", a.dashboard)
+		r.Get("/api/v1/dashboard/activity", a.assetActivity)
 		r.MethodFunc("GET", "/api/v1/assets", a.assets)
 		r.MethodFunc("POST", "/api/v1/assets", a.assets)
 		r.MethodFunc("GET", "/api/v1/assets/{id}", a.asset)
@@ -463,6 +432,8 @@ func NewHandler(db *pgxpool.Pool) http.Handler {
 			log.Fatalf("WEB_DIST_DIR: %v", err)
 		}
 		r.Handle("/*", http.FileServer(http.Dir(dir)))
+		r.Get("/assets/{id}",func(w http.ResponseWriter,r *http.Request){if !disposalUUID.MatchString(chi.URLParam(r,"id")){http.FileServer(http.Dir(dir)).ServeHTTP(w,r);return};http.ServeFile(w,r,dir+"/index.html")})
+		r.Get("/assets/{id}/edit",func(w http.ResponseWriter,r *http.Request){http.ServeFile(w,r,dir+"/index.html")})
 	}
 	if dir := os.Getenv("PORTAL_DIST_DIR"); dir != "" {
 		if _, err := fs.Stat(os.DirFS(dir), "index.html"); err != nil {
