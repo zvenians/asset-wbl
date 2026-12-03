@@ -1,0 +1,10 @@
+import {useEffect,useState} from 'react';
+import {useDropzone} from 'react-dropzone';
+import {UploadCloud,X} from 'lucide-react';
+import {Button} from './coss/button';
+export function EvidenceDropzone({files,onFiles,disabled}:{files:File[];onFiles:(files:File[])=>void;disabled:boolean}){
+ const[error,setError]=useState(''),[previews,setPreviews]=useState<{file:File;url:string}[]>([]);
+ const{getRootProps,getInputProps,isDragActive,open}=useDropzone({disabled,noClick:true,noKeyboard:true,accept:{'image/jpeg':['.jpg','.jpeg'],'image/png':['.png']},maxSize:8*1024*1024,maxFiles:30,onDrop:accepted=>{setError('');onFiles([...files,...accepted].slice(0,30))},onDropRejected:()=>setError('Pilih JPEG/PNG maksimal 8 MiB, hingga 30 foto.')});
+ useEffect(()=>{const urls=files.map(file=>({file,url:URL.createObjectURL(file)}));setPreviews(urls);return()=>urls.forEach(item=>URL.revokeObjectURL(item.url))},[files]);
+ return <div className="evidence-dropzone"><div {...getRootProps({className:'evidence-drop-target'+(isDragActive?' dragging':'')})}><input {...getInputProps()} aria-label="Foto JPEG/PNG, maksimal 8 MiB per file"/><UploadCloud size={22} aria-hidden="true"/><p>Tarik foto aset ke sini atau pilih file dari perangkat.</p><Button variant="outline" disabled={disabled} onClick={open}>Pilih foto</Button><label className="camera-upload">Ambil foto<input type="file" accept="image/jpeg,image/png" capture="environment" disabled={disabled} onChange={event=>{const file=event.target.files?.[0];if(file)onFiles([...files,file]);event.target.value=''}}/></label></div>{error&&<p role="alert" className="error">{error}</p>}{previews.length>0&&<div className="evidence-pending-photos">{previews.map((item,index)=><figure key={index}><img src={item.url} width={140} height={105} alt={'Pratinjau '+item.file.name}/><figcaption>{item.file.name}</figcaption><Button variant="ghost" size="icon" disabled={disabled} aria-label={'Hapus '+item.file.name+' dari antrean'} onClick={()=>onFiles(files.filter((_,i)=>i!==index))}><X size={15}/></Button></figure>)}</div>}</div>
+}

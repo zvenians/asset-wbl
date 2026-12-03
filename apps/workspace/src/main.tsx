@@ -285,10 +285,10 @@ function App(){
  }
  function startDisposal(){if(!detail)return;setDisposalStart(detail);navigate('Disposal')}
  function editAsset(){if(!detail)return;const id=detail.id;setAction({title:'Ubah aset',description:detail.inventory_no,confirm:'Simpan perubahan',fields:[{name:'name',label:'Nama aset',value:detail.name,required:true},{name:'condition',label:'Kondisi',kind:'select',value:detail.condition,required:true,options:[{value:'baik',label:'Baik'},{value:'perlu_perbaikan',label:'Perlu perbaikan'},{value:'rusak',label:'Rusak'}]},{name:'usage_status',label:'Status penggunaan',value:detail.usage_status,required:true}],onSubmit:async values=>{await api('/assets/'+id,{method:'PUT',body:JSON.stringify(values)});setDetail(null);await load()}})}
- function transferAsset(){
-  if(!detail)return;
-  const id=detail.id;
-  setAction({title:'Pindahkan aset',description:detail.inventory_no+' · '+detail.name,confirm:'Simpan lokasi baru',
+ function transferAsset(asset:Asset|null=detail){
+  if(!asset)return;
+  const id=asset.id;
+  setAction({title:'Pindahkan aset',description:asset.inventory_no+' · '+asset.name,confirm:'Simpan lokasi baru',
    fields:[{name:'location_id',label:'Lokasi tujuan',kind:'combobox',required:true,options:locations.map(location=>({value:location.id,label:location.name}))},
     {name:'reason',label:'Alasan pemindahan',kind:'textarea',required:true}],
    onSubmit:async values=>{await api('/assets/'+id+'/transfer',{method:'POST',body:JSON.stringify(values)});setDetail(null);await load()}});
@@ -372,7 +372,7 @@ function App(){
   {name:'Pemberitahuan',render:n=><><strong>{n.title}</strong><p>{n.body}</p></>},{name:'Diterima',render:n=>localDate(n.created_at,true)},
   {name:'Status',render:n=>n.read_at?'Sudah dibaca':<button onClick={()=>readNotice(n.id)}>Tandai sudah dibaca</button>}
  ]}/>}
- {assetRoute&&<div className="full-record"><h1 className="sr-only">{assetRoute[2]?'Ubah aset':'Detail aset'}</h1><AssetRecordPage key={assetPath} id={assetRoute[1]} editing={!!assetRoute[2]} api={api} go={goAssetPath} onBack={()=>{goAssetPath('/');setDetail(null);void load()}}/><div className="asset-record-page asset-gallery-page">{role==='admin'&&<FinancialSummary id={assetRoute[1]} api={api}/>}<AssetPhotos id={assetRoute[1]} api={api} getFile={evidenceFile}/></div></div>}
+ {assetRoute&&<div className="full-record"><h1 className="sr-only">{assetRoute[2]?'Ubah aset':'Detail aset'}</h1><AssetRecordPage key={assetPath} id={assetRoute[1]} editing={!!assetRoute[2]} onMove={transferAsset} api={api} go={goAssetPath} onBack={()=>{goAssetPath('/');setDetail(null);void load()}}/><div className="asset-record-page asset-gallery-page">{role==='admin'&&<FinancialSummary id={assetRoute[1]} api={api}/>}<AssetPhotos id={assetRoute[1]} api={api} getFile={evidenceFile}/></div></div>}
  </section></React.Suspense></main>
  <React.Suspense fallback={<p role="status">Memuat detail…</p>}>
  <ActionDialog config={action} onClose={()=>setAction(null)}/>
@@ -381,7 +381,7 @@ function App(){
  {gallery && <EvidenceGallery key={gallery} path={gallery} read={api} getFile={evidenceFile} onClose={()=>setGallery('')}/>}
  {detail&&!assetRoute&&<AssetDetail key={detail.id} asset={detail} record={registration} photo={assetImage} qr={qrData} onOpenPage={()=>goAssetPath('/assets/'+detail.id)}
   busy={recordBusy} error={recordError||error} onClose={()=>setDetail(null)} onEdit={editAsset}
-  onMove={transferAsset} onArchive={startDisposal} onDocument={()=>{setDocAsset(detail);setDocOpen(true)}} getHistory={transferHistory}
+  onMove={()=>transferAsset()} onArchive={startDisposal} onDocument={()=>{setDocAsset(detail);setDocOpen(true)}} getHistory={transferHistory}
   vehicle={detail.kind==='vehicle'?<><VehicleRenewals id={detail.id}/>{role==='admin'&&<VehicleDocuments key={detail.id} asset={detail.id} api={api} download={evidenceFile}/>}</>:undefined}/>}
  {open&&<AssetRegistration api={api} units={units} onClose={()=>setOpen(false)} onSaved={()=>{setOpen(false);if(page==='Inventaris'&&!query&&!unitFilter&&assetPageNumber===1){void load()}else navigate('Inventaris')}}/>}
  {docOpen&&<div className="overlay" onMouseDown={()=>{if(!documentBusy){setDocOpen(false);setDocAsset(null)}}}><form className="drawer" onMouseDown={e=>e.stopPropagation()} onSubmit={saveDocument}><button disabled={documentBusy} type="button" className="close" onClick={()=>{setDocOpen(false);setDocAsset(null)}} aria-label="Tutup form">×</button><h2>Tambah dokumen</h2>{docAsset&&<p>Untuk aset <strong>{docAsset.name}</strong> · {docAsset.inventory_no}</p>}{docAsset&&<label>Nomor dokumen<Input nativeInput value={docForm.number} onChange={e=>setDocForm({...docForm,number:e.target.value})}/></label>}<label>Nama dokumen<Input nativeInput required value={docForm.title} onChange={e=>setDocForm({...docForm,title:e.target.value})}/></label><label>Jenis dokumen<select value={docForm.category} onChange={e=>setDocForm({...docForm,category:e.target.value})}><option value="surat_masuk">Surat masuk</option><option value="surat_keluar">Surat keluar</option><option value="kontrak">Kontrak</option><option value="legalitas">Legalitas</option><option value="berita_acara">Berita acara</option></select></label><label>Departemen<select required={!docAsset} value={docDepartment} onChange={e=>setDocDepartment(e.target.value)}><option value="">Pilih departemen</option>{['Developer','Estate','CNC','Ewalk','Pentacity'].map(name=><option key={name}>{name}</option>)}</select></label><label>Klasifikasi<select value={docForm.sensitivity} onChange={e=>setDocForm({...docForm,sensitivity:e.target.value})}><option value="internal">Internal</option>{role==='admin'&&<option value="sensitive">Sensitif</option>}</select></label>{docAsset&&<label>Berlaku sampai<Input nativeInput type="date" value={docForm.expires_on} onChange={e=>setDocForm({...docForm,expires_on:e.target.value})}/></label>}<label>File PDF, JPEG, atau PNG<Input nativeInput required type="file" accept=".pdf,.jpg,.jpeg,.png" onChange={e=>setDocFile(e.target.files?.[0]||null)}/></label><p>Tanggal upload dan pengunggah dicatat otomatis dari sesi Anda.</p>{error&&<p role="alert" className="error">{error}</p>}<Button type="submit" loading={documentBusy}>Simpan dokumen</Button></form></div>}

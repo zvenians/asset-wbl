@@ -145,6 +145,7 @@ func (a app) assetRecord(w http.ResponseWriter, r *http.Request, id string) {
 	err := a.db.QueryRow(r.Context(), `SELECT json_build_object(
 	 'id',a.id,'inventory_no',a.inventory_no,'name',a.name,'category',c.name,'kind',c.kind,'unit',u.name,
 	 'condition',a.condition,'usage_status',a.usage_status,'serial_number',a.serial_number,'custodian',a.custodian,
+	 'brand',a.brand,'model',a.model,'description',a.description,
 	 'building',coalesce(b.name,l.name),'area',CASE WHEN b.id IS NOT NULL THEN l.name END,
 	 'location_detail',a.location_detail,'has_photo',p.asset_id IS NOT NULL,
      'purchase_cost',CASE WHEN $2='admin' THEN a.purchase_cost::text END,

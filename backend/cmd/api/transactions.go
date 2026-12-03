@@ -31,12 +31,17 @@ func (a app) updateAsset(w http.ResponseWriter, r *http.Request) {
 		UsageStatus string `json:"usage_status"`
 		SerialNumber *string `json:"serial_number"`
 		Custodian *string `json:"custodian"`
+		Brand *string `json:"brand"`
+		Model *string `json:"model"`
+		Description *string `json:"description"`
 	}
 	decoder:=json.NewDecoder(http.MaxBytesReader(w,r.Body,16<<10));decoder.DisallowUnknownFields()
 	if decoder.Decode(&q) != nil || strings.TrimSpace(q.Name) == "" || len(q.Name)>240 || q.Condition == "" || q.UsageStatus == "" {
 		fail(w, 422, "Nama, kondisi, dan status wajib diisi")
 		return
 	}
+	for _,value:=range []*string{q.Brand,q.Model,q.SerialNumber,q.Custodian}{if value!=nil&&len(*value)>240{fail(w,422,"Identitas aset maksimal 240 karakter per field");return}}
+	if q.Description!=nil&&len(*q.Description)>4000{fail(w,422,"Deskripsi maksimal 4000 karakter");return}
 	tx, err := a.db.Begin(r.Context())
 	if err != nil {
 		fail(w, 500, "Transaksi gagal")
@@ -44,8 +49,8 @@ func (a app) updateAsset(w http.ResponseWriter, r *http.Request) {
 	}
 	defer tx.Rollback(r.Context())
 	var before []byte
-	if err=tx.QueryRow(r.Context(),`SELECT jsonb_build_object('name',name,'condition',condition,'usage_status',usage_status,'serial_number',serial_number,'custodian',custodian) FROM assets WHERE id=$1 AND archived_at IS NULL FOR UPDATE`,chi.URLParam(r,"id")).Scan(&before);err!=nil {fail(w,404,"Aset tidak ditemukan");return}
-	tag, err := tx.Exec(r.Context(), `UPDATE assets SET name=$2,condition=$3,usage_status=$4,serial_number=coalesce($5,serial_number),custodian=coalesce($6,custodian),updated_at=now() WHERE id=$1 AND archived_at IS NULL`, chi.URLParam(r, "id"), strings.TrimSpace(q.Name), q.Condition, q.UsageStatus,q.SerialNumber,q.Custodian)
+	if err=tx.QueryRow(r.Context(),`SELECT jsonb_build_object('name',name,'condition',condition,'usage_status',usage_status,'serial_number',serial_number,'custodian',custodian,'brand',brand,'model',model,'description',description) FROM assets WHERE id=$1 AND archived_at IS NULL FOR UPDATE`,chi.URLParam(r,"id")).Scan(&before);err!=nil {fail(w,404,"Aset tidak ditemukan");return}
+	tag, err := tx.Exec(r.Context(), `UPDATE assets SET name=$2,condition=$3,usage_status=$4,serial_number=coalesce($5,serial_number),custodian=coalesce($6,custodian),brand=coalesce($7,brand),model=coalesce($8,model),description=coalesce($9,description),updated_at=now() WHERE id=$1 AND archived_at IS NULL`, chi.URLParam(r, "id"), strings.TrimSpace(q.Name), q.Condition, q.UsageStatus,q.SerialNumber,q.Custodian,q.Brand,q.Model,q.Description)
 	if err != nil {
 		fail(w, 422, "Aset gagal diubah")
 		return
@@ -54,7 +59,7 @@ func (a app) updateAsset(w http.ResponseWriter, r *http.Request) {
 		fail(w, 404, "Aset tidak ditemukan")
 		return
 	}
-	_, err = tx.Exec(r.Context(), `INSERT INTO audit_log(actor_id,action,entity_type,entity_id,changes) SELECT $1,'update','asset',id,jsonb_build_object('before',$3::jsonb,'after',jsonb_build_object('name',name,'condition',condition,'usage_status',usage_status,'serial_number',serial_number,'custodian',custodian)) FROM assets WHERE id=$2`, who(r).ID, chi.URLParam(r, "id"),string(before))
+	_, err = tx.Exec(r.Context(), `INSERT INTO audit_log(actor_id,action,entity_type,entity_id,changes) SELECT $1,'update','asset',id,jsonb_build_object('before',$3::jsonb,'after',jsonb_build_object('name',name,'condition',condition,'usage_status',usage_status,'serial_number',serial_number,'custodian',custodian,'brand',brand,'model',model,'description',description)) FROM assets WHERE id=$2`, who(r).ID, chi.URLParam(r, "id"),string(before))
 	if err != nil {
 		fail(w, 500, "Audit gagal")
 		return
