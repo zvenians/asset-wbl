@@ -22,6 +22,7 @@ func (a app) maintenanceCost(w http.ResponseWriter, r *http.Request) {
 		Quantity    string `json:"quantity"`
 		Price       string `json:"unit_price"`
 		RequestKey  string `json:"request_key"`
+		Evidence    string `json:"evidence_id"`
 	}
 	if json.NewDecoder(http.MaxBytesReader(w, r.Body, 8192)).Decode(&input) != nil || !maintenanceQuantity.MatchString(input.Quantity) || !vehicleMoney.MatchString(input.Price) || !strings.Contains("|labor|material|spare_part|vendor|transport|other|", "|"+input.Kind+"|") || (input.Stage != "estimate" && input.Stage != "actual") || len([]rune(strings.TrimSpace(input.Description))) < 3 || len(input.Description) > 500 || len(input.Unit) > 40 || !disposalUUID.MatchString(input.RequestKey) {
 		fail(w, 422, "Lengkapi jenis, uraian, jumlah, satuan dan harga biaya")
@@ -56,6 +57,13 @@ func (a app) maintenanceCost(w http.ResponseWriter, r *http.Request) {
 		fail(w, 403, "Realisasi hanya dicatat teknisi pada pekerjaan yang disetujui")
 		return
 	}
+	if input.Evidence != "" {
+		var valid bool
+		if !disposalUUID.MatchString(input.Evidence) || tx.QueryRow(r.Context(), `SELECT EXISTS(SELECT 1 FROM maintenance_evidence WHERE id=$1 AND work_order_id=$2 AND kind IN ('invoice','quotation','handover','other') AND ($3='estimate' OR kind<>'quotation'))`, input.Evidence, id, input.Stage).Scan(&valid) != nil || !valid {
+			fail(w, 422, "Pilih bukti biaya pada pekerjaan yang sama")
+			return
+		}
+	}
 	var cost string
 	var duplicate bool
 	if err = tx.QueryRow(r.Context(), `SELECT EXISTS(SELECT 1 FROM work_order_costs WHERE request_key=$1)`, input.RequestKey).Scan(&duplicate); err != nil {
@@ -63,14 +71,14 @@ func (a app) maintenanceCost(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if duplicate {
-		if tx.QueryRow(r.Context(), `SELECT id FROM work_order_costs WHERE request_key=$1 AND work_order_id=$2 AND created_by=$3 AND kind=$4 AND stage=$5 AND description=$6 AND quantity=$7::numeric AND unit_price=$8::numeric AND unit=$9`, input.RequestKey, id, who(r).ID, input.Kind, input.Stage, input.Description, input.Quantity, input.Price, input.Unit).Scan(&cost) != nil {
+		if tx.QueryRow(r.Context(), `SELECT id FROM work_order_costs WHERE request_key=$1 AND work_order_id=$2 AND created_by=$3 AND kind=$4 AND stage=$5 AND description=$6 AND quantity=$7::numeric AND unit_price=$8::numeric AND unit=$9 AND evidence_id IS NOT DISTINCT FROM nullif($10,'')::uuid`, input.RequestKey, id, who(r).ID, input.Kind, input.Stage, input.Description, input.Quantity, input.Price, input.Unit, input.Evidence).Scan(&cost) != nil {
 			fail(w, 409, "Kunci pengiriman sudah dipakai untuk biaya lain")
 			return
 		}
 		respond(w, 200, map[string]string{"id": cost})
 		return
 	}
-	err = tx.QueryRow(r.Context(), `INSERT INTO work_order_costs(work_order_id,kind,stage,description,unit,quantity,unit_price,created_by,request_key) VALUES($1,$2,$3,$4,$5,$6::numeric,$7::numeric,$8,$9) RETURNING id`, id, input.Kind, input.Stage, input.Description, input.Unit, input.Quantity, input.Price, who(r).ID, input.RequestKey).Scan(&cost)
+	err = tx.QueryRow(r.Context(), `INSERT INTO work_order_costs(work_order_id,kind,stage,description,unit,quantity,unit_price,created_by,request_key,evidence_id) VALUES($1,$2,$3,$4,$5,$6::numeric,$7::numeric,$8,$9,nullif($10,'')::uuid) RETURNING id`, id, input.Kind, input.Stage, input.Description, input.Unit, input.Quantity, input.Price, who(r).ID, input.RequestKey, input.Evidence).Scan(&cost)
 	if err != nil {
 		fail(w, 422, "Biaya belum tersimpan. Periksa jumlah dan nominal")
 		return
@@ -108,7 +116,7 @@ func (a app) maintenanceDetail(w http.ResponseWriter, r *http.Request) {
 	var result json.RawMessage
 	err := a.db.QueryRow(r.Context(), `SELECT jsonb_build_object('id',w.id,'asset_id',w.asset_id,'asset',a.name,'inventory_no',a.inventory_no,'title',w.title,'description',w.description,'priority',w.priority,'vendor',w.vendor,'status',w.status,'approval_status',w.approval_status,'requested_by',w.requested_by,'assignee_id',w.assignee_id,'starts_on',w.starts_on,'due_on',w.due_on,'diagnosis',w.diagnosis,'action_taken',w.action_taken,'checklist',w.checklist,
  'can_edit',w.requested_by=$2::uuid,'can_execute',w.assignee_id=$2::uuid AND w.approval_status='approved','can_verify',wbl_maintenance_granted($2,w.asset_id,'verify') AND w.requested_by IS DISTINCT FROM $2::uuid AND w.assignee_id IS DISTINCT FROM $2::uuid,'root_cause',w.root_cause,'test_results',w.test_results,'downtime_minutes',w.downtime_minutes,
- 'costs',coalesce((SELECT jsonb_agg(jsonb_build_object('id',c.id,'kind',c.kind,'stage',c.stage,'description',c.description,'unit',c.unit,'quantity',c.quantity::text,'unit_price',c.unit_price::text,'subtotal',c.subtotal::text,'verified_at',c.verified_at) ORDER BY c.created_at) FROM work_order_costs c WHERE c.work_order_id=w.id),'[]'),
+ 'costs',coalesce((SELECT jsonb_agg(jsonb_build_object('id',c.id,'kind',c.kind,'stage',c.stage,'description',c.description,'unit',c.unit,'quantity',c.quantity::text,'unit_price',c.unit_price::text,'subtotal',c.subtotal::text,'evidence_id',c.evidence_id,'evidence_name',(SELECT filename FROM maintenance_evidence WHERE id=c.evidence_id),'verified_at',c.verified_at) ORDER BY c.created_at) FROM work_order_costs c WHERE c.work_order_id=w.id),'[]'),
  'events',coalesce((SELECT jsonb_agg(jsonb_build_object('id',e.id,'actor',u.full_name,'action',e.action,'from',e.from_status,'to',e.to_status,'note',e.note,'created_at',e.created_at) ORDER BY e.created_at) FROM maintenance_events e JOIN users u ON u.id=e.actor_id WHERE e.work_order_id=w.id),'[]'))
  FROM work_orders w JOIN assets a ON a.id=w.asset_id WHERE w.id=$1 AND (w.requested_by=$2 OR w.assignee_id=$2 OR wbl_maintenance_granted($2,w.asset_id,'approve') OR wbl_maintenance_granted($2,w.asset_id,'verify'))`, id, who(r).ID).Scan(&result)
 	if err != nil {

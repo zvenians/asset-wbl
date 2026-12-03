@@ -17,6 +17,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/go-pdf/fpdf"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/xuri/excelize/v2"
 )
@@ -359,7 +360,69 @@ func TestDisposalLifecycle(t *testing.T) {
 	maintenanceStatus, _ = call(tokens["staff"], "PATCH", workRoute, map[string]any{"status": "selesai"})
 	check(maintenanceStatus, http.StatusForbidden, "technician cannot verify own work")
 	maintenanceStatus, _ = call(tokens["admin"], "PATCH", workRoute, map[string]any{"status": "selesai"})
+	check(maintenanceStatus, http.StatusUnprocessableEntity, "verification rejects actual costs without private evidence")
+	pdf := fpdf.New("P", "mm", "A4", "")
+	pdf.AddPage()
+	pdf.SetFont("Arial", "", 12)
+	pdf.Cell(100, 10, "SIMULASI - bukti biaya pemeliharaan")
+	var invoice bytes.Buffer
+	if err = pdf.Output(&invoice); err != nil {
+		t.Fatal(err)
+	}
+	uploadInvoice := func() (int, map[string]any) {
+		var body bytes.Buffer
+		writer := multipart.NewWriter(&body)
+		writer.WriteField("kind", "invoice")
+		writer.WriteField("caption", "SIMULASI bukti pemeriksaan biaya")
+		part, createErr := writer.CreateFormFile("file", "invoice-simulasi.pdf")
+		if createErr != nil {
+			t.Fatal(createErr)
+		}
+		part.Write(invoice.Bytes())
+		writer.Close()
+		req := httptest.NewRequest("POST", workRoute+"/evidence", &body)
+		req.Header.Set("Content-Type", writer.FormDataContentType())
+		req.Header.Set("Authorization", "Bearer "+tokens["staff"])
+		res := httptest.NewRecorder()
+		handler.ServeHTTP(res, req)
+		data := map[string]any{}
+		if json.Unmarshal(res.Body.Bytes(), &data) != nil {
+			t.Fatal("evidence upload returned invalid JSON")
+		}
+		return res.Code, data
+	}
+	invoiceStatus, invoiceEvidence := uploadInvoice()
+	check(invoiceStatus, http.StatusCreated, "technician uploads private invoice")
+	invoiceStatus, retriedEvidence := uploadInvoice()
+	check(invoiceStatus, http.StatusOK, "invoice retry is deduplicated")
+	if invoiceEvidence["id"] != retriedEvidence["id"] {
+		t.Fatal("invoice retry duplicated evidence")
+	}
+	invoiceStatus, _ = call(tokens["reporter"], "GET", workRoute+"/evidence", nil)
+	check(invoiceStatus, http.StatusForbidden, "reporter cannot list maintenance evidence")
+	evidenceLink := workRoute + "/costs/" + costResult["id"].(string) + "/evidence"
+	linkInput := map[string]any{"evidence_id": invoiceEvidence["id"], "reason": "Pelengkapan invoice pengujian"}
+	invoiceStatus, _ = call(tokens["admin"], "PATCH", evidenceLink, linkInput)
+	check(invoiceStatus, http.StatusForbidden, "verifier cannot impersonate technician evidence correction")
+	invoiceStatus, _ = call(tokens["staff"], "PATCH", evidenceLink, linkInput)
+	check(invoiceStatus, http.StatusOK, "technician links evidence to exact cost line")
+	privateInvoice := httptest.NewRequest("GET", workRoute+"/evidence/"+invoiceEvidence["id"].(string), nil)
+	privateInvoice.Header.Set("Authorization", "Bearer "+tokens["admin"])
+	privateInvoiceResponse := httptest.NewRecorder()
+	handler.ServeHTTP(privateInvoiceResponse, privateInvoice)
+	check(privateInvoiceResponse.Code, http.StatusOK, "authorized verifier reads private invoice")
+	if !bytes.Equal(privateInvoiceResponse.Body.Bytes(), invoice.Bytes()) {
+		t.Fatal("persisted invoice bytes changed")
+	}
+	privateInvoice = httptest.NewRequest("GET", requestRoute+"/evidence/"+invoiceEvidence["id"].(string), nil)
+	privateInvoice.Header.Set("Authorization", "Bearer "+tokens["staff"])
+	privateInvoiceResponse = httptest.NewRecorder()
+	handler.ServeHTTP(privateInvoiceResponse, privateInvoice)
+	check(privateInvoiceResponse.Code, http.StatusNotFound, "evidence cannot be read through another work order")
+	maintenanceStatus, _ = call(tokens["admin"], "PATCH", workRoute, map[string]any{"status": "selesai"})
 	check(maintenanceStatus, http.StatusOK, "independent verifier completes work")
+	invoiceStatus, _ = uploadInvoice()
+	check(invoiceStatus, http.StatusForbidden, "completed evidence cannot be appended")
 	maintenanceStatus, afterHistory := call(tokens["admin"], "GET", "/api/v1/assets/"+asset+"/maintenance", nil)
 	check(maintenanceStatus, http.StatusOK, "verified maintenance history")
 	if beforeHistory["all_time"] == afterHistory["all_time"] {

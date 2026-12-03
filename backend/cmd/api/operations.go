@@ -53,8 +53,12 @@ func registerOperations(r chi.Router, a app) {
 	r.Get("/api/v1/maintenance/calendar", a.maintenanceCalendar)
 	r.Post("/api/v1/maintenance/requests", a.createMaintenanceRequest)
 	r.Get("/api/v1/maintenance/work-orders/{id}/detail", a.maintenanceDetail)
+	r.Get("/api/v1/maintenance/work-orders/{id}/evidence", a.maintenanceEvidence)
+	r.Post("/api/v1/maintenance/work-orders/{id}/evidence", a.maintenanceEvidence)
+	r.Get("/api/v1/maintenance/work-orders/{id}/evidence/{evidence}", a.maintenanceEvidence)
 	r.Post("/api/v1/maintenance/work-orders/{id}/revision", a.maintenanceRevision)
 	r.Post("/api/v1/maintenance/work-orders/{id}/costs", a.maintenanceCost)
+	r.Patch("/api/v1/maintenance/work-orders/{id}/costs/{cost}/evidence", a.maintenanceCostEvidence)
 	r.Get("/api/v1/assets/{id}/maintenance", a.assetMaintenanceHistory)
 	r.Get("/api/v1/assets/{id}/history", a.assetHistory)
 	r.Get("/api/v1/admin/maintenance-responsibilities", a.maintenanceResponsibilities)
@@ -344,6 +348,11 @@ func (a app) updateWorkOrder(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if input.Status == "selesai" {
+		var incomplete bool
+		if tx.QueryRow(r.Context(), `SELECT EXISTS(SELECT 1 FROM work_order_costs c LEFT JOIN maintenance_evidence e ON e.id=c.evidence_id WHERE c.work_order_id=$1 AND c.stage='actual' AND c.subtotal>0 AND (e.id IS NULL OR e.kind NOT IN ('invoice','handover','other')))`, chi.URLParam(r, "id")).Scan(&incomplete) != nil || incomplete {
+			fail(w, 422, "Lengkapi bukti untuk realisasi biaya sebelum verifikasi final")
+			return
+		}
 		if _, err = tx.Exec(r.Context(), `UPDATE work_orders SET verified_by=$2,verified_at=now(),completed_on=(now() AT TIME ZONE 'Asia/Makassar')::date WHERE id=$1`, chi.URLParam(r, "id"), who(r).ID); err != nil {
 			fail(w, 503, "Verifikasi belum tersimpan")
 			return
