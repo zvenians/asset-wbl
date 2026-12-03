@@ -12,6 +12,7 @@ import {DocumentBrowser} from './components/DocumentBrowser';
 import {Input} from './components/coss/input';
 import {Button} from './components/coss/button';
 import {AssetRecordPage} from './components/AssetRecordPage';
+import {AssetPhotos} from './components/AssetPhotos';
 
 import{createRoot}from'react-dom/client';
 import{KeyRound,Landmark,ClipboardCheck,LayoutDashboard,Package,Building2,CarFront,ChartNoAxesCombined,Wrench,Files,Search,Plus,LogOut,Bell,PanelLeftClose,PanelLeftOpen,Command,ChevronRight,Menu,ScanLine,MapPinned,ArrowLeftRight,X,Fingerprint,UsersRound,Archive}from'lucide-react';
@@ -315,7 +316,7 @@ function App(){
  function viewDisposalPhotos(id:string){setGallery('/disposals/'+id+'/photos')}
  if(!token)return <WorkspaceLogin email={email} password={password} busy={signingIn} error={error} setEmail={setEmail} setPassword={setPassword} onSubmit={login}/>;
  const assetRoute=assetPath.match(/^\/assets\/([0-9a-f-]{36})(\/edit)?$/i);
- if(assetRoute)return <AssetRecordPage key={assetPath} id={assetRoute[1]} editing={!!assetRoute[2]} api={api} go={goAssetPath} onBack={()=>{goAssetPath('/');setDetail(null);void load()}}/>;
+ if(assetRoute)return <><AssetRecordPage key={assetPath} id={assetRoute[1]} editing={!!assetRoute[2]} api={api} go={goAssetPath} onBack={()=>{goAssetPath('/');setDetail(null);void load()}}/><div className="asset-record-page asset-gallery-page"><AssetPhotos id={assetRoute[1]} api={api} getFile={evidenceFile}/></div></>;
  const assetPage=['Dashboard','Inventaris','Tanah dan bangunan','Kendaraan'].includes(page);
  const visibleNav=nav.filter(([label])=>!['Hak akses','Legalitas','Penyusutan','Revaluasi','Pengguna','Riwayat aktivitas'].includes(label)||role==='admin');
  const filtered=assets.filter(a=>page==='Kendaraan'?a.kind==='vehicle':page==='Tanah dan bangunan'?['land','building'].includes(a.kind):true);

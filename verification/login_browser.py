@@ -3,6 +3,7 @@ from pathlib import Path
 from playwright.sync_api import sync_playwright, expect
 import os
 import re
+import base64
 from zipfile import ZipFile
 from xml.etree import ElementTree
 
@@ -220,6 +221,23 @@ with sync_playwright() as pw:
                 assert updated.value.ok, updated.value.text()
                 page.reload()
                 expect(page.get_by_label("Nomor seri", exact=True)).to_have_value("SIM-EDIT-ROUTE")
+                photo_panel = page.locator(".asset-photos")
+                png = base64.b64decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a5WQAAAAASUVORK5CYII=")
+                photo_panel.locator('input[type=file]').set_input_files([
+                    {"name": "aset-a.png", "mimeType": "image/png", "buffer": png},
+                    {"name": "aset-b.png", "mimeType": "image/png", "buffer": png},
+                ])
+                photo_panel.get_by_role("button", name="Unggah 2 foto", exact=True).click()
+                expect(photo_panel.get_by_text("Foto tersimpan.", exact=True)).to_be_visible()
+                expect(photo_panel.locator("li").filter(has_text=re.compile(r"aset-[ab]\.png"))).to_have_count(2)
+                second = photo_panel.locator("li").filter(has_text="aset-b.png")
+                second.get_by_role("button", name="Jadikan utama").click()
+                expect(second.get_by_text("Foto utama", exact=True)).to_be_visible()
+                first = photo_panel.locator("li").filter(has_text="aset-a.png")
+                first.get_by_role("button", name="Arsipkan").click()
+                expect(first.get_by_text("Diarsipkan", exact=True)).to_be_visible()
+                page.reload()
+                expect(page.locator(".asset-photos li").filter(has_text="aset-b.png").get_by_text("Foto utama", exact=True)).to_be_visible()
                 page.screenshot(path=out / "asset-edit-page.png")
             page.close()
     browser.close()

@@ -125,6 +125,7 @@ func (a app) createAsset(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if photo != nil {
+		if _,err=tx.Exec(ctx,`INSERT INTO asset_photo_gallery(asset_id,storage_key,mime_type,filename,size_bytes,uploaded_by) VALUES($1,$2,$3,$4,$5,$6)`,id,photo.key,photo.mime,photo.name,photo.size,who(r).ID);err!=nil{fail(w,500,"Galeri foto aset gagal dicatat");return}
 		if _, err = tx.Exec(ctx, `INSERT INTO asset_photos(asset_id,storage_key,mime_type) VALUES($1,$2,$3)`, id, photo.key, photo.mime); err != nil {
 			fail(w, 500, "Foto aset gagal dicatat")
 			return
