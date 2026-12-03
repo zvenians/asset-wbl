@@ -59,7 +59,7 @@ func operationSource(kind string) (string, []registerColumn) {
  FROM damage_reports r JOIN users u ON u.id=r.reporter_id LEFT JOIN assets a ON a.id=r.asset_id LEFT JOIN business_units bu ON bu.id=a.unit_id LEFT JOIN categories c ON c.id=a.category_id LEFT JOIN departments d ON d.id=a.department_id WHERE $1 IN ('admin','staff') AND ($1='admin' OR (a.id IS NOT NULL AND wbl_asset_allowed($2,a.id,'asset_read')) OR r.reporter_id=$2)`, []registerColumn{{"reporter", "Pelapor", false}, {"asset", "Aset", false}, {"description", "Kejadian", false}, {"urgency", "Urgensi", false}, {"status", "Tahap", false}, {"created_at", "Dilaporkan", false}}
 	case "notifications":
 		return `SELECT n.id,n.title,CASE WHEN n.read_at IS NULL THEN 'unread' ELSE 'read' END AS status,''::text AS unit,''::text AS category,''::text AS department,NULL::uuid AS location_id,n.created_at AS record_date,concat_ws(' ',n.title,n.body) AS search_text,
- jsonb_build_object('id',n.id,'title',n.title,'body',n.body,'read_at',n.read_at,'created_at',n.created_at,'status',CASE WHEN n.read_at IS NULL THEN 'unread' ELSE 'read' END) AS data FROM notifications n WHERE recipient_id=$2 AND $1::text<>''`, []registerColumn{{"title", "Pemberitahuan", false}, {"body", "Isi", false}, {"status", "Status", false}, {"created_at", "Diterima", false}}
+ jsonb_build_object('id',n.id,'title',n.title,'body',n.body,'read_at',n.read_at,'created_at',n.created_at,'status',CASE WHEN n.read_at IS NULL THEN 'unread' ELSE 'read' END) AS data FROM notifications n WHERE recipient_id=$2 AND wbl_notification_allowed($2,n.id) AND $1::text<>''`, []registerColumn{{"title", "Pemberitahuan", false}, {"body", "Isi", false}, {"status", "Status", false}, {"created_at", "Diterima", false}}
 	}
 	return operationalReportSource(kind)
 }

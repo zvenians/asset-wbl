@@ -71,7 +71,7 @@ func TestDeadlineReminders(t *testing.T) {
 	var recipients, admin, staff, dup, future int
 	err = db.QueryRow(ctx, `SELECT count(*),count(*) FILTER(WHERE n.entity_id=$1 AND u.role='admin'),
  count(*) FILTER(WHERE n.entity_id=$1 AND u.role<>'admin'),count(*)-count(DISTINCT(n.recipient_id,n.event_key)),
- count(*) FILTER(WHERE n.event_key LIKE 'due:five_year:%')
+ count(*) FILTER(WHERE n.event_key LIKE 'deadline:five_year:%')
  FROM notifications n JOIN users u ON u.id=n.recipient_id JOIN email_deliveries d ON d.notification_id=n.id
  WHERE n.entity_id IN($1,$2)`, document, vehicle).Scan(&recipients, &admin, &staff, &dup, &future)
 	if err != nil || admin == 0 || recipients <= admin || staff != 0 || dup != 0 || future != 0 {

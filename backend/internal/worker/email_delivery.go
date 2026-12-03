@@ -21,18 +21,20 @@ func SendPending(ctx context.Context, db *pgxpool.Pool) error {
 	if host == "" || port == "" || len(allow) == 0 || strings.TrimSpace(allow[0]) == "" {
 		return nil
 	}
-	if _,err:=db.Exec(ctx,`UPDATE email_deliveries SET status='failed',last_error='lease expired after final attempt',lease_token=NULL,lease_until=NULL WHERE status='sending' AND lease_until<now() AND attempts>=5`);err!=nil{return err}
+	if _, err := db.Exec(ctx, `UPDATE email_deliveries SET status='failed',last_error='lease expired after final attempt',lease_token=NULL,lease_until=NULL WHERE status='sending' AND lease_until<now() AND attempts>=5`); err != nil {
+		return err
+	}
 	for range 20 {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
 		var id, lease, address, title, body string
 		var attempt int
-		var active bool
+		var active, authorized bool
 		err := db.QueryRow(ctx, `WITH candidate AS (
  SELECT id FROM email_deliveries WHERE attempts<5 AND ((status='pending' AND next_attempt_at<=now()) OR (status='sending' AND lease_until<now())) ORDER BY next_attempt_at,id FOR UPDATE SKIP LOCKED LIMIT 1
  ), claimed AS (UPDATE email_deliveries d SET status='sending',lease_token=gen_random_uuid(),lease_until=now()+interval '2 minutes',attempts=attempts+1 FROM candidate c WHERE d.id=c.id RETURNING d.*)
- SELECT c.id,c.lease_token,c.attempts,u.email,n.title,n.body,u.active FROM claimed c JOIN notifications n ON n.id=c.notification_id JOIN users u ON u.id=n.recipient_id`).Scan(&id, &lease, &attempt, &address, &title, &body, &active)
+ SELECT c.id,c.lease_token,c.attempts,u.email,n.title,n.body,u.active,wbl_notification_allowed(u.id,n.id) FROM claimed c JOIN notifications n ON n.id=c.notification_id JOIN users u ON u.id=n.recipient_id`).Scan(&id, &lease, &attempt, &address, &title, &body, &active, &authorized)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil
 		}
@@ -46,9 +48,9 @@ func SendPending(ctx context.Context, db *pgxpool.Pool) error {
 			}
 		}
 		outcome, lastError := "sent", ""
-		if !active || !permitted {
+		if !active || !permitted || !authorized {
 			outcome = "skipped"
-			lastError = "recipient inactive or outside demo allowlist"
+			lastError = "recipient inactive, no longer authorized or outside demo allowlist"
 		} else if err = sendSMTP(ctx, host, port, address, title, body); err != nil {
 			outcome = "pending"
 			if attempt >= 5 {

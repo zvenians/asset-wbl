@@ -426,7 +426,7 @@ func (a app) updateWorkOrder(w http.ResponseWriter, r *http.Request) {
 	respond(w, 200, map[string]string{"status": input.Status})
 }
 func (a app) notifications(w http.ResponseWriter, r *http.Request) {
-	rows, err := a.db.Query(r.Context(), `SELECT id,title,body,read_at,created_at FROM notifications WHERE recipient_id=$1 ORDER BY created_at DESC LIMIT 100`, who(r).ID)
+	rows, err := a.db.Query(r.Context(), `SELECT id,title,body,read_at,created_at FROM notifications WHERE recipient_id=$1 AND wbl_notification_allowed($1,id) ORDER BY created_at DESC LIMIT 100`, who(r).ID)
 	if err != nil {
 		fail(w, 500, "Gagal memuat notifikasi")
 		return
@@ -444,7 +444,7 @@ func (a app) notifications(w http.ResponseWriter, r *http.Request) {
 	respond(w, 200, items)
 }
 func (a app) readNotification(w http.ResponseWriter, r *http.Request) {
-	tag, err := a.db.Exec(r.Context(), `UPDATE notifications SET read_at=coalesce(read_at,now()) WHERE id=$1 AND recipient_id=$2`, chi.URLParam(r, "id"), who(r).ID)
+	tag, err := a.db.Exec(r.Context(), `UPDATE notifications SET read_at=coalesce(read_at,now()) WHERE id=$1 AND recipient_id=$2 AND wbl_notification_allowed($2,id)`, chi.URLParam(r, "id"), who(r).ID)
 	if err != nil || tag.RowsAffected() == 0 {
 		fail(w, 404, "Notifikasi tidak ditemukan")
 		return
