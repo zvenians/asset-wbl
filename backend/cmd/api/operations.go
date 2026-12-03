@@ -49,6 +49,7 @@ func registerOperations(r chi.Router, a app) {
 	r.Get("/api/v1/maintenance/calendar", a.maintenanceCalendar)
 	r.Post("/api/v1/maintenance/requests", a.createMaintenanceRequest)
 	r.Get("/api/v1/maintenance/work-orders/{id}/detail", a.maintenanceDetail)
+	r.Post("/api/v1/maintenance/work-orders/{id}/revision", a.maintenanceRevision)
 	r.Post("/api/v1/maintenance/work-orders/{id}/costs", a.maintenanceCost)
 	r.Get("/api/v1/assets/{id}/maintenance", a.assetMaintenanceHistory)
 	r.Get("/api/v1/assets/{id}/history", a.assetHistory)
@@ -238,11 +239,15 @@ func (a app) updateWorkOrder(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var input struct {
-		Status    string `json:"status"`
-		Diagnosis string `json:"diagnosis"`
-		Action    string `json:"action_taken"`
+		Status      string             `json:"status"`
+		Diagnosis   string             `json:"diagnosis"`
+		Action      string             `json:"action_taken"`
+		RootCause   string             `json:"root_cause"`
+		TestResults string             `json:"test_results"`
+		Downtime    int                `json:"downtime_minutes"`
+		Checklist   []maintenanceCheck `json:"checklist"`
 	}
-	if json.NewDecoder(r.Body).Decode(&input) != nil {
+	if json.NewDecoder(http.MaxBytesReader(w, r.Body, 32768)).Decode(&input) != nil || len(input.Diagnosis) > 4000 || len(input.Action) > 4000 || len(input.RootCause) > 4000 || len(input.TestResults) > 4000 || input.Downtime < 0 || input.Downtime > 5256000 {
 		fail(w, 400, "Input tidak valid")
 		return
 	}
@@ -290,14 +295,40 @@ func (a app) updateWorkOrder(w http.ResponseWriter, r *http.Request) {
 		fail(w, 403, "Hanya teknisi yang ditugaskan dapat menjalankan pekerjaan")
 		return
 	}
-	if input.Status == "verifikasi" && (input.Diagnosis == "" || input.Action == "") {
-		fail(w, 422, "Diagnosis dan tindakan wajib diisi")
+	if input.Status == "verifikasi" && (input.Diagnosis == "" || input.Action == "" || input.TestResults == "") {
+		fail(w, 422, "Diagnosis, tindakan dan hasil pengujian wajib diisi")
 		return
+	}
+	var encodedChecklist any
+	if input.Status == "verifikasi" {
+		var stored []byte
+		if tx.QueryRow(r.Context(), `SELECT checklist FROM work_orders WHERE id=$1`, chi.URLParam(r, "id")).Scan(&stored) != nil {
+			fail(w, 503, "Checklist belum tersedia")
+			return
+		}
+		labels, ok := maintenanceLabels(stored)
+		if !ok || len(labels) != len(input.Checklist) {
+			fail(w, 422, "Lengkapi seluruh checklist yang disetujui")
+			return
+		}
+		for index, item := range input.Checklist {
+			if !item.Checked || item.Label != labels[index] {
+				fail(w, 422, "Checklist pemeriksaan belum lengkap atau berbeda dari rencana")
+				return
+			}
+		}
+		encodedChecklist, _ = json.Marshal(input.Checklist)
 	}
 	_, err = tx.Exec(r.Context(), `UPDATE work_orders SET status=$2,diagnosis=coalesce(nullif($3,''),diagnosis),action_taken=coalesce(nullif($4,''),action_taken) WHERE id=$1`, chi.URLParam(r, "id"), input.Status, input.Diagnosis, input.Action)
 	if err != nil {
 		fail(w, 500, "Pembaruan gagal")
 		return
+	}
+	if input.Status == "verifikasi" {
+		if _, err = tx.Exec(r.Context(), `UPDATE work_orders SET root_cause=$2,test_results=$3,downtime_minutes=$4,checklist=$5::jsonb WHERE id=$1`, chi.URLParam(r, "id"), input.RootCause, input.TestResults, input.Downtime, encodedChecklist); err != nil {
+			fail(w, 503, "Hasil pemeriksaan belum tersimpan")
+			return
+		}
 	}
 	if reportID != nil {
 		_, err = tx.Exec(r.Context(), `UPDATE damage_reports SET status=$2 WHERE id=$1`, reportID, input.Status)

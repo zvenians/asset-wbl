@@ -206,6 +206,7 @@ with sync_playwright() as pw:
                     flush=True,
                 )
             if not mobile and not portal:
+                page.set_viewport_size({"width":1366,"height":768})
                 asset_id = page.evaluate("""async () => {
                     const result = await fetch('/api/v1/assets?page=1', {headers:{Authorization:'Bearer '+sessionStorage.getItem('wbl_token')}});
                     return (await result.json()).items[0].id;

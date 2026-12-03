@@ -155,6 +155,19 @@ func TestDisposalLifecycle(t *testing.T) {
 		t.Fatal(err)
 	}
 	workRoute := "/api/v1/maintenance/work-orders/" + maintenanceOrder
+	requestStatus, requestData := call(tokens["staff"], "POST", "/api/v1/maintenance/requests", map[string]any{"kind": "preventive", "asset_id": asset, "title": "Inspeksi bulanan terpisah", "description": "Pemeriksaan dan pengujian berkala", "priority": "normal", "starts_on": "2031-01-01", "due_on": "2031-01-03", "interval_days": 30, "checklist": []string{"Periksa filter", "Uji aliran"}})
+	check(requestStatus, http.StatusCreated, "create recurring plan and actual work order")
+	requestRoute := "/api/v1/maintenance/work-orders/" + requestData["id"].(string)
+	requestStatus, _ = call(tokens["admin"], "POST", requestRoute+"/approval", map[string]any{"action": "revision", "note": "Lengkapi lingkup pemeriksaan"})
+	check(requestStatus, http.StatusOK, "approver requests revision")
+	requestStatus, _ = call(tokens["admin"], "POST", requestRoute+"/revision", map[string]any{"action": "resubmit", "note": "Mencoba menggantikan pemohon"})
+	check(requestStatus, http.StatusForbidden, "non-owner cannot resubmit")
+	requestStatus, _ = call(tokens["staff"], "POST", requestRoute+"/revision", map[string]any{"action": "resubmit", "note": "Lingkup pemeriksaan dilengkapi", "title": "Inspeksi filter dan aliran", "description": "Periksa filter kemudian uji aliran", "due_on": "2031-01-04"})
+	check(requestStatus, http.StatusOK, "requester resubmits revision")
+	requestStatus, _ = call(tokens["staff"], "POST", requestRoute+"/revision", map[string]any{"action": "cancel", "note": "Pembatalan pengujian terisolasi"})
+	check(requestStatus, http.StatusOK, "requester cancels before execution")
+	requestStatus, _ = call(tokens["admin"], "POST", requestRoute+"/approval", map[string]any{"action": "approve", "assignee_id": staff})
+	check(requestStatus, http.StatusConflict, "cancelled request cannot be approved")
 	for _, kind := range []string{"documents", "verification", "revaluation"} {
 		historyStatus, historyResult := call(tokens["admin"], "GET", "/api/v1/assets/"+asset+"/history?kind="+kind, nil)
 		check(historyStatus, http.StatusOK, "asset history "+kind)
@@ -180,6 +193,15 @@ func TestDisposalLifecycle(t *testing.T) {
 	check(maintenanceStatus, http.StatusForbidden, "approver cannot impersonate technician")
 	maintenanceStatus, _ = call(tokens["staff"], "PATCH", workRoute, map[string]any{"status": "dikerjakan"})
 	check(maintenanceStatus, http.StatusOK, "assigned technician starts approved work")
+	maintenanceStatus, _ = call(tokens["staff"], "POST", workRoute+"/revision", map[string]any{"action": "pause", "note": "Menunggu ketersediaan suku cadang"})
+	check(maintenanceStatus, http.StatusOK, "technician pauses assigned work")
+	maintenanceStatus, _ = call(tokens["staff"], "POST", workRoute+"/revision", map[string]any{"action": "resume", "note": "Suku cadang telah tersedia"})
+	check(maintenanceStatus, http.StatusOK, "technician resumes assigned work")
+	if _, err = db.Exec(context.Background(), `UPDATE work_orders SET checklist='[{"label":"Periksa filter","checked":false}]' WHERE id=$1`, maintenanceOrder); err != nil {
+		t.Fatal(err)
+	}
+	maintenanceStatus, _ = call(tokens["staff"], "PATCH", workRoute, map[string]any{"status": "verifikasi", "diagnosis": "Sudah diperiksa", "action_taken": "Pembersihan filter", "test_results": "Aliran lancar"})
+	check(maintenanceStatus, http.StatusUnprocessableEntity, "unchecked inspection cannot be submitted")
 	costInput := map[string]any{"kind": "material", "stage": "actual", "description": "Material pemeriksaan integrasi", "unit": "liter", "quantity": "1.125", "unit_price": "12000.50", "request_key": "b7b0a9c9-1200-4000-8000-000000000037"}
 	maintenanceStatus, _ = call(tokens["admin"], "POST", workRoute+"/costs", costInput)
 	check(maintenanceStatus, http.StatusForbidden, "approver cannot record technician actual costs")
@@ -196,7 +218,7 @@ func TestDisposalLifecycle(t *testing.T) {
 	}
 	maintenanceStatus, beforeHistory := call(tokens["admin"], "GET", "/api/v1/assets/"+asset+"/maintenance", nil)
 	check(maintenanceStatus, http.StatusOK, "maintenance history before verification")
-	maintenanceStatus, _ = call(tokens["staff"], "PATCH", workRoute, map[string]any{"status": "verifikasi", "diagnosis": "Pemeriksaan unit selesai", "action_taken": "Membersihkan filter dan pengujian"})
+	maintenanceStatus, _ = call(tokens["staff"], "PATCH", workRoute, map[string]any{"status": "verifikasi", "diagnosis": "Pemeriksaan unit selesai", "action_taken": "Membersihkan filter dan pengujian", "test_results": "Aliran normal setelah diuji", "downtime_minutes": 30, "checklist": []map[string]any{{"label": "Periksa filter", "checked": true}}})
 	check(maintenanceStatus, http.StatusOK, "technician submits verification")
 	maintenanceStatus, _ = call(tokens["staff"], "PATCH", workRoute, map[string]any{"status": "selesai"})
 	check(maintenanceStatus, http.StatusForbidden, "technician cannot verify own work")
