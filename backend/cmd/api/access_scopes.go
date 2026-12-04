@@ -47,7 +47,7 @@ func (a app) accessScopes(w http.ResponseWriter, r *http.Request) {
 	}
 	if r.Method == http.MethodGet {
 		var result json.RawMessage
-		err := a.db.QueryRow(r.Context(), `SELECT jsonb_build_object('user_id',u.id,'name',u.full_name,'role',u.role,'revision',u.scope_revision,'items',coalesce((SELECT jsonb_agg(jsonb_build_object('id',s.id,'unit_id',s.unit_id,'unit',b.name,'department_id',s.department_id,'department',d.name,'capabilities',s.capabilities,'origin',s.origin,'reason',s.reason,'granted_by',actor.full_name,'granted_at',s.granted_at,'revoked_at',s.revoked_at) ORDER BY s.granted_at DESC) FROM user_access_scopes s LEFT JOIN business_units b ON b.id=s.unit_id LEFT JOIN departments d ON d.id=s.department_id JOIN users actor ON actor.id=s.granted_by WHERE s.user_id=u.id),'[]'),'units',(SELECT coalesce(jsonb_agg(jsonb_build_object('id',id,'name',name) ORDER BY name),'[]') FROM business_units),'departments',(SELECT coalesce(jsonb_agg(jsonb_build_object('id',id,'name',name,'unit_id',unit_id) ORDER BY name),'[]') FROM departments)) FROM users u WHERE u.id=$1`, id).Scan(&result)
+		err := a.db.QueryRow(r.Context(), `SELECT jsonb_build_object('user_id',u.id,'name',u.full_name,'role',u.role,'revision',u.scope_revision,'items',coalesce((SELECT jsonb_agg(jsonb_build_object('id',s.id,'unit_id',s.unit_id,'unit',b.name,'department_id',s.department_id,'department',d.name,'capabilities',s.capabilities,'origin',s.origin,'reason',s.reason,'granted_by',actor.full_name,'granted_at',s.granted_at,'revoked_at',s.revoked_at) ORDER BY s.granted_at DESC) FROM user_access_scopes s LEFT JOIN business_units b ON b.id=s.unit_id LEFT JOIN departments d ON d.id=s.department_id JOIN users actor ON actor.id=s.granted_by WHERE s.user_id=u.id),'[]'),'units',(SELECT coalesce(jsonb_agg(jsonb_build_object('id',id,'name',name) ORDER BY name),'[]') FROM business_units WHERE archived_at IS NULL),'departments',(SELECT coalesce(jsonb_agg(jsonb_build_object('id',id,'name',name,'unit_id',unit_id) ORDER BY name),'[]') FROM departments)) FROM users u WHERE u.id=$1`, id).Scan(&result)
 		if err != nil {
 			fail(w, 404, "Pengguna tidak ditemukan")
 			return
@@ -124,7 +124,7 @@ func (a app) accessScopes(w http.ResponseWriter, r *http.Request) {
 		}
 		input.Capabilities = caps
 		var valid bool
-		if tx.QueryRow(r.Context(), `SELECT ($1='' OR EXISTS(SELECT 1 FROM business_units WHERE id=nullif($1,'')::uuid)) AND ($2='' OR EXISTS(SELECT 1 FROM departments WHERE id=nullif($2,'')::uuid AND ($1='' OR unit_id IS NULL OR unit_id=nullif($1,'')::uuid)))`, input.Unit, input.Department).Scan(&valid) != nil || !valid {
+		if tx.QueryRow(r.Context(), `SELECT ($1='' OR EXISTS(SELECT 1 FROM business_units WHERE id=nullif($1,'')::uuid AND archived_at IS NULL)) AND ($2='' OR EXISTS(SELECT 1 FROM departments WHERE id=nullif($2,'')::uuid AND ($1='' OR unit_id IS NULL OR unit_id=nullif($1,'')::uuid)))`, input.Unit, input.Department).Scan(&valid) != nil || !valid {
 			fail(w, 422, "Departemen tidak sesuai unit bisnis")
 			return
 		}

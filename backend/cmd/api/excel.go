@@ -161,7 +161,7 @@ func (a app) importAssets(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	cr.Close()
-	ur, err := a.db.Query(r.Context(), `SELECT name,id FROM business_units WHERE wbl_scope_granted($1,id,NULL,'asset_write')`, who(r).ID)
+	ur, err := a.db.Query(r.Context(), `SELECT name,id FROM business_units WHERE archived_at IS NULL AND wbl_scope_granted($1,id,NULL,'asset_write')`, who(r).ID)
 	if err != nil {
 		fail(w, 500, "Unit gagal dimuat")
 		return

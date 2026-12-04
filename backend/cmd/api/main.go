@@ -213,15 +213,15 @@ func (a app) master(w http.ResponseWriter, r *http.Request) {
 	case "categories":
 		sql = "SELECT id,name,kind FROM categories ORDER BY name"
 	case "units":
-		sql = "SELECT id,name,'' FROM business_units ORDER BY name"
+		sql = "SELECT id,name,'' FROM business_units WHERE archived_at IS NULL ORDER BY name"
 	case "departments":
-		sql = "SELECT d.id,d.name || coalesce(' · ' || u.name,''),'' FROM departments d LEFT JOIN business_units u ON u.id=d.unit_id ORDER BY d.name,u.name"
+		sql = "SELECT d.id,d.name || coalesce(' · ' || u.name,''),'' FROM departments d LEFT JOIN business_units u ON u.id=d.unit_id WHERE u.archived_at IS NULL ORDER BY d.name,u.name"
 	case "conditions":
 		sql = "SELECT DISTINCT condition,replace(condition,'_',' '),'' FROM assets ORDER BY 1"
 	case "usage-status":
 		sql = "SELECT DISTINCT usage_status,replace(usage_status,'_',' '),'' FROM assets ORDER BY 1"
 	case "locations":
-		sql = "SELECT id,name,'' FROM locations WHERE wbl_location_allowed($1,id) ORDER BY name"
+		sql = "SELECT id,name,'' FROM locations WHERE wbl_location_allowed($1,id) AND NOT EXISTS(SELECT 1 FROM business_units b WHERE b.id=locations.unit_id AND b.archived_at IS NOT NULL) ORDER BY name"
 		args = []any{who(r).ID}
 	default:
 		fail(w, 404, "Master tidak ditemukan")

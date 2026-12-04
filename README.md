@@ -76,3 +76,18 @@ Administrator dapat membuka aset di **Kendaraan** untuk menambahkan STNK atau BP
 ### Lingkungan dan kebijakan disposal
 
 Realisasi simulasi memerlukan `WBL_DISPOSAL_POLICY=demo-opening-v1`. Gunakan `WBL_APP_ENV=local` pada database pengembangan atau `preview` pada preview terisolasi. Alias produksi Vercel untuk demo manajemen memerlukan `WBL_APP_ENV=management-demo`, database dummy tersendiri, store Blob privat tersendiri, dan worker terpisah. Provisioning database demo harus mengisi satu baris `wbl_demo_environment_binding` dengan UUID lingkungan dan hostname store privat. Keduanya harus cocok dengan `WBL_DEMO_ENV_ID` dan `WBL_PRIVATE_STORE_HOST`. Migrasi meninggalkan tabel binding kosong. Gunakan `company-production` untuk perusahaan. Kebijakan simulasi ditolak di sana sampai diputuskan kebijakan Accounting yang resmi.
+
+### Menyiapkan katalog demo WBL
+
+Jalankan hanya pada database lokal atau preview **terisolasi** berisi data sintetis.
+Setelah semua migrasi selesai, jalankan:
+
+```sh
+psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 -f scripts/refresh-demo-catalog.sql
+```
+
+Katalog demo memakai nama jenis aset dan model yang mencerminkan inventaris WBL.
+Nomor inventaris, harga perolehan, nilai buku, dokumen, dan catatan historis tidak
+diimpor dari data perusahaan. Lima unit aktif demo adalah Developer, Estate,
+Pentacity, Ewalk, dan CNC. Unit demo lama ditandai arsip; referensi historis tetap
+tersedia. Penempatan contoh bukan pemetaan organisasi resmi.

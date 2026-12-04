@@ -63,6 +63,13 @@ jobs:
                   raise SystemExit(result.returncode)
               print(f'{path}: applied')
           PY
+      - name: Refresh the demo catalog twice
+        env:
+          POSTGRES_CONTAINER: ${{ job.services.postgres.id }}
+        run: |
+          for attempt in 1 2; do
+            docker exec -i "$POSTGRES_CONTAINER" psql -X -v ON_ERROR_STOP=1 -U postgres -d wbl < scripts/refresh-demo-catalog.sql
+          done
   disposal-integration:
     strategy:
       fail-fast: false
