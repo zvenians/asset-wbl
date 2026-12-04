@@ -3,6 +3,7 @@ package apiapp
 import (
 	"encoding/json"
 	"net/http"
+	"strconv"
 	"time"
 
 	"github.com/go-chi/chi/v5"
@@ -434,6 +435,31 @@ func (a app) updateWorkOrder(w http.ResponseWriter, r *http.Request) {
 	respond(w, 200, map[string]string{"status": input.Status})
 }
 func (a app) notifications(w http.ResponseWriter, r *http.Request) {
+	if requested := r.URL.Query().Get("page"); requested != "" {
+		page, err := strconv.Atoi(requested)
+		if err != nil || page < 1 || page > 100000 {
+			fail(w, 422, "Halaman notifikasi tidak valid")
+			return
+		}
+		var feed json.RawMessage
+		err = a.db.QueryRow(r.Context(), `
+WITH visible AS (
+ SELECT id,title,body,read_at,created_at FROM notifications
+ WHERE recipient_id=$1 AND wbl_notification_allowed($1,id)
+), page_items AS (
+ SELECT * FROM visible ORDER BY created_at DESC,id DESC LIMIT 20 OFFSET $2
+)
+SELECT jsonb_build_object(
+ 'items',coalesce((SELECT jsonb_agg(to_jsonb(i) ORDER BY i.created_at DESC,i.id DESC) FROM page_items i),'[]'::jsonb),
+ 'unread',count(*) FILTER (WHERE read_at IS NULL),'total',count(*),'page_size',20)
+FROM visible`, who(r).ID, (page-1)*20).Scan(&feed)
+		if err != nil {
+			fail(w, 503, "Gagal memuat notifikasi")
+			return
+		}
+		respond(w, 200, feed)
+		return
+	}
 	rows, err := a.db.Query(r.Context(), `SELECT id,title,body,read_at,created_at FROM notifications WHERE recipient_id=$1 AND wbl_notification_allowed($1,id) ORDER BY created_at DESC LIMIT 100`, who(r).ID)
 	if err != nil {
 		fail(w, 500, "Gagal memuat notifikasi")

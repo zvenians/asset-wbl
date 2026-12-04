@@ -9424,13 +9424,34 @@
         ],
         "summary": "Notifications",
         "description": "Authenticated caller. Backend resource scope, ownership and workflow rules apply.",
+        "parameters": [
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "description": "Optional 1-based page. Omit for the legacy JSON list.",
+            "schema": {"type": "integer", "minimum": 1, "maximum": 100000}
+          }
+        ],
         "responses": {
           "200": {
             "description": "Successful response",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/NotificationsListResponse200"
+                  "oneOf": [
+                    {"$ref": "#/components/schemas/NotificationsListResponse200"},
+                    {
+                      "type": "object",
+                      "required": ["items", "unread", "total", "page_size"],
+                      "properties": {
+                        "items": {"$ref": "#/components/schemas/NotificationsListResponse200"},
+                        "unread": {"type": "integer"},
+                        "total": {"type": "integer"},
+                        "page_size": {"type": "integer", "enum": [20]}
+                      }
+                    }
+                  ]
                 }
               }
             }
