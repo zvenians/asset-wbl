@@ -155,6 +155,7 @@ jobs:
           curl --retry 10 --retry-connrefused --retry-delay 1 -fsS "$WBL_LOCAL_TEST_URL/health"
           cd ..
           python verification/login_browser.py
+          python verification/reporting_upload_browser.py
           python verification/disposal_browser.py
           python verification/operations_browser.py
       - uses: actions/upload-artifact@v4
