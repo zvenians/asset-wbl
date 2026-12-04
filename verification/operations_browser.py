@@ -405,6 +405,24 @@ with sync_playwright() as pw:
     assert api.get("disposals",params={"q":grouped.json()["number"]}).json()["items"]==[]
     detail=field.get("disposals/"+group_rows[0]["id"]).json()
     assert detail["group"]["total"]==2 and detail["group"]["completed"]==0
+    nav(staff,"Disposal")
+    staff.get_by_label("Cari pengajuan",exact=True).fill(grouped.json()["number"])
+    expect(staff.locator(".disposal-row")).to_have_count(2)
+    staff.locator(".disposal-row").first.click()
+    staff.get_by_role("button",name="Buka kelompok",exact=True).click()
+    group_panel=staff.get_by_role("region",name="Detail kelompok disposal",exact=True)
+    expect(group_panel.locator("tbody tr")).to_have_count(2)
+    expect(group_panel.get_by_text("0 dari 2 aset terlihat selesai",exact=True)).to_be_visible()
+    for width in (1366,768,390):
+        staff.set_viewport_size({"width":width,"height":844 if width==390 else 768})
+        assert staff.evaluate("document.documentElement.scrollWidth<=innerWidth"),("disposal group",width)
+        staff.screenshot(path=out/("disposal-group-"+str(width)+".png"),animations="disabled")
+    staff.set_viewport_size({"width":1366,"height":768})
+    group_panel.get_by_role("button",name="Buka pengajuan "+group_rows[0]["inventory_no"],exact=True).click()
+    expect(staff.get_by_role("region",name="Detail pengajuan",exact=True)).to_contain_text(group_rows[0]["inventory_no"])
+    staff.get_by_role("button",name="Buka kelompok",exact=True).click()
+    group_panel.get_by_role("button",name="Kembali ke pengajuan",exact=True).click()
+    expect(staff.get_by_role("region",name="Detail pengajuan",exact=True)).to_be_visible()
     third=create("assets",{**asset,"inventory_no":number+"-third"})
     assert field.post("disposals/groups",data={"assets":[ids[0],third]}).status==409
     assert field.post("disposals",data={"asset_id":third,"reason":"lainnya","draft":True}).status==201

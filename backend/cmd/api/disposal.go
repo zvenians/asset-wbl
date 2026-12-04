@@ -88,7 +88,7 @@ func (a app) listDisposals(w http.ResponseWriter, r *http.Request) {
 			fail(w, 503, "Data disposal belum bisa dibaca")
 			return
 		}
-		if who(r).Role != "admin" && requestedBy != who(r).ID {
+		if who(r).Role != "admin" && requestedBy != who(r).ID && !slices.Contains(grants, "account") {
 			actual = nil
 			estimated = nil
 		}
@@ -353,26 +353,34 @@ func (a app) disposalDetail(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	result := map[string]any{"documents": docs, "events": events, "approved_documents": snapshots}
-	var unit, applicant string
+	var unit, applicant, owner, status string
 	var department *string
-	if err = a.db.QueryRow(r.Context(), `SELECT b.name,p.name,u.full_name FROM disposal_requests d JOIN assets a ON a.id=d.asset_id
+	var estimated, actual *string
+	var grants []string
+	if err = a.db.QueryRow(r.Context(), `SELECT b.name,p.name,u.full_name,d.requested_by,d.status,
+ d.estimated_proceeds::text,d.actual_proceeds::text,wbl_disposal_grants($2,d.asset_id) FROM disposal_requests d JOIN assets a ON a.id=d.asset_id
  JOIN business_units b ON b.id=a.unit_id LEFT JOIN departments p ON p.id=a.department_id JOIN users u ON u.id=d.requested_by
- WHERE d.id=$1`, id).Scan(&unit, &department, &applicant); err != nil {
+ WHERE d.id=$1`, id, who(r).ID).Scan(&unit, &department, &applicant, &owner, &status, &estimated, &actual, &grants); err != nil {
 		fail(w, 503, "Identitas pengajuan belum tersedia")
 		return
 	}
 	result["unit"] = unit
 	result["department"] = department
 	result["applicant"] = applicant
+	canReadFinancials := who(r).Role == "admin" || slices.Contains(grants, "account")
+	if canReadFinancials || owner == who(r).ID {
+		result["estimated_proceeds"] = estimated
+		result["actual_proceeds"] = actual
+	}
 	var group json.RawMessage
-	if err = a.db.QueryRow(r.Context(), `SELECT jsonb_build_object('number',g.number,'total',count(*),'completed',count(*) FILTER(WHERE member.status='completed'),'open',count(*) FILTER(WHERE member.status NOT IN ('cancelled','rejected','completed')))
+	if err = a.db.QueryRow(r.Context(), `SELECT jsonb_build_object('id',g.id,'number',g.number,'total',count(*),'completed',count(*) FILTER(WHERE member.status='completed'),'open',count(*) FILTER(WHERE member.status NOT IN ('cancelled','rejected','completed')))
  FROM disposal_requests item JOIN disposal_groups g ON g.id=item.group_id JOIN disposal_requests member ON member.group_id=g.id
  WHERE item.id=$1 AND (member.status<>'draft' OR member.requested_by=$2) AND wbl_asset_allowed($2,member.asset_id,'asset_read') GROUP BY g.id`, id, who(r).ID).Scan(&group); err != nil && !errors.Is(err, pgx.ErrNoRows) {
 		fail(w, 503, "Ringkasan kelompok belum tersedia.")
 		return
 	}
 	result["group"] = group
-	if who(r).Role == "admin" {
+	if canReadFinancials {
 		var snapshot json.RawMessage
 		err = a.db.QueryRow(r.Context(), `SELECT jsonb_build_object('effective_on',effective_on,'policy_version',policy_version,
     'acquisition',acquisition::text,'basis',basis::text,'accumulated',accumulated::text,'revaluation_delta',revaluation_delta::text,
@@ -383,6 +391,26 @@ func (a app) disposalDetail(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		result["financial_snapshot"] = snapshot
+		if len(snapshot) == 0 && slices.Contains([]string{"submitted", "accounting", "pending_approval", "approved"}, status) {
+			// Match realization's opening-month value without creating a historical snapshot.
+			var projection json.RawMessage
+			err = a.db.QueryRow(r.Context(), `SELECT jsonb_build_object('kind','projection','effective_on',p.day,
+ 'policy_version','demo-opening-v1','acquisition',f.purchase_cost::text,'basis',m.basis::text,
+ 'accumulated',(m.accumulated-m.expense)::text,'book_value',(m.closing_value+m.expense)::text,
+ 'residual',coalesce(rv.residual,f.residual)::text,'revaluation_delta',(rv.proposed_value-rv.previous_value)::text)
+ FROM disposal_requests d JOIN assets a ON a.id=d.asset_id
+ CROSS JOIN (SELECT (now() AT TIME ZONE 'Asia/Makassar')::date AS day) p
+ JOIN LATERAL wbl_asset_movement(date_trunc('month',p.day)::date) m ON m.asset_id=a.id
+ CROSS JOIN LATERAL wbl_financial_profile(a.id,date_trunc('month',p.day)::date) f
+ LEFT JOIN LATERAL (SELECT proposed_value,previous_value,residual FROM asset_revaluations
+ WHERE asset_id=a.id AND approved_at IS NOT NULL AND applies_from<=date_trunc('month',p.day)::date
+ ORDER BY applies_from DESC LIMIT 1) rv ON true WHERE d.id=$1`, id).Scan(&projection)
+			if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+				fail(w, 503, "Proyeksi keuangan belum tersedia")
+				return
+			}
+			result["financial_projection"] = projection
+		}
 	}
 	respond(w, 200, result)
 }

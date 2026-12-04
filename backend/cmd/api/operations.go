@@ -11,6 +11,7 @@ import (
 func registerOperations(r chi.Router, a app) {
 	registerAccessScopes(r, a)
 	registerDisposals(r, a)
+	registerDisposalGroupDetails(r, a)
 	registerVerification(r, a)
 	registerLegal(r, a)
 	registerLegalAmendments(r, a)

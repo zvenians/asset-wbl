@@ -4,6 +4,7 @@ import {DisposalStatement} from './components/DisposalStatement';
 import {DecisionTimeline} from './components/DecisionTimeline';
 import {rupiah,localDate} from './format';
 import {DisposalAnalytics} from './components/DisposalAnalytics';
+import {DisposalGroupDetail} from './components/DisposalGroupDetail';
 import {Tabs,TabsList,TabsTab,TabsPanel} from './components/coss/tabs';
 import {EvidenceUpload} from './components/EvidenceUpload';
 import {useEffect,useState} from 'react';
@@ -15,8 +16,8 @@ import {Button} from './components/coss/button';
 
 type API=(path:string,options?:RequestInit)=>Promise<any>;
 type Evidence={documents:{id:string;title:string;version_id:string;category:string}[];reports:{id:string;description:string;has_photo:boolean;incident_type:string;status:string}[]};
-type Request={group_no:string|null;available_actions:string[];id:string;asset_id:string;requested_by:string;inventory_no:string;asset:string;reason:string;status:string;explanation:string;recommendation:string;estimated_proceeds:string|null;disposal_method:string|null;actual_proceeds:string|null;request_no:string;created_at:string;review_note:string;document_count:number;report_id:string|null;effective_on:string|null;realized_on:string|null};
-type Detail={group?:{number:string;total:number;completed:number;open:number};unit:string;department:string|null;applicant:string;financial_snapshot?:Record<string,string|null>|null;approved_documents:{event_id:string;id:string;title:string;version_id:string;at:string;version_no:number}[];documents:{id:string;title:string;version_id:string|null}[];events:{id:string;role:string|null;from:string|null;to:string;note:string;at:string;actor:string}[]};
+export type Request={group_no:string|null;available_actions:string[];id:string;asset_id:string;requested_by:string;inventory_no:string;asset:string;reason:string;status:string;explanation:string;recommendation:string;estimated_proceeds:string|null;disposal_method:string|null;actual_proceeds:string|null;request_no:string;created_at:string;review_note:string;document_count:number;report_id:string|null;effective_on:string|null;realized_on:string|null};
+type Detail={group?:{id?:string;number:string;total:number;completed:number;open:number};unit:string;department:string|null;applicant:string;financial_projection?:Record<string,string|null>|null;financial_snapshot?:Record<string,string|null>|null;approved_documents:{event_id:string;id:string;title:string;version_id:string;at:string;version_no:number}[];documents:{id:string;title:string;version_id:string|null}[];events:{id:string;role:string|null;from:string|null;to:string;note:string;at:string;actor:string}[]};
 type DisposalPhoto={purpose:string|null;id:string;caption:string;filename:string;created_at:string};
 const statuses:Record<string,string>={draft:'Draf',submitted:'Menunggu pemeriksaan',accounting:'Review Accounting',pending_approval:'Menunggu persetujuan',revision:'Perlu revisi',rejected:'Ditolak',approved:'Disetujui, belum direalisasi',completed:'Selesai',cancelled:'Dibatalkan'};
 const reasons:Record<string,string>={rusak_berat:'Rusak berat',hilang:'Hilang',tidak_layak:'Tidak layak digunakan',tidak_ekonomis:'Tidak ekonomis diperbaiki',usang:'Usang',dijual:'Dijual',dimusnahkan:'Dimusnahkan',dipindahtangankan:'Dipindahtangankan keluar',lainnya:'Lainnya',rusak:'Rusak (data lama)',hibah:'Hibah (data lama)'};
@@ -31,6 +32,7 @@ export function DisposalPanel({api,role,units,initialAsset,initialIncident,onInc
  const [reason,setReason]=useState(initialIncident?.incident_type==='loss'?'hilang':'rusak_berat'),[explanation,setExplanation]=useState(initialIncident?.description??''),[recommendation,setRecommendation]=useState(''),[estimate,setEstimate]=useState(''),[evidence,setEvidence]=useState<Evidence>({documents:[],reports:[]});
  const [documents,setDocuments]=useState<string[]>([]),[report,setReport]=useState('');
  const [selected,setSelected]=useState<Request|null>(null),[detail,setDetail]=useState<Detail|null>(null);
+ const [groupID,setGroupID]=useState<string|null>(null);
  const [photos,setPhotos]=useState<DisposalPhoto[]>([]);
  const [costs,setCosts]=useState('');
  const [realizationVersions,setRealizationVersions]=useState<string[]>([]);
@@ -91,22 +93,40 @@ export function DisposalPanel({api,role,units,initialAsset,initialIncident,onInc
    await refresh();if(action==='complete')onDone();
   }catch(e){setError((e as Error).message)}finally{setBusy(false)}
  }
+ if(groupID)return <div className="disposal-page"><DisposalGroupDetail api={api} groupID={groupID} statuses={statuses} actions={actions} onPreview={onPreview}
+  onBack={()=>{setGroupID(null);requestAnimationFrame(()=>document.getElementById('disposal-group-open')?.focus())}}
+  onOpen={member=>{setGroupID(null);setSelected(member);setAction('');setNote('');requestAnimationFrame(()=>document.getElementById('disposal-review')?.focus())}}/></div>;
  return <div className="disposal-page">
   <Tabs defaultValue="requests"><TabsList aria-label="Tampilan disposal"><TabsTab value="requests">Pengajuan</TabsTab><TabsTab value="analytics">Analisis</TabsTab></TabsList>
   <TabsPanel value="analytics"><DisposalAnalytics read={api} units={units} reasons={reasons} statuses={statuses}/></TabsPanel>
   <TabsPanel value="requests">
   {error&&<p className="error" role="alert">{error}</p>}{notice&&<p className="disposal-success" role="status">{notice}</p>}
   {selected&&<section className="disposal-review" id="disposal-review" tabIndex={-1} aria-label="Detail pengajuan" key={selected.id}><RecordHeader reference={selected.request_no} title={selected.asset} status={<Badge variant="secondary">{statuses[selected.status]}</Badge>}>
-    <span className="mono">{selected.inventory_no}</span>{detail?.group&&<p>{detail.group.number} · {detail.group.total} aset terlihat · {detail.group.completed} selesai · {detail.group.open} sedang diproses</p>}
+    <span className="mono">{selected.inventory_no}</span>{detail?.group&&<p>{detail.group.number} · {detail.group.total} aset terlihat · {detail.group.completed} selesai · {detail.group.open} sedang diproses <Button id="disposal-group-open" type="button" variant="outline" onClick={()=>setGroupID(detail.group!.id??detail.group!.number)}>Buka kelompok<ArrowRight size={15}/></Button></p>}
   </RecordHeader>
-  <Tabs defaultValue="workflow"><TabsList aria-label="Bagian pengajuan"><TabsTab value="workflow">Ringkasan</TabsTab><TabsTab value="evidence">Dokumen dan foto</TabsTab>{detail?.financial_snapshot&&<TabsTab value="finance">Keuangan</TabsTab>}<TabsTab value="history">Riwayat</TabsTab></TabsList>
+  <Tabs defaultValue="workflow"><TabsList aria-label="Bagian pengajuan"><TabsTab value="workflow">Ringkasan</TabsTab><TabsTab value="evidence">Dokumen dan foto</TabsTab>{(detail?.financial_snapshot||detail?.financial_projection)&&<TabsTab value="finance">{detail.financial_snapshot?'Snapshot realisasi':'Proyeksi peninjauan'}</TabsTab>}<TabsTab value="history">Riwayat</TabsTab></TabsList>
   <TabsPanel value="evidence"><div className="record-evidence-grid">
    <div className="disposal-evidence"><h4>Bukti terhubung</h4>{detail?.documents.map(doc=>doc.version_id ? <button key={doc.id} type="button" onClick={()=>onPreview(doc.id,doc.version_id!)}><FileText size={16}/>{doc.title}</button> : <p key={doc.id}>{doc.title} · Versi perlu diverifikasi</p>)}</div>
    <div className="disposal-photos"><div><h4>Foto bukti</h4>{selected.report_id&&<button type="button" onClick={()=>onIncidentPhotos(selected.report_id!)}>Foto laporan insiden</button>}{photos.length>0&&<button type="button" onClick={()=>onPhotos(selected.id)}>Lihat {photos.length} foto</button>}</div>{photos.length===0&&<p>Belum ada foto tambahan pada pengajuan ini.</p>}{photos.map(photo=><p key={photo.id}>{photo.caption||photo.filename}<small>{photo.purpose && photoPurposes[photo.purpose]+' · '}{new Date(photo.created_at).toLocaleString('id-ID',{timeZone:'Asia/Makassar'})}</small></p>)}{((selected.requested_by===userID&&['draft','submitted','revision'].includes(selected.status))||selected.available_actions.includes('complete'))&&<EvidenceUpload realization={selected.status==='approved'} key={selected.id+'-'+selected.status} requestID={selected.id} assetID={selected.asset_id} api={api} categories={documentCategories} defaultCategory="" remaining={20-photos.length}
  onSaved={async(_,signal)=>{const list=await api('/disposals/'+selected.id+'/photos',{signal});if(!signal.aborted)setPhotos(list)}}/>}</div>
    {Boolean(detail?.approved_documents?.length)&&<div className="disposal-evidence"><h4>Dokumen keputusan</h4>{detail?.approved_documents.map(doc=><button key={doc.at+doc.id} type="button" onClick={()=>onPreview(doc.id,doc.version_id)}>{doc.title} · Versi {doc.version_no} · {new Date(doc.at).toLocaleDateString('id-ID')}</button>)}</div>}
   </div></TabsPanel>
-  {detail?.financial_snapshot&&<TabsPanel value="finance"><DisposalStatement snapshot={detail.financial_snapshot}/></TabsPanel>}
+  {(detail?.financial_snapshot||detail?.financial_projection)&&<TabsPanel value="finance">
+   {detail.financial_snapshot?<>
+    <p>Snapshot realisasi final · Catatan historis yang tidak dapat diubah.</p>
+    <DisposalStatement snapshot={detail.financial_snapshot}/>
+   </>:<section className="record-statement" aria-label="Proyeksi peninjauan">
+    <header><h3>Proyeksi peninjauan</h3><span>Simulasi · {localDate(detail.financial_projection!.effective_on)}</span></header>
+    <p>Nilai untuk peninjauan saat ini, bukan catatan historis realisasi. Nilai final dicatat saat disposal direalisasikan.</p>
+    <div className="statement-balances">
+     <div><span>Harga perolehan</span><strong>{rupiah(detail.financial_projection!.acquisition)}</strong></div>
+     <div><span>Proyeksi nilai buku</span><strong>{rupiah(detail.financial_projection!.book_value)}</strong></div>
+    </div>
+    <Facts items={Object.entries({basis:'Dasar penyusutan',accumulated:'Akumulasi penyusutan',residual:'Nilai residu',revaluation_delta:'Penyesuaian revaluasi'})
+     .map(([key,label])=>[label,rupiah(detail.financial_projection![key])])}/>
+    <footer>Kebijakan nilai awal bulan · <code>{detail.financial_projection!.policy_version}</code></footer>
+   </section>}
+  </TabsPanel>}
   <TabsPanel value="history">{detail&&<DecisionTimeline labels={statuses} events={detail.events} documents={detail.approved_documents} open={onPreview}/>}</TabsPanel>
   <TabsPanel value="workflow"><div className="workflow-summary"><section><h3>Pengajuan</h3><p>{selected.explanation||'Uraian belum diisi.'}</p>{selected.recommendation&&<p>{selected.recommendation}</p>}</section>
   <Facts items={[[ 'Unit bisnis',detail?.unit],['Departemen',detail?.department],['Pemohon',detail?.applicant],['Tanggal pengajuan',localDate(selected.created_at)],['Alasan',reasons[selected.reason]],...(selected.disposal_method?[['Metode realisasi',methods[selected.disposal_method]],['Hasil penjualan',rupiah(selected.actual_proceeds)]] as [string,string][]:[])]}/></div>
