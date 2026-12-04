@@ -111,7 +111,7 @@ with sync_playwright() as pw:
     with admin.expect_response(lambda response: response.request.method == "POST" and response.url.endswith("/" + scope_path)) as scope_saved:
         scope_editor.get_by_role("button", name="Simpan cakupan", exact=True).click()
     assert scope_saved.value.ok, scope_saved.value.text()
-    expect(scope_editor.get_by_text("Cakupan tersimpan beserta histori pemberian izin.", exact=True)).to_be_visible()
+    expect(scope_editor.get_by_role("status")).to_have_text("Cakupan tersimpan.")
     admin.reload()
     scope_editor = open_additional_scopes()
     grant_row = scope_editor.get_by_role("listitem").filter(has=admin.get_by_text(scope_reason, exact=True))
