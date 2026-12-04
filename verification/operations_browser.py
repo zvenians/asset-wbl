@@ -406,9 +406,10 @@ with sync_playwright() as pw:
     detail=field.get("disposals/"+group_rows[0]["id"]).json()
     assert detail["group"]["total"]==2 and detail["group"]["completed"]==0
     nav(staff,"Disposal")
-    staff.get_by_label("Cari pengajuan",exact=True).fill(grouped.json()["number"])
-    expect(staff.locator(".disposal-row")).to_have_count(2)
-    staff.locator(".disposal-row").first.click()
+    disposal_register=staff.get_by_role("region",name="Riwayat pengajuan",exact=True)
+    disposal_register.locator(".enterprise-toolbar input[type=search]").fill(grouped.json()["number"])
+    expect(disposal_register.locator("tbody tr")).to_have_count(2)
+    disposal_register.locator("tbody tr").first.get_by_role("button",name="Buka pengajuan",exact=False).click()
     staff.get_by_role("button",name="Buka kelompok",exact=True).click()
     group_panel=staff.get_by_role("region",name="Detail kelompok disposal",exact=True)
     expect(group_panel.locator("tbody tr")).to_have_count(2)

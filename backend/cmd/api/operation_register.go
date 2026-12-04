@@ -21,6 +21,22 @@ func operationSource(kind string) (string, []registerColumn) {
 	common := []registerColumn{{"inventory_no", "Inventaris", false}, {"asset", "Aset", false}, {"title", "Pekerjaan", false}, {"priority", "Prioritas", false}, {"status", "Tahap", false}, {"due_on", "Target selesai", false}, {"created_at", "Dibuat", false}}
 	scope := `(w.requested_by=$2 OR w.assignee_id=$2 OR wbl_maintenance_granted($2,w.asset_id,'approve') OR wbl_maintenance_granted($2,w.asset_id,'verify'))`
 	switch kind {
+	case "disposal", "disposal-register":
+		financial := `($1='admin' OR d.requested_by=$2::uuid OR 'account'=ANY(wbl_disposal_grants($2,a.id)))`
+		status := `CASE d.status WHEN 'draft' THEN 'Draf' WHEN 'submitted' THEN 'Menunggu pemeriksaan' WHEN 'accounting' THEN 'Peninjauan akuntansi' WHEN 'pending_approval' THEN 'Menunggu persetujuan' WHEN 'revision' THEN 'Perlu revisi' WHEN 'rejected' THEN 'Ditolak' WHEN 'approved' THEN 'Disetujui, belum direalisasi' WHEN 'completed' THEN 'Selesai' WHEN 'cancelled' THEN 'Dibatalkan' ELSE d.status END`
+		return `SELECT d.id,a.name AS title,` + status + ` AS status,
+ b.name AS unit,c.name AS category,coalesce(dept.name,'') AS department,a.location_id,d.created_at AS record_date,
+ concat_ws(' ',d.request_no,a.inventory_no,a.name,d.reason,g.number) AS search_text,
+ jsonb_build_object('id',d.id,'asset_id',a.id,'request_no',d.request_no,'inventory_no',a.inventory_no,'asset',a.name,'unit',b.name,'department',dept.name,'category',c.name,'status',d.status,'status_label',` + status + `,'reason',d.reason,'created_at',d.created_at,'group_no',g.number,
+ 'estimated_proceeds',CASE WHEN ` + financial + ` THEN d.estimated_proceeds::text END,
+ 'actual_proceeds',CASE WHEN ` + financial + ` THEN d.actual_proceeds::text END,
+ 'book_value',CASE WHEN ` + financial + ` THEN f.book_value::text END,
+ 'proceeds',CASE WHEN ` + financial + ` THEN f.proceeds::text END,
+ 'disposal_cost',CASE WHEN ` + financial + ` THEN f.costs::text END) AS data
+ FROM disposal_requests d JOIN assets a ON a.id=d.asset_id JOIN business_units b ON b.id=a.unit_id JOIN categories c ON c.id=a.category_id
+ LEFT JOIN departments dept ON dept.id=a.department_id LEFT JOIN disposal_groups g ON g.id=d.group_id
+ LEFT JOIN disposal_financial_snapshots f ON f.request_id=d.id AND f.asset_id=a.id
+ WHERE $1 IN ('admin','staff') AND wbl_asset_allowed($2,a.id,'asset_read') AND (d.status<>'draft' OR d.requested_by=$2::uuid)`, []registerColumn{{"request_no", "Nomor pengajuan", false}, {"id", "ID pengajuan", false}, {"inventory_no", "Inventaris", false}, {"asset", "Aset", false}, {"unit", "Unit bisnis", false}, {"department", "Departemen", false}, {"category", "Kategori", false}, {"status_label", "Tahap", false}, {"reason", "Alasan", false}, {"created_at", "Tanggal pengajuan", false}, {"estimated_proceeds", "Estimasi hasil", true}, {"actual_proceeds", "Hasil aktual", true}, {"book_value", "Nilai buku", true}, {"proceeds", "Hasil snapshot", true}, {"disposal_cost", "Biaya disposal", true}}
 	case "maintenance-preventive", "maintenance-corrective", "maintenance-approvals":
 		source, columns := operationSource("maintenance")
 		condition := ` AND w.plan_id IS NOT NULL`
@@ -148,7 +164,7 @@ func (a app) operationRegister(w http.ResponseWriter, r *http.Request) {
 	}
 	filter := ` FROM records WHERE ($3='' OR search_text ILIKE '%'||$3||'%') AND ($4='' OR unit=$4) AND ($5='' OR status=$5) AND ($6='' OR category=$6) AND ($7='' OR department=$7) AND ($8='' OR (record_date AT TIME ZONE 'Asia/Makassar')::date>=nullif($8,'')::date) AND ($9='' OR (record_date AT TIME ZONE 'Asia/Makassar')::date<=nullif($9,'')::date) AND ($10='' OR location_id IN (WITH RECURSIVE tree(id) AS(SELECT nullif($10,'')::uuid UNION SELECT l.id FROM locations l JOIN tree ON l.parent_id=tree.id) SELECT id FROM tree)) AND (cardinality($11::uuid[])=0 OR id=ANY($11::uuid[])) AND $12::date IS NOT NULL`
 	args := []any{who(r).Role, who(r).ID, q.Get("q"), q.Get("unit"), q.Get("status"), q.Get("category"), q.Get("department"), q.Get("from"), q.Get("to"), q.Get("location_id"), ids, month}
-	if who(r).Role != "admin" {
+	if who(r).Role != "admin" && kind != "disposal" && kind != "disposal-register" {
 		visible := []registerColumn{}
 		for _, column := range columns {
 			if column.Key != "purchase_cost" && column.Key != "book_value" && column.Key != "proceeds" && column.Key != "disposal_cost" {

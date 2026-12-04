@@ -217,7 +217,8 @@
 
 
 /* Disposal: compact, readable workspace panels with deliberate status hierarchy. */
-.disposal-page{display:grid;gap:24px;max-width:1400px;margin-inline:auto}
+.disposal-page{display:grid;grid-template-columns:minmax(0,1fr);gap:24px;width:100%;min-width:0;max-width:1400px;margin-inline:auto}
+.disposal-page [data-slot=tabs],.disposal-page [data-slot=tabs-content]{min-width:0;max-width:100%}
 .disposal-layout{display:grid;grid-template-columns:minmax(340px,.92fr) minmax(0,1.35fr);gap:18px;align-items:start}
 .disposal-form,.disposal-register,.disposal-review{background:var(--color-surface);border:1px solid var(--color-line);border-radius:16px;padding:26px;min-width:0}
 .disposal-section-heading{margin:0 0 23px}.disposal-section-heading span{font-size:10px;color:var(--color-primary);font-weight:700;letter-spacing:.12em}.disposal-section-heading h3{font-size:20px;line-height:1.2;margin:7px 0 0;font-weight:600}

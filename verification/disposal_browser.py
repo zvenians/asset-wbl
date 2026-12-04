@@ -134,14 +134,16 @@ with sync_playwright() as pw:
     upload.get_by_label("Tujuan foto",exact=False).select_option("condition")
     with page.expect_request(lambda r: r.url == url and r.method == "POST"):
         upload.get_by_role("button", name="Unggah file").click()
-    page.locator(".disposal-row").filter(has_text=numbers[1]).click()
+    register = page.get_by_role("region", name="Riwayat pengajuan", exact=True)
+    register.locator("tbody tr").filter(has_text=numbers[1]).get_by_role("button", name="Buka pengajuan", exact=False).click()
     expect(review).to_contain_text(numbers[1])
     assert pending
     pending[0].abort()
     expect(review.get_by_text("tertunda.png", exact=False)).to_have_count(0)
     assert api.get("disposals/" + other.json()["id"] + "/photos").json() == []
     page.unroute(url, hold)
-    page.locator(".disposal-row").filter(has_text=numbers[0]).click()
+    register.locator("tbody tr").filter(has_text=numbers[0]).get_by_role("button", name="Buka pengajuan", exact=False).click()
+    expect(review).to_contain_text(numbers[0])
     editor = review.locator("form.disposal-revision")
     editor.get_by_label("Uraian", exact=True).fill(
         "Pengajuan uji dengan dokumentasi lengkap."
@@ -156,7 +158,7 @@ with sync_playwright() as pw:
         editor.get_by_role("button", name="Kirim draf").click()
     assert submitted.value.ok, submitted.value.text()
     assert submitted.value.json()["status"] == "submitted"
-    page.locator(".disposal-row").filter(has_text=numbers[0]).click()
+    register.locator("tbody tr").filter(has_text=numbers[0]).get_by_role("button", name="Buka pengajuan", exact=False).click()
     review.get_by_role("tab",name="Riwayat",exact=True).click()
     expect(review.get_by_role("heading", name="Riwayat keputusan")).to_be_visible()
     review.locator(".disposal-timeline").scroll_into_view_if_needed()
@@ -169,8 +171,8 @@ with sync_playwright() as pw:
     admin.get_by_role("navigation", name="Navigasi utama").get_by_role(
         "button", name="Disposal", exact=True
     ).click()
-    record = admin.locator(".disposal-row").filter(has_text=numbers[0])
-    record.click()
+    record = admin.get_by_role("region", name="Riwayat pengajuan", exact=True).locator("tbody tr").filter(has_text=numbers[0])
+    record.get_by_role("button", name="Buka pengajuan", exact=False).click()
     decision = admin.locator(".disposal-decision")
 
     def decide(action, label):
@@ -181,16 +183,16 @@ with sync_playwright() as pw:
         assert response.value.ok, response.value.text()
         assert response.value.json()["status"] == action
 
-    for action,label,status,text in [("verify","Verifikasi aset","accounting","Review Accounting"),("account","Selesaikan review Accounting","pending_approval","Menunggu persetujuan")]:
+    for action,label,status,text in [("verify","Verifikasi aset","accounting","Peninjauan akuntansi"),("account","Selesaikan review Accounting","pending_approval","Menunggu persetujuan")]:
         decision.get_by_label("Tindakan").select_option(action)
         decision.get_by_label("Catatan").fill("Bukti dan angka telah ditinjau.")
         decide(status,label)
         expect(record).to_contain_text(text)
-        record.click()
+        record.get_by_role("button", name="Buka pengajuan", exact=False).click()
     decision.get_by_label("Tindakan").select_option("approve")
     decide("approved", "Setujui")
     expect(record).to_contain_text("Disetujui")
-    record.click()
+    record.get_by_role("button", name="Buka pengajuan", exact=False).click()
     decision.get_by_label("Tindakan").select_option("complete")
     decision.get_by_label("Catatan").fill("Realisasi uji dengan berita acara.")
     decision.get_by_label("Tanggal efektif").fill(
@@ -207,10 +209,10 @@ with sync_playwright() as pw:
     ).to_be_checked()
     decide("completed", "Realisasikan")
     expect(record).to_contain_text("Selesai")
-    record.click()
+    record.get_by_role("button", name="Buka pengajuan", exact=False).click()
     admin.locator(".disposal-review").scroll_into_view_if_needed()
     admin.screenshot(path=out / "detail-disposal.png")
-    admin.get_by_role("tab",name="Keuangan",exact=True).click()
+    admin.get_by_role("tab",name="Snapshot realisasi",exact=True).click()
     expect(admin.get_by_role("heading", name="Nilai saat realisasi")).to_be_visible()
     assert api.get("assets", params={"q": numbers[0]}).json()["items"] == []
     expect(admin.locator(".statement-balances")).to_contain_text("Rp1.200.000")
