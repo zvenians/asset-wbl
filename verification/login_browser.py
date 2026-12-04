@@ -3,6 +3,7 @@ from pathlib import Path
 from playwright.sync_api import sync_playwright, expect
 import os
 import re
+from uuid import uuid4
 from zipfile import ZipFile
 from xml.etree import ElementTree
 
@@ -242,10 +243,19 @@ with sync_playwright() as pw:
                 )
             if not mobile and not portal:
                 page.set_viewport_size({"width":1366,"height":768})
-                asset_id = page.evaluate("""async () => {
-                    const result = await fetch('/api/v1/assets?page=1', {headers:{Authorization:'Bearer '+sessionStorage.getItem('wbl_token')}});
-                    return (await result.json()).items[0].id;
-                }""")
+                suffix = uuid4().hex[:8]
+                headers = {"Authorization": "Bearer " + page.evaluate("sessionStorage.getItem('wbl_token')")}
+                api_origin = os.environ["WBL_LOCAL_TEST_URL"] + "/api/v1/"
+                units = page.request.get(api_origin + "master/units", headers=headers).json()
+                categories = page.request.get(api_origin + "master/categories", headers=headers).json()
+                category = next(item for item in categories if item["kind"] == "equipment")
+                edit_fixture = page.request.post(api_origin + "assets", headers=headers, data={
+                    "inventory_no": "SIM-EDIT-" + suffix, "name": "SIMULASI aset edit langsung",
+                    "unit_id": units[0]["id"], "category_id": category["id"],
+                    "acquired_on": "2026-01-15", "purchase_cost": "1200000", "life_months": 48,
+                })
+                assert edit_fixture.ok, edit_fixture.text()
+                asset_id = edit_fixture.json()["id"]
                 page.goto(os.environ["WBL_LOCAL_TEST_URL"] + "/assets/" + asset_id)
                 page.get_by_role("button", name="Ubah data", exact=True).click()
                 expect(page).to_have_url(re.compile(r"/assets/[^/]+/edit$"))
@@ -253,19 +263,21 @@ with sync_playwright() as pw:
                 # Wait for the edit form's master data after the direct-route reload.
                 expect(page.get_by_role("combobox", name="Kategori", exact=True)).to_be_enabled()
                 serial = page.get_by_label("Nomor seri", exact=True)
+                serial_value = "SIM-EDIT-" + suffix
+                brand_value = "Simulasi pembaruan " + suffix
                 serial.fill("")
-                serial.press_sequentially("SIM-EDIT-ROUTE")
+                serial.press_sequentially(serial_value)
                 expect(page.get_by_role("button", name="Simpan perubahan", exact=True)).to_be_enabled()
                 with page.expect_response(lambda r: r.request.method == "PUT" and "/api/v1/assets/" in r.url) as updated:
                     page.get_by_role("button", name="Simpan perubahan", exact=True).click()
                 assert updated.value.ok, updated.value.text()
-                page.get_by_label("Merek",exact=True).fill("Simulasi pembaruan kedua")
+                page.get_by_label("Merek",exact=True).fill(brand_value)
                 with page.expect_response(lambda r: r.request.method=="PUT" and "/api/v1/assets/" in r.url) as second_update:
                     page.get_by_role("button",name="Simpan perubahan",exact=True).click()
                 assert second_update.value.ok,second_update.value.text()
                 page.reload()
-                expect(page.get_by_label("Nomor seri", exact=True)).to_have_value("SIM-EDIT-ROUTE")
-                expect(page.get_by_label("Merek",exact=True)).to_have_value("Simulasi pembaruan kedua")
+                expect(page.get_by_label("Nomor seri", exact=True)).to_have_value(serial_value)
+                expect(page.get_by_label("Merek",exact=True)).to_have_value(brand_value)
                 page.get_by_label("Model",exact=True).fill("Draf yang belum disimpan")
                 page.get_by_role("navigation",name="Navigasi utama").get_by_role("button",name="Dashboard",exact=True).click()
                 leave=page.get_by_role("dialog",name="Tinggalkan perubahan?",exact=True)
