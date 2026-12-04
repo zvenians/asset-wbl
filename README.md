@@ -2,6 +2,26 @@
 
 Monorepo demo operasional WBL. **Implementasi Phase 01 belum lengkap dan belum layak produksi.** Seluruh identitas dan data seed adalah simulasi.
 
+## Backup database demo
+
+Script PowerShell 7 memakai `pg_dump`/`pg_restore` dari instalasi PostgreSQL. Tetapkan `DATABASE_URL` melalui environment dan `PG_BIN_DIR` bila executable belum tersedia pada PATH. Kredensial dikirim melalui environment proses, bukan argumen perintah. Backup default disimpan di profil pengguna di luar repository; file yang sudah ada tidak ditimpa.
+
+```powershell
+$env:PG_BIN_DIR = 'C:/Program Files/PostgreSQL/17/bin'
+./scripts/backup-postgres.ps1
+```
+
+Untuk restore, buat database demo **kosong**, arahkan `DATABASE_URL` ke database tersebut, lalu jalankan:
+
+```powershell
+$env:WBL_APP_ENV = 'local'
+./scripts/restore-demo-postgres.ps1 -BackupPath 'C:/path-di-luar-repo/wbl-backup.dump'
+```
+
+Nama tujuan harus diawali `wbl_demo`, `wbl_preview`, `wbl_restore` atau `wbl_test`. Restore menolak environment produksi dan database yang sudah memiliki tabel. Target demo cloud juga membutuhkan `-AllowRemoteDemo` secara eksplisit. Script tidak membuat, menghapus atau menimpa database tujuan. Simpan lampiran lokal atau snapshot private object storage bersama backup database; dump PostgreSQL menyimpan metadata dan relasi file, bukan isi object storage. Uji foto dan dokumen setelah restore.
+
+Pengujian lokal PostgreSQL 17 memulihkan 439 aset, 471 work order, 27 versi dokumen dan dua koreksi keuangan ke database kosong, dengan jumlah yang sama seperti sumber. Target yang sudah berisi tabel serta environment produksi ditolak. Angka ini merupakan data uji, bukan jumlah aset perusahaan.
+
 Tersedia API Go/Chi untuk login, aset, mutasi, peta lokasi berbasis hierarki yang tersedia, import/export Excel dengan review duplikat, laporan kerusakan dan foto privat, work order, dokumen privat, notifikasi, ledger penyusutan simulasi, riwayat perpanjangan kendaraan dan pembaruan jatuh tempo, pembuatan akun dan perubahan peran oleh admin, serta pembacaan audit trail oleh admin. Perubahan peran mengakhiri sesi aktif pengguna terkait. Workspace React memakai desain editorial netral/indigo, font Geist, ikon Lucide, logo resmi WBL, foto resmi BSB/PAM Tower, dashboard dari data database, label QR aset, dan command palette. Portal Vue memakai desain yang sama serta pemindaian QR kamera pada browser yang mendukung BarcodeDetector. Worker menangani preventive maintenance dan email SMTP. Migrasi demo mengisi 370 aset, 50 rencana preventive, dan 30 laporan simulasi.
 
 ## Demo untuk manajemen
