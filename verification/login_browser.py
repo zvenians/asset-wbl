@@ -235,7 +235,7 @@ with sync_playwright() as pw:
                 expect(browser_archive.locator(".archive-grid article").first).to_be_visible()
                 for width in (1366, 768, 390):
                     page.set_viewport_size({"width": width, "height": 844})
-                    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth"), ("archive", width)
+                    page.wait_for_function("document.documentElement.scrollWidth <= innerWidth", timeout=3000)
                     page.screenshot(path=out / ("document-archive-" + str(width) + ".png"))
                 print(
                     "Filter, validasi edit aset, dan pencarian lokasi lulus.",
@@ -268,9 +268,23 @@ with sync_playwright() as pw:
                 serial.fill("")
                 serial.press_sequentially(serial_value)
                 expect(page.get_by_role("button", name="Simpan perubahan", exact=True)).to_be_enabled()
-                with page.expect_response(lambda r: r.request.method == "PUT" and "/api/v1/assets/" in r.url) as updated:
+                save_route = "**/api/v1/assets/" + asset_id
+                pending_save = []
+                def hold_save(route):
+                    if route.request.method == "PUT":
+                        pending_save.append(route)
+                    else:
+                        route.continue_()
+                page.route(save_route, hold_save)
+                with page.expect_request(lambda r: r.method == "PUT" and r.url.endswith("/" + asset_id)):
                     page.get_by_role("button", name="Simpan perubahan", exact=True).click()
+                expect(page.get_by_label("Merek", exact=True)).to_be_disabled()
+                assert len(pending_save) == 1
+                with page.expect_response(lambda r: r.request.method == "PUT" and r.url.endswith("/" + asset_id)) as updated:
+                    pending_save.pop().continue_()
+                page.unroute(save_route, hold_save)
                 assert updated.value.ok, updated.value.text()
+                expect(page.get_by_text("Perubahan tersimpan.", exact=True)).to_be_visible()
                 page.get_by_label("Merek",exact=True).fill(brand_value)
                 with page.expect_response(lambda r: r.request.method=="PUT" and "/api/v1/assets/" in r.url) as second_update:
                     page.get_by_role("button",name="Simpan perubahan",exact=True).click()
