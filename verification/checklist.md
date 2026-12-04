@@ -987,3 +987,4 @@ Do not silently skip gates.
 
 - Migrasi 00056 dan pengujian PostgreSQL lokal memeriksa ambang 999, 1.000, dan 3.100 km, termasuk putaran worker berulang pada odometer yang sama. Jadwal kilometer menghasilkan pengajuan pekerjaan untuk persetujuan.
 - Uji interaksi arsip menggunakan respons API simulasi untuk memeriksa pemilihan beberapa file, pembatalan, dan kegagalan parsial. Otorisasi dan penyimpanan berkas dicakup terpisah oleh pengujian integrasi backend.
+- Preview e9efd1c memuat style Liberty dan tile vektor OpenFreeMap setelah login admin. Atribusi OpenStreetMap terdeteksi di peta. Konfigurasi hanya berlaku untuk preview branch pengembangan.
