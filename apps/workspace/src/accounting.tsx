@@ -109,7 +109,7 @@ export function MovementPanel({api,units}:{api:Api;units:Option[]}){
  useEffect(()=>{
   if(!period){setData(null);return}
   const controller=new AbortController();
-  const params=new URLSearchParams({period,unit,category});
+  const params=new URLSearchParams({period,unit,category,page:String(page)});
   setLoading(true);setError('');
   const load=()=>api('/asset-accounting/movement?'+params,{signal:controller.signal})
    .then((value:Movement)=>{if(!controller.signal.aborted){setData(value);setError('')}})
@@ -118,9 +118,10 @@ export function MovementPanel({api,units}:{api:Api;units:Option[]}){
   void load();
   const interval=window.setInterval(()=>{if(document.visibilityState==='visible')void load()},15000);
   return()=>{controller.abort();window.clearInterval(interval)};
- },[api,period,unit,category,refresh]);
- const maxPage=Math.max(1,Math.ceil((data?.rows.length??0)/30));
- const currentPage=Math.min(page,maxPage),offset=(currentPage-1)*30;
+ },[api,period,unit,category,refresh,page]);
+ const maxPage=Math.max(1,Math.ceil((data?.total??0)/30));
+ useEffect(()=>{if(data && !loading && page>maxPage)setPage(maxPage)},[data, loading, page, maxPage]);
+ const currentPage=Math.min(page,maxPage);
  return <section className="asset-accounting depreciation-report">
   <div className="accounting-filters">
    <label>Bulan dan tahun<input type="month" required value={period} onChange={e=>{setPeriod(e.target.value);setPage(1)}}/></label>
@@ -144,7 +145,7 @@ export function MovementPanel({api,units}:{api:Api;units:Option[]}){
    <div className="table-scroll depreciation-scroll" role="region" tabIndex={0} aria-label="Tabel penyusutan bulanan"><table><thead><tr>
     <th scope="col">Aset</th><th>Unit bisnis</th><th>Kategori</th><th>Mulai dihitung</th><th>Umur (bulan)</th>
     <th>Harga perolehan</th><th>Dasar hitung</th><th>Beban periode ini</th><th>Akumulasi</th><th>Revaluasi</th><th>Nilai buku akhir</th>
-   </tr></thead><tbody>{data.rows.slice(offset,offset+30).map(row=><tr key={row.id}>
+   </tr></thead><tbody>{data.rows.map(row=><tr key={row.id}>
     <th scope="row"><strong>{row.name}</strong><span className="tabular">{row.inventory_no}</span></th><td>{row.unit}</td><td>{row.category}</td><td>{row.begins_on?.slice(0,7)??'—'}</td><td>{row.months??'—'}</td>
     <td>{rupiah(row.cost)}</td><td>{rupiah(row.basis)}</td><td>{rupiah(row.expense)}</td><td>{rupiah(row.accumulated)}</td><td>{rupiah(row.revaluation_delta)}</td><td>{rupiah(row.closing_value)}</td>
    </tr>)}</tbody></table>{!data.rows.length&&<p className="table-message">Tidak ada aset pada filter ini.</p>}</div>

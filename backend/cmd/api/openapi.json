@@ -1244,6 +1244,17 @@
         },
         "parameters": [
           {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "description": "Optional 1-based page of 30 rows. Totals always cover all matching assets.",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100000
+            }
+          },
+          {
             "name": "category",
             "in": "query",
             "required": false,
@@ -9610,6 +9621,7 @@
               "enum": [
                 "asset-register",
                 "depreciation",
+                "depreciation-annual",
                 "disposal",
                 "disposal-register",
                 "document-register",

@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
 
@@ -61,6 +62,18 @@ func (a app) assetMovement(w http.ResponseWriter, r *http.Request) {
 		fail(w, 422, "Pilih bulan dan tahun")
 		return
 	}
+	var limit *int
+	offset := 0
+	if rawPage := query.Get("page"); rawPage != "" {
+		page, invalid := strconv.Atoi(rawPage)
+		if invalid != nil || page < 1 || page > 100000 {
+			fail(w, 422, "Halaman penyusutan tidak valid")
+			return
+		}
+		size := 30
+		limit = &size
+		offset = (page - 1) * size
+	}
 	var data []byte
 	err = a.db.QueryRow(r.Context(), `
 	WITH detail AS (
@@ -77,12 +90,14 @@ func (a app) assetMovement(w http.ResponseWriter, r *http.Request) {
 	SELECT json_build_object('total',count(*),'incomplete',count(*) FILTER(WHERE basis IS NULL),
 	  'expense',coalesce(sum(expense),0)::text,'accumulated',coalesce(sum(accumulated),0)::text,
 	  'closing_value',coalesce(sum(closing_value),0)::text,'revaluation_delta',coalesce(sum(revaluation_delta),0)::text,
-	  'rows',coalesce(json_agg(json_build_object('id',id,'inventory_no',inventory_no,'name',name,
+	  'rows',coalesce((SELECT json_agg(json_build_object('id',id,'inventory_no',inventory_no,'name',name,
 	    'category',category,'unit',unit,'acquired_on',acquired_on,'cost',purchase_cost::text,
 	    'begins_on',begins_on,'months',months,'basis',basis::text,'expense',expense::text,
 	    'accumulated',accumulated::text,'closing_value',closing_value::text,'revaluation_delta',revaluation_delta::text)
-	    ORDER BY category,unit,inventory_no),'[]'::json))
-	FROM detail`, month, query.Get("unit"), query.Get("category")).Scan(&data)
+	    ORDER BY category,unit,inventory_no,id) FROM (
+	      SELECT * FROM detail ORDER BY category,unit,inventory_no,id LIMIT $4 OFFSET $5
+	    ) page_rows),'[]'::json))
+	FROM detail`, month, query.Get("unit"), query.Get("category"), limit, offset).Scan(&data)
 	if err != nil {
 		fail(w, 500, "Pergerakan penyusutan gagal dimuat")
 		return

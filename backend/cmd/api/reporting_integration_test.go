@@ -65,6 +65,71 @@ func TestOperationalReporting(t *testing.T) {
 			if overview.Code != 200 {
 				t.Fatal("scoped maintenance overview", overview.Code, overview.Body.String())
 			}
+			if role == "staff" {
+				annual := request("registers/depreciation-annual?period=2026-02&format=xlsx")
+				if annual.Code != 403 {
+					t.Fatal("staff can export annual depreciation", annual.Code)
+				}
+			}
+			if role == "admin" {
+				var asset string
+				err := db.QueryRow(ctx, `INSERT INTO assets(inventory_no,name,unit_id,category_id,acquired_on,purchase_cost,wbl_life_months)
+ SELECT 'ANNUAL-'||gen_random_uuid(),'Annual statement fixture',b.id,c.id,'2026-01-15',1200000,12
+ FROM business_units b CROSS JOIN categories c WHERE b.archived_at IS NULL AND c.kind='equipment' LIMIT 1 RETURNING id`).Scan(&asset)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if _, err := db.Exec(ctx, `INSERT INTO wbl_calculation_periods(period_start) VALUES('2026-01-01') ON CONFLICT DO NOTHING`); err != nil {
+					t.Fatal(err)
+				}
+				if _, err := db.Exec(ctx, `INSERT INTO wbl_asset_period_values(asset_id,period_start,basis,expense,accumulated,closing_value,revaluation_delta)
+ VALUES($1,'2026-01-01',1200000,81000,81000,1119000,0)`, asset); err != nil {
+					t.Fatal(err)
+				}
+				annual := request("registers/depreciation-annual?period=2026-02&id=" + asset)
+				var annualData struct {
+					Items []map[string]any `json:"items"`
+				}
+				if annual.Code != 200 || json.Unmarshal(annual.Body.Bytes(), &annualData) != nil || len(annualData.Items) != 1 {
+					t.Fatal(annual.Code, annual.Body.String())
+				}
+				row := annualData.Items[0]
+				for field, want := range map[string]int64{"expense": 18100000, "processed_expense": 8100000, "unsaved_expense": 10000000, "book_value": 100000000} {
+					value, _ := row[field].(string)
+					got, err := cents(value)
+					if err != nil || got != want {
+						t.Fatalf("annual %s: got %v want %d cents", field, row[field], want)
+					}
+				}
+				if row["status"] != "Sebagian bulan tersimpan" {
+					t.Fatal("missing mixed calculation state", row)
+				}
+				firstIDs := map[string]bool{}
+				var total float64
+				var expense string
+				for _, page := range []string{"1", "2"} {
+					pageResponse := request("asset-accounting/movement?period=2026-02&page=" + page)
+					var movement struct {
+						Total   float64
+						Expense string
+						Rows    []struct{ ID string }
+					}
+					if pageResponse.Code != 200 || json.Unmarshal(pageResponse.Body.Bytes(), &movement) != nil || len(movement.Rows) != 30 {
+						t.Fatal("monthly movement pagination", pageResponse.Code, pageResponse.Body.String())
+					}
+					if page == "1" {
+						total, expense = movement.Total, movement.Expense
+					} else if movement.Total != total || movement.Expense != expense {
+						t.Fatal("monthly balances show only the current page")
+					}
+					for _, row := range movement.Rows {
+						if firstIDs[row.ID] {
+							t.Fatal("duplicate asset across monthly pages", row.ID)
+						}
+						firstIDs[row.ID] = true
+					}
+				}
+			}
 			for _, kind := range []string{"maintenance-preventive", "maintenance-corrective", "maintenance-approvals"} {
 				res := request("registers/" + kind)
 				if res.Code != 200 {

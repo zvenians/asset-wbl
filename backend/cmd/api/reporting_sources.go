@@ -5,13 +5,13 @@ import "net/http"
 type reportDefinition struct{ Kind, Name, DateMeaning string }
 
 var operationalReports = []reportDefinition{
-	{"asset-register", "Register aset", "Tanggal perolehan"}, {"depreciation", "Penyusutan", "Periode kalkulasi"}, {"revaluation", "Revaluasi", "Tanggal penilaian"},
+	{"asset-register", "Register aset", "Tanggal perolehan"}, {"depreciation", "Penyusutan", "Periode kalkulasi"}, {"depreciation-annual", "Penyusutan tahun berjalan", "Bulan akhir ringkasan"}, {"revaluation", "Revaluasi", "Tanggal penilaian"},
 	{"maintenance", "Pekerjaan maintenance", "Tanggal pengajuan"}, {"maintenance-cost", "Biaya maintenance", "Tanggal pencatatan biaya"}, {"disposal-register", "Disposal", "Tanggal pengajuan"},
 	{"stocktake", "Stock opname", "Tanggal mulai sesi"}, {"vehicle-register", "Kendaraan", "Tanggal perolehan"}, {"legal", "Legalitas", "Tanggal pencatatan"}, {"transfer-register", "Mutasi aset", "Tanggal mutasi"}, {"document-register", "Dokumen", "Tanggal unggah pertama"},
 }
 
 func financialRegister(kind string) bool {
-	return kind == "depreciation" || kind == "revaluation" || kind == "legal" || kind == "users"
+	return kind == "depreciation" || kind == "depreciation-annual" || kind == "revaluation" || kind == "legal" || kind == "users"
 }
 func (a app) reportCatalog(w http.ResponseWriter, r *http.Request) {
 	if !staff(w, r) {
@@ -41,6 +41,15 @@ const reportAssetData = `'asset_id',a.id,'asset',a.name,'inventory_no',a.invento
 func operationalReportSource(kind string) (string, []registerColumn) {
 	assetColumns := []registerColumn{{"inventory_no", "Inventaris", false}, {"asset", "Aset", false}, {"unit", "Unit bisnis", false}, {"category", "Kategori", false}, {"department", "Departemen", false}, {"location", "Lokasi", false}}
 	switch kind {
+	case "depreciation-annual":
+		return annualDepreciationSource, append(assetColumns,
+			registerColumn{"period", "Rentang kalkulasi", false},
+			registerColumn{"expense", "Beban sampai bulan terpilih", true},
+			registerColumn{"processed_expense", "Beban tersimpan", true},
+			registerColumn{"unsaved_expense", "Beban belum tersimpan", true},
+			registerColumn{"book_value", "Nilai buku akhir periode", true},
+			registerColumn{"status", "Status kalkulasi", false},
+		)
 	case "asset-register":
 		return `SELECT a.id,` + reportAssetMeta + `jsonb_build_object(` + reportAssetData + `'condition',a.condition,'status',a.usage_status,'acquired_on',a.acquired_on,'purchase_cost',CASE WHEN $1='admin' THEN f.purchase_cost::text END,'book_value',CASE WHEN $1='admin' THEN m.closing_value::text END) AS data` + assetRegisterFrom + ` CROSS JOIN LATERAL wbl_financial_profile(a.id,$12::date) f LEFT JOIN wbl_asset_movement($12::date) m ON m.asset_id=a.id WHERE a.archived_at IS NULL AND wbl_asset_allowed($2,a.id,'asset_read')`, append(assetColumns, registerColumn{"condition", "Kondisi", false}, registerColumn{"status", "Status", false}, registerColumn{"acquired_on", "Tanggal perolehan", false}, registerColumn{"purchase_cost", "Harga perolehan", true}, registerColumn{"book_value", "Nilai buku", true})
 	case "depreciation":
