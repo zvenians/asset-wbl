@@ -118,9 +118,10 @@ func TestDisposalRegister(t *testing.T) {
 				t.Fatal(data)
 			}
 			row := items[0].(map[string]any)
-			canRead := actor == "admin" || actor == "owner" || actor == "account"
+			canRead := actor == "admin" || actor == "account"
 			for field, value := range map[string]string{"estimated_proceeds": "250000.00", "actual_proceeds": "200000.00", "book_value": "600000.00", "proceeds": "200000.00", "disposal_cost": "5000.00"} {
-				if (canRead && row[field] != value) || (!canRead && row[field] != nil) {
+				allowed := canRead || actor == "owner" && (field == "estimated_proceeds" || field == "actual_proceeds")
+				if (allowed && row[field] != value) || (!allowed && row[field] != nil) {
 					t.Fatalf("%s exposed incorrect %s: %v", actor, field, row[field])
 				}
 			}
