@@ -261,7 +261,12 @@ func (a app) reviewReport(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if !input.Accept || incidentType != "damage" {
-		_, err = tx.Exec(r.Context(), `WITH created AS (INSERT INTO notifications(recipient_id,event_key,title,body,entity_type,entity_id) VALUES($1,$2,$3,$4,'report',$5) ON CONFLICT DO NOTHING RETURNING id) INSERT INTO email_deliveries(notification_id) SELECT id FROM created ON CONFLICT DO NOTHING`, reporterID, "report-review-"+chi.URLParam(r, "id"), "Laporan ditinjau", next, chi.URLParam(r, "id"))
+		ticket := chi.URLParam(r, "id")
+		title := "Laporan ditolak"
+		if input.Accept {
+			title = "Laporan diterima"
+		}
+		_, err = tx.Exec(r.Context(), `WITH created AS (INSERT INTO notifications(recipient_id,event_key,title,body,entity_type,entity_id) VALUES($1,$2,$3,$4,'report',$5) ON CONFLICT DO NOTHING RETURNING id) INSERT INTO email_deliveries(notification_id) SELECT id FROM created ON CONFLICT DO NOTHING`, reporterID, "report-review-"+ticket, title, "Nomor tiket "+ticket, ticket)
 		if err != nil {
 			fail(w, 500, "Notifikasi gagal")
 			return
