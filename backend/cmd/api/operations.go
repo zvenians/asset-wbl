@@ -301,7 +301,7 @@ func (a app) updateWorkOrder(w http.ResponseWriter, r *http.Request) {
 	defer tx.Rollback(r.Context())
 	var current string
 	var reportID *string
-	err = tx.QueryRow(r.Context(), `SELECT status,report_id FROM work_orders WHERE id=$1 FOR UPDATE`, chi.URLParam(r, "id")).Scan(&current, &reportID)
+	err = tx.QueryRow(r.Context(), `SELECT status,report_id FROM work_orders WHERE id=$1 AND (requested_by=$2 OR assignee_id=$2 OR wbl_maintenance_granted($2,asset_id,'approve') OR wbl_maintenance_granted($2,asset_id,'verify')) FOR UPDATE`, chi.URLParam(r, "id"), who(r).ID).Scan(&current, &reportID)
 	if err != nil {
 		fail(w, 404, "Pekerjaan tidak ditemukan")
 		return
@@ -309,17 +309,6 @@ func (a app) updateWorkOrder(w http.ResponseWriter, r *http.Request) {
 	var beforeResult []byte
 	if tx.QueryRow(r.Context(), `SELECT jsonb_build_object('status',status,'diagnosis',diagnosis,'action_taken',action_taken,'root_cause',root_cause,'test_results',test_results,'downtime_minutes',downtime_minutes,'inspection_result',inspection_result,'checklist',checklist) FROM work_orders WHERE id=$1`, chi.URLParam(r, "id")).Scan(&beforeResult) != nil {
 		fail(w, 503, "Snapshot hasil pekerjaan belum tersedia")
-		return
-	}
-	allowed := map[string][]string{"terjadwal": {"dikerjakan"}, "dikerjakan": {"menunggu_material", "verifikasi"}, "menunggu_material": {"dikerjakan"}, "verifikasi": {"selesai", "dikerjakan"}}
-	valid := false
-	for _, s := range allowed[current] {
-		if s == input.Status {
-			valid = true
-		}
-	}
-	if !valid {
-		fail(w, 409, "Transisi status tidak diizinkan")
 		return
 	}
 	var approval string
@@ -340,6 +329,17 @@ func (a app) updateWorkOrder(w http.ResponseWriter, r *http.Request) {
 		}
 	} else if assignee == nil || *assignee != who(r).ID {
 		fail(w, 403, "Hanya teknisi yang ditugaskan dapat menjalankan pekerjaan")
+		return
+	}
+	allowed := map[string][]string{"terjadwal": {"dikerjakan"}, "dikerjakan": {"menunggu_material", "verifikasi"}, "menunggu_material": {"dikerjakan"}, "verifikasi": {"selesai", "dikerjakan"}}
+	valid := false
+	for _, s := range allowed[current] {
+		if s == input.Status {
+			valid = true
+		}
+	}
+	if !valid {
+		fail(w, 409, "Transisi status tidak diizinkan")
 		return
 	}
 	if input.Status == "verifikasi" && (input.Diagnosis == "" || input.Action == "" || input.TestResults == "") {
