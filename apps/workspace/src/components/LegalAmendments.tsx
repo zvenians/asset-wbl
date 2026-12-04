@@ -38,7 +38,7 @@ function AmendmentForm({snapshot,revision,kind,people,api,id,onSaved,onReload,on
  const attributes=(name:keyof Values)=>({id:prefix+name,'aria-invalid':!!errors[name],'aria-describedby':errors[name]?prefix+name+'-error':undefined});
  const message=(name:keyof Values)=>errors[name]&&<p className="error" id={prefix+name+'-error'} role="alert">{errors[name]?.message}</p>;
  return <form className="legal-amendment-form" noValidate onSubmit={handleSubmit(save)} aria-busy={isSubmitting}>
-  <header><h3>{kind==='renewal'?'Perpanjang legalitas':'Ubah data legalitas'}</h3><p>Revisi {revision}. Setiap perubahan menyimpan nilai sebelumnya beserta alasan dan pelakunya.</p></header>
+  <header><h3>{kind==='renewal'?'Perpanjang legalitas':'Ubah data legalitas'}</h3><p>Revisi {revision}</p></header>
   <fieldset disabled={isSubmitting}><legend>Penanggung jawab dan pengurusan</legend><div className="legal-amendment-grid">
    <Field invalid={!!errors.responsible}><FieldLabel htmlFor={prefix+'responsible'}>PIC internal aktif</FieldLabel><Controller control={control} name="responsible" render={({field})=><Combobox items={people} value={people.find(person=>person.id===field.value)||null} itemToStringLabel={person=>person.name} itemToStringValue={person=>person.id} onValueChange={person=>field.onChange(person?.id||'')} disabled={isSubmitting}><ComboboxInput {...attributes('responsible')} onBlur={field.onBlur} ref={field.ref} placeholder="Cari penanggung jawab"/><ComboboxPopup><ComboboxEmpty>Tidak ada PIC aktif yang cocok.</ComboboxEmpty><ComboboxList>{(person:Person)=><ComboboxItem key={person.id} value={person}>{person.name}</ComboboxItem>}</ComboboxList></ComboboxPopup></Combobox>}/>{message('responsible')}</Field>
    {([['agency','Instansi terkait','text'],['reference','Nomor dokumen','text'],['deadline','Batas pengurusan','date']] as const).map(([name,label,type])=><Field key={name} invalid={!!errors[name]}><FieldLabel htmlFor={prefix+name}>{label}</FieldLabel><Input nativeInput type={type} maxLength={type==='text'?240:undefined} {...register(name)} {...attributes(name)}/>{message(name)}</Field>)}
@@ -50,7 +50,7 @@ function AmendmentForm({snapshot,revision,kind,people,api,id,onSaved,onReload,on
    <Field invalid={!!errors.notes}><FieldLabel htmlFor={prefix+'notes'}>Catatan berkas</FieldLabel><Textarea rows={3} maxLength={8000} {...register('notes')} {...attributes('notes')}/>{message('notes')}</Field>
    <Field invalid={!!errors.reason}><FieldLabel htmlFor={prefix+'reason'}>Alasan {kind==='renewal'?'perpanjangan':'perubahan'} (wajib)</FieldLabel><Textarea rows={3} maxLength={4000} {...register('reason')} {...attributes('reason')}/>{message('reason')}</Field>
   </fieldset>
-  <p>Dokumen asli dan versi sebelumnya tetap tersedia. Unggah bukti terbaru melalui bagian dokumen pendukung setelah menyimpan.</p>
+  <p>Setelah menyimpan, unggah bukti terbaru di Dokumen pendukung.</p>
   {error&&<div role="alert"><p className="error">{error}</p><Button type="button" variant="outline" disabled={isSubmitting} onClick={()=>guard.run(onReload)}>Muat ulang data berkas</Button><p>Salin perubahan yang diperlukan sebelum memuat ulang.</p></div>}
   <footer className="row-actions"><Button type="button" variant="outline" disabled={isSubmitting} onClick={()=>guard.run(onCancel)}>Batal</Button><Button type="submit" disabled={!isDirty||isSubmitting} loading={isSubmitting}>Simpan {kind==='renewal'?'perpanjangan':'perubahan'}</Button></footer>
  </form>

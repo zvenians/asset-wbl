@@ -65,7 +65,15 @@ with sync_playwright() as pw:
                     exact=True,
                 ).first
             ).to_be_visible()
-            print(name, "mobile" if mobile else "desktop", "login passed", flush=True)
+            if portal:
+                expect(page.get_by_text("Ceritakan masalahnya.", exact=False)).to_have_count(0)
+                expect(page.get_by_text("Nomor aset boleh dikosongkan.", exact=False)).to_be_visible()
+            else:
+                expect(page.get_by_text("Data demo Balikpapan Superblock", exact=True)).to_have_count(0)
+                expect(page.locator(".metric-assets")).to_contain_text("Aset aktif")
+                expect(page.locator(".metric-assets")).not_to_contain_text("Saldo aktif saat ini")
+                expect(page.get_by_role("button", name="Tambah aset", exact=True)).to_be_visible()
+            print(name, "mobile" if mobile else "desktop", "login and concise UI passed", flush=True)
             if not mobile and not portal:
                 chart = page.locator(".activity-analysis")
                 expect(chart.locator(".activity-plot button").first).to_be_visible()
@@ -242,7 +250,12 @@ with sync_playwright() as pw:
                 page.get_by_role("button", name="Ubah data", exact=True).click()
                 expect(page).to_have_url(re.compile(r"/assets/[^/]+/edit$"))
                 page.reload()
-                page.get_by_label("Nomor seri", exact=True).fill("SIM-EDIT-ROUTE")
+                # Wait for the edit form's master data after the direct-route reload.
+                expect(page.get_by_label("Kategori", exact=True)).to_be_enabled()
+                serial = page.get_by_label("Nomor seri", exact=True)
+                serial.fill("")
+                serial.press_sequentially("SIM-EDIT-ROUTE")
+                expect(page.get_by_role("button", name="Simpan perubahan", exact=True)).to_be_enabled()
                 with page.expect_response(lambda r: r.request.method == "PUT" and "/api/v1/assets/" in r.url) as updated:
                     page.get_by_role("button", name="Simpan perubahan", exact=True).click()
                 assert updated.value.ok, updated.value.text()

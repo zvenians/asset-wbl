@@ -140,7 +140,7 @@ export function MovementPanel({api,units}:{api:Api;units:Option[]}){
     <div><span>Nilai buku akhir bulan</span><strong>{rupiah(data.closing_value)}</strong></div>
     <div><span>Selisih revaluasi bulan ini</span><strong>{rupiah(data.revaluation_delta)}</strong></div>
    </div>
-   {data.incomplete>0&&<p className="accounting-hint">{data.incomplete.toLocaleString('id-ID')} aset tanpa profil lengkap dihitung dalam jumlah aset. Nilai keuangannya belum masuk total.</p>}
+   {data.incomplete>0&&<p className="accounting-hint">Nilai {data.incomplete.toLocaleString('id-ID')} aset belum masuk total karena profilnya belum lengkap.</p>}
    <div className="table-scroll depreciation-scroll" role="region" tabIndex={0} aria-label="Tabel penyusutan bulanan"><table><thead><tr>
     <th scope="col">Aset</th><th>Unit bisnis</th><th>Kategori</th><th>Mulai dihitung</th><th>Umur (bulan)</th>
     <th>Harga perolehan</th><th>Dasar hitung</th><th>Beban periode ini</th><th>Akumulasi</th><th>Revaluasi</th><th>Nilai buku akhir</th>
@@ -196,7 +196,7 @@ export function RevaluationPanel({api}:{api:Api}){
  }
  return <section className="asset-accounting">
   <form className="revaluation-form" onSubmit={save}>
-   <div><h2>Buat usulan revaluasi</h2><p>Isi dari laporan KJPP. Usulan baru mengubah nilai setelah Anda menerapkannya.</p></div>
+   <div><h2>Buat usulan revaluasi</h2><p>Gunakan laporan KJPP. Nilai aset berubah setelah usulan diterapkan.</p></div>
    <label>Cari aset<input value={search} onChange={e=>{setSearch(e.target.value);setSelected(null);setMatches([])}} placeholder="Nomor inventaris atau nama aset"/></label>
    {matches.length>0&&<div className="revaluation-matches">{matches.map(asset=><button type="button" key={asset.id} onClick={()=>{setSelected(asset);setSearch(asset.inventory_no+' · '+asset.name)}}>
     {asset.inventory_no} · {asset.name}</button>)}</div>}

@@ -171,7 +171,7 @@ export function LocationMetadataForm({api, units, locations, onSaved, editingId}
   }
 
   return <form className="location-metadata-form" onSubmit={handleSubmit(save)} noValidate aria-label={savedID ? 'Edit metadata lokasi' : 'Tambah lokasi'}>
-    <header><h2>{savedID ? 'Edit lokasi' : 'Tambah lokasi'}</h2><p>Susun bangunan, lantai, ruang, atau area sesuai hierarki unit bisnis.</p>
+    <header><h2>{savedID ? 'Edit lokasi' : 'Tambah lokasi'}</h2>
       {editingId && <Button type="button" variant="outline" disabled={loading || isSubmitting} onClick={() => navigation.run(() => setRevision(value => value + 1))}>Muat ulang metadata tersimpan</Button>}
     </header>
     {loading && <p role="status">Memuat metadata dan pilihan departemen…</p>}
@@ -185,12 +185,12 @@ export function LocationMetadataForm({api, units, locations, onSaved, editingId}
         {combo('parent_id', 'Lokasi induk', parentOptions, true)}
         {combo('department_id', 'Departemen', departments.filter(item => !item.unit_id || item.unit_id === unitID), true)}
       </div>
-      <p>Tanpa induk berarti lokasi tingkat teratas. Jenis lokasi tidak membatasi jumlah tingkat hierarki.</p>
+      <p>Kosongkan induk untuk lokasi tingkat teratas.</p>
       {text('address', 'Alamat', 2000, true)}{text('notes', 'Catatan lokasi', 4000, true)}
     </fieldset>
     <fieldset disabled={loading || loadFailed || isSubmitting}>
       <legend>Koordinat WGS84</legend>
-      <p>Isi hanya titik dan rincian pengukuran yang tersedia. Kosongkan kedua koordinat jika belum diketahui. Tanggal pengukuran menggunakan zona waktu perangkat.</p>
+      <p>Kosongkan kedua koordinat jika belum diketahui. Waktu pengukuran mengikuti perangkat.</p>
       <div className="location-metadata-grid">
         {text('latitude', 'Latitude (−90 sampai 90)')}{text('longitude', 'Longitude (−180 sampai 180)')}
         {text('source', 'Sumber koordinat', 120)}{text('accuracy', 'Akurasi pengukuran (meter)')}
