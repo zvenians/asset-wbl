@@ -20,6 +20,7 @@ function fitLocations(map:maplibregl.Map, locations:Location[]){
 export default function AssetMap({api,mode}:{api:(path:string,options?:RequestInit)=>Promise<any>;mode:'map'|'list'}){
  const[locations,setLocations]=useState<Location[]>([]),[selected,setSelected]=useState(''),[query,setQuery]=useState(''),[unit,setUnit]=useState(''),[error,setError]=useState(''),[mapError,setMapError]=useState(''),[busy,setBusy]=useState(false),[loading,setLoading]=useState(true),[revision,setRevision]=useState(0);
  const[mapReady,setMapReady]=useState(false);
+ const canvasReady=useRef(false);
  const[latitude,setLatitude]=useState(''),[longitude,setLongitude]=useState(''),[source,setSource]=useState('manual'),[reason,setReason]=useState(''),[accuracy,setAccuracy]=useState(''),[message,setMessage]=useState('');
  const container=useRef<HTMLDivElement>(null),map=useRef<maplibregl.Map|null>(null),marker=useRef<maplibregl.Marker|null>(null),popup=useRef<maplibregl.Popup|null>(null);
  const visible=locations.filter(location=>(!unit||location.unit===unit)&&(!query||(location.name+' '+location.unit).toLowerCase().includes(query.toLowerCase())));
@@ -34,7 +35,7 @@ export default function AssetMap({api,mode}:{api:(path:string,options?:RequestIn
   try{instance=new maplibregl.Map({container:container.current,style:import.meta.env.VITE_WBL_MAP_STYLE_URL||emptyStyle,center:[0,0],zoom:1,cooperativeGestures:true,attributionControl:{compact:true}});map.current=instance;
    instance.addControl(new maplibregl.NavigationControl(),'top-right');instance.addControl(new maplibregl.FullscreenControl(),'top-right');
    let loaded=false,fallbackUsed=false;
-   instance.once('load',()=>{loaded=true;setMapReady(true)});
+   instance.once('load',()=>{loaded=true});
    instance.on('error',()=>{
     setMapError('Peta dasar belum bisa dimuat. Data koordinat tetap tersedia di daftar.');
     if(!loaded&&!fallbackUsed&&import.meta.env.VITE_WBL_MAP_STYLE_URL){
@@ -43,20 +44,37 @@ export default function AssetMap({api,mode}:{api:(path:string,options?:RequestIn
     }
    });
    instance.on('click',event=>{
+    if(!canvasReady.current)return;
     const layers=['wbl-location-points','wbl-location-clusters'].filter(layer=>instance.getLayer(layer));
     if(layers.length&&instance.queryRenderedFeatures(event.point,{layers}).length)return;
     setLatitude(event.lngLat.lat.toFixed(7));setLongitude(event.lngLat.lng.toFixed(7));
     setSource('map_picker');setMessage('Titik formulir berubah. Simpan untuk memperbarui lokasi.');
    });
   }catch{setMapError('WebGL tidak tersedia. Gunakan input koordinat dan daftar lokasi.');return}
-  return()=>{popup.current?.remove();popup.current=null;marker.current?.remove();marker.current=null;instance.remove();map.current=null};
+  return()=>{canvasReady.current=false;popup.current?.remove();popup.current=null;marker.current?.remove();marker.current=null;instance.remove();map.current=null};
  },[mode]);
  useEffect(()=>{
   const instance=map.current;if(!instance)return;
+  let active=true;
+  canvasReady.current=false;
+  setMapReady(false);
+  const ready=()=>{if(active){canvasReady.current=true;setMapReady(true)}};
+  const waitForPaint=()=>{
+   if(!active)return;
+   fitLocations(instance,visible);
+   instance.once('idle',ready);
+   instance.triggerRepaint();
+  };
   const update=()=>{
    const points={type:'FeatureCollection' as const,features:visible.filter(location=>location.latitude!==null&&location.longitude!==null).map(location=>({type:'Feature' as const,properties:{id:location.id,name:location.name,count:location.asset_count},geometry:{type:'Point' as const,coordinates:[Number(location.longitude),Number(location.latitude)]}}))};
    const existing=instance.getSource('wbl-locations') as maplibregl.GeoJSONSource|undefined;
-   if(existing){existing.setData(points);popup.current?.remove();fitLocations(instance,visible);return}
+   if(existing){
+    popup.current?.remove();
+    void existing.setData(points).then(waitForPaint).catch(()=>{
+     if(active)setMapError('Titik peta belum dapat dimuat. Koordinat tetap tersedia di daftar.');
+    });
+    return;
+   }
    instance.addSource('wbl-locations',{type:'geojson',data:points,cluster:true,clusterMaxZoom:14,clusterRadius:45});
    instance.addLayer({id:'wbl-location-clusters',type:'circle',source:'wbl-locations',filter:['has','point_count'],paint:{'circle-color':'#3659d9','circle-radius':20,'circle-opacity':0.75}});
    instance.addLayer({id:'wbl-location-points',type:'circle',source:'wbl-locations',filter:['!',['has','point_count']],paint:{'circle-color':'#3659d9','circle-radius':7,'circle-stroke-color':'#ffffff','circle-stroke-width':2}});
@@ -74,10 +92,10 @@ export default function AssetMap({api,mode}:{api:(path:string,options?:RequestIn
     popup.current=new maplibregl.Popup({offset:14}).setLngLat(event.lngLat).setDOMContent(content).addTo(instance);
    });
    instance.on('click','wbl-location-clusters',async event=>{const feature=event.features?.[0];if(!feature||feature.geometry.type!=='Point')return;const zoom=await (instance.getSource('wbl-locations') as maplibregl.GeoJSONSource).getClusterExpansionZoom(Number(feature.properties?.cluster_id));instance.easeTo({center:feature.geometry.coordinates as [number,number],zoom})});
-   fitLocations(instance,visible);
+   waitForPaint();
   };
   if(instance.getSource('wbl-locations')||instance.isStyleLoaded())update();else instance.once('load',update);
-  return()=>{instance.off('load',update)};
+  return()=>{active=false;instance.off('load',update);instance.off('idle',ready)};
  },[mode,locations,query,unit]);
  useEffect(()=>{const instance=map.current;if(!instance)return;marker.current?.remove();marker.current=null;if(latitude===''||longitude==='')return;const lat=Number(latitude),lng=Number(longitude);if(!Number.isFinite(lat)||!Number.isFinite(lng)||Math.abs(lat)>90||Math.abs(lng)>180)return;
   if(current?.latitude!=null&&current.longitude!=null&&lat===Number(current.latitude)&&lng===Number(current.longitude))return;
