@@ -357,6 +357,7 @@ func NewHandler(db *pgxpool.Pool) http.Handler {
 		}
 		respond(w, http.StatusOK, map[string]string{"status": "ok"})
 	})
+	registerAPIDocs(r)
 	r.Post("/api/v1/auth/login", a.login)
 	r.Group(func(r chi.Router) {
 		r.Use(a.auth)
