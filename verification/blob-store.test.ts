@@ -18,7 +18,7 @@ test('private bridge rejects unauthenticated and cross-namespace operations', as
   try {
     assert.equal((await call('POST', '')).code, 401)
     assert.equal((await call('POST', 'Bearer incorrect')).code, 401)
-    for (const path of ['wbl-demo/photo.png', 'wbl-preview-enterprise/../wbl-demo/photo.png', 'wbl-preview-enterprise/']) {
+    for (const path of ['wbl-demo/photo.png', 'wbl-preview-enterprise/../wbl-demo/photo.png', 'wbl-preview-enterprise/', 'wbl-preview-enterprise/.', 'wbl-preview-enterprise/..']) {
       assert.equal((await call('POST', 'Bearer isolated-test-only', path, {})).code, 400)
     }
     assert.equal((await call('DELETE', 'Bearer isolated-test-only', '', { url: 'https://store.private.blob.vercel-storage.com/wbl-demo/photo.png' })).code, 403)

@@ -44,7 +44,7 @@ export default async function handler(request: FunctionRequest, response: Server
     send(response, 503, JSON.stringify({ error: 'Invalid storage namespace' }))
     return
   }
-  const ownedPath = (pathname: string): boolean => pathname.startsWith(prefix + '/') && /^[a-zA-Z0-9._-]+$/.test(pathname.slice(prefix.length + 1))
+  const ownedPath = (pathname: string): boolean => pathname.startsWith(prefix + '/') && /^[a-zA-Z0-9][a-zA-Z0-9._-]*$/.test(pathname.slice(prefix.length + 1))
 
   if (request.method === 'POST') {
     const pathname = firstHeader(request, 'x-blob-path')
