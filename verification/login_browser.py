@@ -251,7 +251,7 @@ with sync_playwright() as pw:
                 expect(page).to_have_url(re.compile(r"/assets/[^/]+/edit$"))
                 page.reload()
                 # Wait for the edit form's master data after the direct-route reload.
-                expect(page.get_by_label("Kategori", exact=True)).to_be_enabled()
+                expect(page.get_by_role("combobox", name="Kategori", exact=True)).to_be_enabled()
                 serial = page.get_by_label("Nomor seri", exact=True)
                 serial.fill("")
                 serial.press_sequentially("SIM-EDIT-ROUTE")
