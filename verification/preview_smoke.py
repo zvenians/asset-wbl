@@ -151,6 +151,7 @@ with sync_playwright() as pw:
     history.get_by_role("button", name="Lihat foto", exact=True).click()
     expect(reporter.get_by_alt_text("Foto kerusakan yang dilampirkan", exact=True)).to_be_visible()
     reporter.screenshot(path=output / "reporter-photo-after-refresh.png", animations="disabled")
+    reporter.get_by_role("button", name="Tutup foto", exact=True).click()
     results["checks"].append("Vue reporting submission with private photo after refresh")
     reporter_rows = api["reporter"].get("reports").json()
     report_id = next(row["id"] for row in reporter_rows if number in row["description"])
@@ -188,6 +189,28 @@ with sync_playwright() as pw:
     costs = api["admin"].get("assets/" + assets[2] + "/maintenance").json()
     assert Decimal(costs["all_time"]) == Decimal("15000"), costs
     results["checks"].append("preventive and corrective approval through verification; verified costs separate from asset values")
+    annual_params = {"period": "2026-02", "id": assets[2]}
+    annual = api["admin"].get("registers/depreciation-annual", params=annual_params)
+    assert annual.ok, annual.text()
+    annual_row = annual.json()["items"][0]
+    assert Decimal(annual_row["expense"]) == Decimal("100000")
+    assert Decimal(annual_row["book_value"]) == Decimal("1100000")
+    assert api["staff"].get("registers/depreciation-annual", params=annual_params).status == 403
+    for kind, magic in (("xlsx", b"PK"), ("pdf", b"%PDF")):
+        export = api["admin"].get("registers/depreciation-annual", params={**annual_params, "format": kind})
+        assert export.ok and export.body().startswith(magic), export.status
+    results["checks"].append("annual depreciation totals, close balance, export and staff restriction")
+    notices = reporter.get_by_role("region", name="Notifikasi saya", exact=True)
+    notices.get_by_role("button", name="Notifikasi", exact=False).click()
+    matching = notices.get_by_role("listitem").filter(has_text="SIMULASI corrective " + number)
+    notice = matching.first
+    expect(notice).to_be_visible()
+    notice.get_by_role("button", name="Tandai dibaca", exact=True).click()
+    expect(notice.get_by_text("Dibaca", exact=True)).to_be_visible()
+    reporter.reload()
+    notices.get_by_role("button", name="Notifikasi", exact=False).click()
+    expect(notice.get_by_text("Dibaca", exact=True)).to_be_visible()
+    results["checks"].append("reporter reads a corrective notice and read state survives refresh")
     browser.close()
 output.joinpath("results.json").write_text(json.dumps(results, indent=2))
 print("Preview smoke checks passed; broader acceptance criteria remain separate.", flush=True)
