@@ -228,6 +228,16 @@ function App(){
  },[detail?.id]);
  const[locationNodes,setLocationNodes]=useState<LocationNode[]>([]),[selectedLocation,setSelectedLocation]=useState('');
  const sessionLoad=useRef(0);
+ const menuTrigger=useRef<HTMLButtonElement>(null);
+ const sidebar=useRef<HTMLElement>(null);
+ const [compactNav,setCompactNav]=useState(()=>window.matchMedia('(max-width:620px)').matches);
+ useEffect(()=>{
+  const screen=window.matchMedia('(max-width:620px)');
+  const update=()=>{setCompactNav(screen.matches);if(!screen.matches)setMobileMenu(false)};
+  screen.addEventListener('change',update);
+  return ()=>screen.removeEventListener('change',update);
+ },[]);
+
  const[documentBusy,setDocumentBusy]=useState(false);
  const[commandOpen,setCommandOpen]=useState(false),[commandQuery,setCommandQuery]=useState(''),[mobileMenu,setMobileMenu]=useState(false);
  const [closedGroups,setClosedGroups]=useState<string[]>([]);
@@ -303,6 +313,12 @@ function App(){
  }
  function logout(){navigation.run(()=>void logoutConfirmed())}
  async function logoutConfirmed(){try{await api('/auth/logout',{method:'POST'})}catch{}finally{clearSession()}}
+ useEffect(()=>{
+  if(!mobileMenu||!compactNav)return;
+  const trigger=menuTrigger.current;
+  sidebar.current?.querySelector<HTMLButtonElement>('button[aria-current="page"], nav button')?.focus();
+  return ()=>{if(trigger?.isConnected)trigger.focus()};
+ },[mobileMenu,compactNav]);
  function navigate(next:string,unit=''){navigation.run(()=>{if(window.location.pathname!=='/')applyAssetPath('/');if(next!=='Disposal'){setIncidentStart(null);setDisposalStart(null)}setPage(next);setQuery('');setAssetFilters(emptyInventoryFilters);setAssetSize(25);setUnitFilter(unit);setAssetPageNumber(1);setDetail(null);setError('');setMobileMenu(false)})}
 
  async function loadDepreciation(){try{const [p,pol]=await Promise.all([api('/depreciation/periods'),api('/depreciation/policies')]);setPeriods(p);setPolicies(pol)}catch(e){setError((e as Error).message)}}
@@ -362,18 +378,18 @@ function App(){
  const filtered=assets.filter(a=>page==='Kendaraan'?a.kind==='vehicle':page==='Tanah dan bangunan'?['land','building'].includes(a.kind):true);
  return <div className={'shell '+(collapsed?'collapsed ':'')+(mobileMenu?'mobile-open':'')}>
   {mobileMenu&&<button className="mobile-scrim" aria-label="Tutup navigasi" onClick={()=>setMobileMenu(false)}/>}
-  <aside className="sidebar">
+  <aside id="workspace-navigation" ref={sidebar} className="sidebar" inert={compactNav&&!mobileMenu} aria-label="Menu workspace">
    <div className="brand"><img src={wblLogo} alt="PT Wulandari Bangun Laksana" /><button className="rail-toggle" title={collapsed?'Tampilkan nama menu':'Sembunyikan nama menu'} aria-label={collapsed?'Perluas navigasi':'Ringkas navigasi'} onClick={()=>setCollapsed(!collapsed)}>{collapsed?<PanelLeftOpen size={19}/>:<PanelLeftClose size={19}/>}</button></div>
     <nav aria-label="Navigasi utama">{[...new Set(visibleNav.map(item=>item[2]))].map(group=><div key={group} className="navigation-group">
       <button type="button" className="nav-group-toggle" aria-label={'Grup '+group} aria-expanded={collapsed||!closedGroups.includes(group)}
        onClick={()=>setClosedGroups(old=>old.includes(group)?old.filter(value=>value!==group):[...old,group])}>{group}<ChevronRight size={14}/></button>
       {(collapsed||!closedGroups.includes(group))&&visibleNav.filter(item=>item[2]===group).map(([label,Icon])=><button key={label} title={label} aria-label={label} className={page===label?'active':''} aria-current={page===label?'page':undefined} onClick={()=>navigate(label)}>
        <AnimateIcon animateOnHover="path"><Icon size={21} strokeWidth={1.8}/></AnimateIcon><span>{label}</span></button>)}</div>)}</nav>
-   <div className="sidebar-bottom"><Popover><PopoverTrigger className="profile" aria-label="Menu profil"><Avatar><AvatarFallback>{role==='admin'?'AD':'AS'}</AvatarFallback></Avatar><span><strong>{role==='admin'?'Administrator':'Staf aset'}</strong><small>Akun demo</small></span></PopoverTrigger>
+   <div className="sidebar-bottom"><Popover><PopoverTrigger className="profile" aria-label="Menu profil"><Avatar><AvatarFallback>{role==='admin'?'AD':'AS'}</AvatarFallback></Avatar><span><strong>{role==='admin'?'Administrator':'Staf aset'}</strong></span></PopoverTrigger>
      <PopoverPopup side="top"><button type="button" onClick={logout}><LogOut size={18}/> Keluar</button></PopoverPopup></Popover></div>
   </aside>
-  <main className="main">
-   <header className="topbar"><div className="topbar-left"><button className="mobile-menu" aria-label="Buka navigasi" aria-expanded={mobileMenu} onClick={()=>setMobileMenu(true)}><Menu size={22}/></button><span className="breadcrumb">{visibleNav.find(item=>item[0]===page)?.[2]} / <strong>{page}</strong></span></div><div className="topbar-right"><button className="global-search" aria-label="Cari aset atau halaman" onClick={()=>setCommandOpen(true)}><Search size={18}/><span>Cari aset atau halaman</span><kbd>⌘ K</kbd></button><button className="icon-button" aria-label="Notifikasi" title="Notifikasi" onClick={()=>navigate('Notifikasi')}><Bell size={20}/>{notices.some(n=>!n.read_at)&&<i/>}</button></div></header>
+  <main className="main" inert={compactNav&&mobileMenu}>
+   <header className="topbar"><div className="topbar-left"><button ref={menuTrigger} aria-controls="workspace-navigation" className="mobile-menu" aria-label="Buka navigasi" aria-expanded={mobileMenu} onClick={()=>setMobileMenu(true)}><Menu size={22}/></button><nav className="breadcrumb" aria-label="Jejak navigasi"><span>{visibleNav.find(item=>item[0]===page)?.[2]}</span><ChevronRight size={14} aria-hidden="true"/>{assetRoute?<><button onClick={()=>navigation.run(()=>applyAssetPath('/'))}>{page}</button><ChevronRight size={14} aria-hidden="true"/><strong aria-current="page">{assetRoute[2]?'Ubah aset':'Detail aset'}</strong></>:<strong aria-current="page">{page}</strong>}</nav></div><div className="topbar-right"><button className="global-search" aria-label="Cari aset atau halaman" onClick={()=>setCommandOpen(true)}><Search size={18}/><span>Cari aset atau halaman</span><kbd>{/Mac|iPhone|iPad/.test(navigator.platform)?'⌘ K':'Ctrl K'}</kbd></button><button className="icon-button" aria-label="Notifikasi" title="Notifikasi" onClick={()=>navigate('Notifikasi')}><Bell size={20}/>{notices.some(n=>!n.read_at)&&<i/>}</button></div></header>
    <React.Suspense fallback={<p role="status">Memuat halaman…</p>}><section className="content"><div className="heading"><div><h1>{page==='Dashboard'?'Ringkasan aset':page}</h1></div>{assetPage&&<button className="primary" onClick={()=>setOpen(true)}><Plus size={18}/> Tambah aset</button>}</div>{error&&<p className="error" role="alert">{error}</p>}
  {page==='Dashboard'&&<Dashboard unitsMaster={units} categories={categories} locations={locations} go={navigate} role={role}/>}
  {page==='Pusat laporan'&&<ReportingCenter api={api} download={evidenceFile} locations={locations} onAsset={id=>goAssetPath('/assets/'+id)}/>}
