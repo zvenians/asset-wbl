@@ -160,6 +160,7 @@ jobs:
           python verification/login_browser.py
           python verification/reporting_upload_browser.py
           python verification/disposal_browser.py
+          python verification/document_browser.py
           python verification/operations_browser.py
           if [ "$WBL_TEST_BROWSER" = chromium ]; then
             python verification/map_browser.py

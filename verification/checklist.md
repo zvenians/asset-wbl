@@ -981,3 +981,9 @@ Gate 6 — Delivery:
 Validated commits, PR status, migration status, and actual deployment status are documented.
 Do not mark a gate completed if material acceptance criteria are missing.
 Do not silently skip gates.
+
+
+### Maintenance kendaraan dan arsip dokumen
+
+- Migrasi 00056 dan pengujian PostgreSQL lokal memeriksa ambang 999, 1.000, dan 3.100 km, termasuk putaran worker berulang pada odometer yang sama. Jadwal kilometer menghasilkan pengajuan pekerjaan untuk persetujuan.
+- Uji interaksi arsip menggunakan respons API simulasi untuk memeriksa pemilihan beberapa file, pembatalan, dan kegagalan parsial. Otorisasi dan penyimpanan berkas dicakup terpisah oleh pengujian integrasi backend.
