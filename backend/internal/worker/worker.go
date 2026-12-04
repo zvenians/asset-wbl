@@ -2,6 +2,7 @@ package worker
 
 import (
 	"context"
+	"fmt"
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -35,16 +36,18 @@ func Run(ctx context.Context, db *pgxpool.Pool) (runErr error) {
 		return err
 	}
 	defer tx.Rollback(ctx)
-	rows, err := tx.Query(ctx, `SELECT p.id,p.asset_id,p.next_due,p.interval_days,p.checklist,p.title,p.requested_by
+	rows, err := tx.Query(ctx, `SELECT p.id,p.asset_id,CASE WHEN p.interval_km IS NULL THEN p.next_due ELSE (now() AT TIME ZONE 'Asia/Makassar')::date END,coalesce(p.interval_days,0),p.next_due_km,p.checklist,p.title,p.requested_by
 	FROM maintenance_plans p JOIN assets a ON a.id=p.asset_id
-	WHERE p.active AND a.archived_at IS NULL AND p.next_due<=(now() AT TIME ZONE 'Asia/Makassar')::date
-	AND p.interval_days IS NOT NULL FOR UPDATE OF p SKIP LOCKED`)
+	LEFT JOIN vehicles v ON v.asset_id=a.id
+ WHERE p.active AND a.archived_at IS NULL AND ((p.interval_days IS NOT NULL AND p.next_due<=(now() AT TIME ZONE 'Asia/Makassar')::date
+	) OR v.odometer_km>=p.next_due_km) FOR UPDATE OF p SKIP LOCKED`)
 	if err != nil {
 		return err
 	}
 	type plan struct {
 		id, asset string
 		due       time.Time
+		distance  *int64
 		days      int
 		checklist []byte
 		title     string
@@ -53,7 +56,7 @@ func Run(ctx context.Context, db *pgxpool.Pool) (runErr error) {
 	plans := []plan{}
 	for rows.Next() {
 		var p plan
-		if err := rows.Scan(&p.id, &p.asset, &p.due, &p.days, &p.checklist, &p.title, &p.owner); err != nil {
+		if err := rows.Scan(&p.id, &p.asset, &p.due, &p.days, &p.distance, &p.checklist, &p.title, &p.owner); err != nil {
 			rows.Close()
 			return err
 		}
@@ -65,6 +68,9 @@ func Run(ctx context.Context, db *pgxpool.Pool) (runErr error) {
 	}
 	for _, p := range plans {
 		key := p.id + ":" + p.due.Format("2006-01-02")
+		if p.distance != nil {
+			key = fmt.Sprintf("%s:km:%d", p.id, *p.distance)
+		}
 		if _, err = tx.Exec(ctx, `INSERT INTO work_orders(asset_id,plan_id,occurrence_key,status,due_on,checklist,title,requested_by,scope,description,priority,vendor) SELECT $1,$2,$3,'menunggu_persetujuan',$4,$5,$6,$7,coalesce(request_template->'scope','{}'::jsonb),coalesce(request_template->>'description',''),coalesce(request_template->>'priority','normal'),coalesce(request_template->>'vendor','') FROM maintenance_plans WHERE id=$2 ON CONFLICT(occurrence_key) DO NOTHING`, p.asset, p.id, key, p.due, p.checklist, p.title, p.owner); err != nil {
 			return err
 		}
@@ -75,7 +81,7 @@ func Run(ctx context.Context, db *pgxpool.Pool) (runErr error) {
  ON CONFLICT(recipient_id,event_key) DO NOTHING RETURNING id) INSERT INTO email_deliveries(notification_id) SELECT id FROM created ON CONFLICT DO NOTHING`, "preventive:"+key, p.asset, p.due.Format("2006-01-02"), p.id); err != nil {
 			return err
 		}
-		if _, err = tx.Exec(ctx, `UPDATE maintenance_plans SET next_due=next_due+$2::integer WHERE id=$1`, p.id, p.days); err != nil {
+		if _, err = tx.Exec(ctx, `UPDATE maintenance_plans SET next_due=next_due+$2::integer,next_due_km=CASE WHEN interval_km IS NOT NULL THEN next_due_km+interval_km*(1+((SELECT odometer_km FROM vehicles WHERE asset_id=maintenance_plans.asset_id)-next_due_km)/interval_km) END WHERE id=$1`, p.id, p.days); err != nil {
 			return err
 		}
 	}

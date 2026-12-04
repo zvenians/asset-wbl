@@ -110,7 +110,7 @@ func (a app) dashboard(w http.ResponseWriter, r *http.Request) {
  'verification_done',(SELECT count(i.result) FROM verification_items i JOIN verification_sessions vs ON vs.id=i.session_id JOIN scope s ON s.id=i.asset_id WHERE vs.status<>'closed' AND ($8='admin' OR wbl_verification_assigned($12,vs.id))),
  'open_work_orders',(SELECT count(*) FROM work_orders w JOIN active s ON s.id=w.asset_id WHERE w.status NOT IN ('selesai','ditolak','dibatalkan') AND ($8='admin' OR w.requested_by=$12 OR w.assignee_id=$12 OR wbl_maintenance_granted($12,w.asset_id,'approve') OR wbl_maintenance_granted($12,w.asset_id,'verify'))),
  'open_reports',(SELECT count(*) FROM damage_reports d WHERE status='baru' AND (($8='admin' AND NOT $9) OR EXISTS(SELECT 1 FROM scope s WHERE s.id=d.asset_id) OR d.reporter_id=$12)),
- 'due_plans',(SELECT count(*) FROM maintenance_plans p JOIN active s ON s.id=p.asset_id WHERE p.active AND p.next_due<=(now() AT TIME ZONE 'Asia/Makassar')::date+30),
+ 'due_plans',(SELECT count(*) FROM maintenance_plans p JOIN active s ON s.id=p.asset_id WHERE p.active AND p.interval_km IS NULL AND p.next_due<=(now() AT TIME ZONE 'Asia/Makassar')::date+30),
  'due_vehicles',(SELECT count(*) FROM vehicles v JOIN active s ON s.id=v.asset_id WHERE least(v.annual_due,v.five_year_due)<=(now() AT TIME ZONE 'Asia/Makassar')::date+30),
  'due_documents',(SELECT count(*) FROM documents d WHERE (d.sensitivity='internal' OR $8='admin') AND wbl_document_allowed($12,d.id,'asset_read') AND expires_on<=(now() AT TIME ZONE 'Asia/Makassar')::date+30
  AND (NOT $9 OR EXISTS(SELECT 1 FROM asset_documents ad JOIN scope s ON s.id=ad.asset_id WHERE ad.document_id=d.id))),

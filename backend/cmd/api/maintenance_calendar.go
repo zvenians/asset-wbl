@@ -20,7 +20,7 @@ func (a app) maintenanceCalendar(w http.ResponseWriter,r *http.Request){
  UNION ALL
  SELECT 'plan:'||p.id,p.title||' · '||a.inventory_no,p.next_due,'preventive','rencana',b.name,'Belum ditugaskan'
  FROM maintenance_plans p JOIN assets a ON a.id=p.asset_id JOIN business_units b ON b.id=a.unit_id
- WHERE p.active AND a.archived_at IS NULL AND p.next_due>=$2::date AND p.next_due<$3::date AND ($4='' OR a.unit_id::text=$4)
+ WHERE p.active AND p.interval_km IS NULL AND a.archived_at IS NULL AND p.next_due>=$2::date AND p.next_due<$3::date AND ($4='' OR a.unit_id::text=$4)
  AND ($5='' OR $5='rencana') AND $6='' AND (wbl_maintenance_granted($1,a.id,'approve') OR wbl_maintenance_granted($1,a.id,'verify'))
  ) SELECT coalesce(json_agg(json_build_object('id',id,'title',title,'start',day,'allDay',true,'extendedProps',json_build_object('kind',kind,'status',status,'unit',unit,'technician',technician)) ORDER BY day,id),'[]'::json) FROM events WHERE $7='' OR kind=$7`,who(r).ID,from,to,q.Get("unit"),q.Get("status"),q.Get("technician"),q.Get("kind")).Scan(&result)
  if err!=nil{fail(w,503,"Kalender pemeliharaan belum tersedia");return};respond(w,200,result)

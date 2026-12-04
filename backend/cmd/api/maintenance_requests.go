@@ -22,6 +22,7 @@ func (a app) createMaintenanceRequest(w http.ResponseWriter, r *http.Request) {
 		Starts      string           `json:"starts_on"`
 		Due         string           `json:"due_on"`
 		Interval    int              `json:"interval_days"`
+		Distance    int              `json:"interval_km"`
 		Checklist   []string         `json:"checklist"`
 		Scope       maintenanceScope `json:"scope"`
 	}
@@ -44,7 +45,7 @@ func (a app) createMaintenanceRequest(w http.ResponseWriter, r *http.Request) {
 	}
 	start, err := time.Parse("2006-01-02", input.Starts)
 	due, dueErr := time.Parse("2006-01-02", input.Due)
-	if err != nil || dueErr != nil || due.Before(start) || input.Interval < 0 || input.Interval > 3660 {
+	if err != nil || dueErr != nil || due.Before(start) || input.Interval < 0 || input.Interval > 3660 || input.Distance < 0 || input.Distance > 1000000 || (input.Distance > 0 && (input.Interval != 0 || input.Kind != "preventive")) {
 		fail(w, 422, "Periksa tanggal mulai, target dan interval")
 		return
 	}
@@ -80,6 +81,13 @@ func (a app) createMaintenanceRequest(w http.ResponseWriter, r *http.Request) {
 		if err != nil {
 			fail(w, 422, "Rencana belum tersimpan")
 			return
+		}
+		if input.Distance > 0 {
+			tag, err := tx.Exec(r.Context(), `UPDATE maintenance_plans p SET interval_km=$2::integer,next_due_km=v.odometer_km+$2 FROM vehicles v WHERE p.id=$1 AND v.asset_id=p.asset_id`, plan, input.Distance)
+			if err != nil || tag.RowsAffected() != 1 {
+				fail(w, 422, "Jadwal kilometer memerlukan aset kendaraan dengan odometer")
+				return
+			}
 		}
 		planID = plan
 		occurrence = plan + ":" + input.Due

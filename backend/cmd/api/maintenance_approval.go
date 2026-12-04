@@ -111,10 +111,10 @@ func (a app) maintenanceApproval(w http.ResponseWriter, r *http.Request) {
 	if input.Action == "approve" {
 		// Start at the next date on the approved cadence without queuing missed cycles.
 		if _, err = tx.Exec(r.Context(), `UPDATE maintenance_plans p SET active=true,title=w.title,
- next_due=w.due_on+p.interval_days*(1+greatest(0,(now() AT TIME ZONE 'Asia/Makassar')::date-w.due_on)/p.interval_days),
+ next_due=coalesce(w.due_on+p.interval_days*(1+greatest(0,(now() AT TIME ZONE 'Asia/Makassar')::date-w.due_on)/p.interval_days),w.due_on),
  request_template=jsonb_build_object('scope',w.scope,'description',w.description,'priority',w.priority,'vendor',w.vendor)
  FROM work_orders w JOIN assets a ON a.id=w.asset_id
- WHERE w.id=$1 AND w.initial_plan_request AND p.id=w.plan_id AND p.interval_days>0 AND a.archived_at IS NULL`, id); err != nil {
+ WHERE w.id=$1 AND w.initial_plan_request AND p.id=w.plan_id AND (p.interval_days>0 OR p.interval_km>0) AND a.archived_at IS NULL`, id); err != nil {
 			fail(w, 503, "Jadwal rutin belum tersimpan")
 			return
 		}
