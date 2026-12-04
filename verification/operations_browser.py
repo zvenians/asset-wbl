@@ -513,8 +513,40 @@ with sync_playwright() as pw:
         admin.get_by_role("button", name="Simpan lokasi", exact=True).click()
     assert metadata_created.value.status == 201, metadata_created.value.text()
     metadata_id = metadata_created.value.json()["id"]
+    mapped_asset = create("assets", {
+        **asset,
+        "name": "SIMULASI titik aset " + number,
+        "inventory_no": number + "-point",
+        "unit_id": scope_unit["id"],
+        "location_id": metadata_id,
+    })
+    admin.goto(base + "/assets/" + mapped_asset)
+    admin.get_by_role("tab", name="Lokasi dan mutasi", exact=True).click()
+    point = admin.get_by_role("region", name="Koordinat aset", exact=True)
+    expect(point.get_by_text("Diwarisi dari " + metadata_name, exact=True)).to_be_visible()
+    point.get_by_label("Latitude aset").fill("-1.2357")
+    point.get_by_label("Longitude aset").fill("116.8013")
+    point.get_by_label("Alasan perubahan").fill("SIMULASI pengukuran titik aset")
+    point.get_by_role("button", name="Simpan koordinat aset").click()
+    expect(point.get_by_text("Dicatat langsung pada aset", exact=True)).to_be_visible()
+    admin.reload()
+    admin.get_by_role("tab", name="Lokasi dan mutasi", exact=True).click()
+    expect(point.get_by_role("link", name="Buka Google Maps")).to_have_attribute("href", re.compile(r"query=-1\.2357%2C116\.8013$"))
+    for width in (1366, 390):
+        admin.set_viewport_size({"width": width, "height": 844})
+        assert admin.evaluate("document.documentElement.scrollWidth<=innerWidth"), width
+        point.screenshot(path=out / f"asset-coordinate-{width}.png")
+    point.get_by_label("Alasan perubahan").fill("SIMULASI kembali ke titik lokasi")
+    point.get_by_role("button", name="Lepas titik aset").click()
+    expect(point.get_by_text("Diwarisi dari " + metadata_name, exact=True)).to_be_visible()
+    admin.set_viewport_size({"width": 1366, "height": 768})
+    nav(admin, "Lokasi aset")
+    admin.get_by_role("button", name="Hierarki", exact=True).click()
+    admin.get_by_label("Cari unit atau lokasi", exact=True).fill(metadata_name)
+    admin.locator(".location-browser").get_by_role("button", name=re.compile("^" + re.escape(metadata_name) + r"\s*\d+$")).click()
+    admin.get_by_role("button", name="Ubah metadata lokasi", exact=True).click()
     metadata_form = admin.get_by_role("form", name="Edit metadata lokasi", exact=True)
-    expect(metadata_form.get_by_text("Lokasi tersimpan beserta riwayat perubahan.", exact=True)).to_be_visible()
+    expect(metadata_form.get_by_label("Nama lokasi (wajib)", exact=True)).to_have_value(metadata_name)
 
     def reopen_metadata():
         admin.reload()

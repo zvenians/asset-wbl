@@ -2335,6 +2335,230 @@
         }
       }
     },
+    "/api/v1/assets/{id}/coordinates": {
+      "get": {
+        "operationId": "getAssetCoordinates",
+        "summary": "Baca titik aset dan titik lokasi induk sesuai scope aset",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Berhasil",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "revision": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "actual": {
+                      "type": "object",
+                      "nullable": true,
+                      "properties": {
+                        "latitude": {
+                          "type": "number",
+                          "minimum": -90,
+                          "maximum": 90
+                        },
+                        "longitude": {
+                          "type": "number",
+                          "minimum": -180,
+                          "maximum": 180
+                        },
+                        "source": {
+                          "type": "string"
+                        },
+                        "accuracy": {
+                          "type": "number",
+                          "nullable": true
+                        },
+                        "observed_at": {
+                          "type": "string",
+                          "format": "date-time",
+                          "nullable": true
+                        },
+                        "location": {
+                          "type": "string"
+                        }
+                      }
+                    },
+                    "inherited": {
+                      "type": "object",
+                      "nullable": true,
+                      "properties": {
+                        "latitude": {
+                          "type": "number",
+                          "minimum": -90,
+                          "maximum": 90
+                        },
+                        "longitude": {
+                          "type": "number",
+                          "minimum": -180,
+                          "maximum": 180
+                        },
+                        "source": {
+                          "type": "string"
+                        },
+                        "accuracy": {
+                          "type": "number",
+                          "nullable": true
+                        },
+                        "observed_at": {
+                          "type": "string",
+                          "format": "date-time",
+                          "nullable": true
+                        },
+                        "location": {
+                          "type": "string"
+                        }
+                      }
+                    },
+                    "location_path": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sesi diperlukan"
+          },
+          "403": {
+            "description": "Akses ditolak"
+          },
+          "404": {
+            "description": "Aset tidak ditemukan"
+          },
+          "503": {
+            "description": "Layanan tidak tersedia"
+          }
+        }
+      },
+      "patch": {
+        "operationId": "updateAssetCoordinates",
+        "summary": "Administrator mencatat atau melepas titik dengan alasan dan versi",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Berhasil",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "revision": {
+                      "type": "integer",
+                      "minimum": 0
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sesi diperlukan"
+          },
+          "403": {
+            "description": "Akses ditolak"
+          },
+          "404": {
+            "description": "Aset tidak ditemukan"
+          },
+          "503": {
+            "description": "Layanan tidak tersedia"
+          },
+          "409": {
+            "description": "Versi koordinat sudah berubah"
+          },
+          "422": {
+            "description": "Input koordinat tidak valid"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "expected_revision",
+                  "reason"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "expected_revision": {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "reason": {
+                    "type": "string",
+                    "minLength": 8,
+                    "maxLength": 2000
+                  },
+                  "latitude": {
+                    "type": "number",
+                    "minimum": -90,
+                    "maximum": 90,
+                    "nullable": true
+                  },
+                  "longitude": {
+                    "type": "number",
+                    "minimum": -180,
+                    "maximum": 180,
+                    "nullable": true
+                  },
+                  "source": {
+                    "type": "string",
+                    "nullable": true,
+                    "enum": [
+                      "manual",
+                      "device",
+                      "map_picker",
+                      null
+                    ]
+                  },
+                  "accuracy": {
+                    "type": "number",
+                    "minimum": 0,
+                    "nullable": true
+                  },
+                  "observed_at": {
+                    "type": "string",
+                    "format": "date-time",
+                    "nullable": true
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/assets/{id}/disposal-evidence": {
       "get": {
         "operationId": "disposalEvidence_get",

@@ -9,6 +9,7 @@ import {AssetMaintenanceHistory} from './MaintenanceRecord';
 import {AssetPhotos} from './AssetPhotos';
 import {AssetRecordHistory,AssetTransferHistory} from './AssetRecordHistory';
 import {ActivityTimeline} from './ActivityTimeline';
+import {AssetCoordinates} from './AssetCoordinates';
 import './asset-record-page.css';
 type API=(path:string,options?:RequestInit)=>Promise<any>;
 type RecordData=Asset&{can_write:boolean;serial_number:string;custodian:string;brand:string;model:string;description:string;has_photo:boolean};
@@ -24,7 +25,7 @@ export function AssetRecordPage({id,editing,api,go,onBack,onMove,admin,getFile,v
  {tab==='Penyusutan'&&admin&&<FinancialSummary id={id} api={api}/>}
  {tab==='Pemeliharaan'&&<AssetMaintenanceHistory id={id} api={api}/>}
  {tab==='Dokumen dan foto'&&<><AssetPhotos canEdit={record.can_write} id={id} api={api} getFile={getFile} onChanged={()=>{setPhotoRevision(value=>value+1);setRecord(previous=>previous?{...previous,has_photo:true}:null)}}/><AssetRecordHistory key="documents" id={id} kind="documents" api={api} download={getFile}/>{record.kind==='vehicle'&&vehicle}</>}
- {tab==='Lokasi dan mutasi'&&<>{record.can_write&&<Button variant="outline" onClick={()=>onMove(record)}>Ajukan perpindahan lokasi</Button>}<AssetTransferHistory id={id} api={api}/></>}
+ {tab==='Lokasi dan mutasi'&&<>{record.can_write&&<Button variant="outline" onClick={()=>onMove(record)}>Ajukan perpindahan lokasi</Button>}<AssetCoordinates key={id} id={id} api={api} edit={admin}/><AssetTransferHistory id={id} api={api}/></>}
  {tab==='Stock opname'&&<AssetRecordHistory key="verification" id={id} kind="verification" api={api} download={getFile}/>}
  {tab==='Revaluasi'&&admin&&<AssetRecordHistory key="revaluation" id={id} kind="revaluation" api={api} download={getFile}/>}
  {tab==='Riwayat aktivitas'&&admin&&<ActivityTimeline api={(path,options)=>api(path+'&asset='+id,options)}/>}

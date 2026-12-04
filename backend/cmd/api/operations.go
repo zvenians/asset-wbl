@@ -25,6 +25,8 @@ func registerOperations(r chi.Router, a app) {
 	r.Get("/api/v1/admin/worker-status", a.workerStatus)
 	r.Get("/api/v1/registers/{kind}", a.operationRegister)
 	r.Get("/api/v1/locations/map", a.locationMap)
+	r.Get("/api/v1/assets/{id}/coordinates", a.assetCoordinates)
+	r.Patch("/api/v1/assets/{id}/coordinates", a.updateAssetCoordinates)
 	r.Patch("/api/v1/locations/{id}/coordinates", a.updateLocationCoordinates)
 	r.Put("/api/v1/assets/{id}", a.updateAsset)
 	r.Get("/api/v1/master/asset-edit-options", a.assetEditOptions)
