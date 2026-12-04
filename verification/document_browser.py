@@ -1,5 +1,6 @@
 """Exercise DocumentBrowser in the workspace UI using an in-memory archive."""
 import os
+from pathlib import Path
 from urllib.parse import urlparse
 
 from playwright.sync_api import expect, sync_playwright
@@ -99,5 +100,10 @@ with sync_playwright() as pw:
     page.get_by_role("button", name="Tindakan pilihan").press("Enter")
     expect(panel.get_by_role("button", name="Pratinjau")).to_be_visible()
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+    screenshots = Path(__file__).resolve().parent / "screenshots"
+    screenshots.mkdir(exist_ok=True)
+    for width in (390, 1366):
+        page.set_viewport_size({"width": width, "height": 844})
+        page.screenshot(path=screenshots / f"document-selection-{width}.png")
     assert not errors, errors
     browser.close()
