@@ -1,11 +1,11 @@
 @import "tailwindcss";
 
 @font-face {
-  font-family: "Instrument Sans";
-  src: url("@fontsource-variable/instrument-sans/files/instrument-sans-latin-wght-normal.woff2") format("woff2");
+  font-family: "IBM Plex Sans";
+  src: url("@fontsource-variable/ibm-plex-sans/files/ibm-plex-sans-latin-wght-normal.woff2") format("woff2");
   font-style: normal;
   font-display: swap;
-  font-weight: 400 700;
+  font-weight: 100 700;
 }
 @font-face {
   font-family: "Source Code Pro";
@@ -16,42 +16,42 @@
 }
 
 @theme {
-  --color-canvas: #F6F7F9;
+  --color-canvas: #F4F2EC;
   --color-surface: #ffffff;
-  --color-surface-soft: #F0F2F5;
-  --color-accent-soft: #EDF1FF;
-  --color-iris: #6477B8;
-  --color-primary: #3659D9;
-  --color-primary-hover: #2948BE;
-  --color-ink: #171B24;
-  --color-muted: #687386;
-  --color-faint: #687386;
-  --color-line: #E5E7EC;
-  --color-success: #25805C;
-  --color-warning: #B7791F;
-  --color-danger: #C44242;
+  --color-surface-soft: #FCFBF8;
+  --color-accent-soft: #EAEDE6;
+  --color-iris: #62675E;
+  --color-primary: #526247;
+  --color-primary-hover: #3F5136;
+  --color-ink: #242820;
+  --color-muted: #62675E;
+  --color-faint: #62675E;
+  --color-line: #E3E0D7;
+  --color-success: #28634E;
+  --color-warning: #845918;
+  --color-danger: #A2382D;
   /* Coss UI semantic aliases share the WBL token values. */
   --color-background: #FFFFFF;
-  --color-foreground: #171B24;
+  --color-foreground: #242820;
   --color-card: #FFFFFF;
-  --color-card-foreground: #171B24;
+  --color-card-foreground: #242820;
   --color-popover: #FFFFFF;
-  --color-muted-foreground: #687386;
+  --color-muted-foreground: #62675E;
   --color-primary-foreground: #FFFFFF;
-  --color-secondary: #F0F2F5;
-  --color-secondary-foreground: #171B24;
-  --color-input: #E5E7EC;
-  --color-ring: #3659D9;
-  --color-accent: #EDF1FF;
-  --color-destructive: #C44242;
+  --color-secondary: #FCFBF8;
+  --color-secondary-foreground: #242820;
+  --color-input: #E3E0D7;
+  --color-ring: #526247;
+  --color-accent: #EAEDE6;
+  --color-destructive: #A2382D;
   --color-destructive-foreground: #A12D2D;
   --color-success-foreground: #166044;
   --color-warning-foreground: #8B5815;
-  --color-info-foreground: #2948BE;
+  --color-info-foreground: #3F5136;
   --radius-lg: .625rem;
   --radius-md: .5rem;
   --radius-2xl: 1rem;
-  --font-sans: "Instrument Sans", Arial, sans-serif;
+  --font-sans: "IBM Plex Sans", Arial, sans-serif;
   --font-mono: "Source Code Pro", ui-monospace, monospace;
 }
 
