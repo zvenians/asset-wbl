@@ -4964,7 +4964,7 @@
           "disposals"
         ],
         "summary": "Create disposal group",
-        "description": "Staff/admin. Creates 2â€“100 distinct scoped active asset drafts in a single group; conflicting active disposal returns 409.",
+        "description": "Staff/admin. Creates 2Ã¢â‚¬â€œ100 distinct scoped active asset drafts in a single group; conflicting active disposal returns 409.",
         "responses": {
           "201": {
             "description": "Successful response",
@@ -7854,6 +7854,27 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "name": "asset_query",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "vendor",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "technician_name",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
           }
         ]
       }
@@ -8225,7 +8246,7 @@
           "maintenance"
         ],
         "summary": "Update work order",
-        "description": "Only the assigned technician can execute an approved order. Final verification requires an independent verify responsibility holder, distinct from requester and assignee. Allowed transitions: terjadwalâ†’dikerjakan, dikerjakanâ†’menunggu_material/verifikasi, menunggu_materialâ†’dikerjakan, verifikasiâ†’selesai/dikerjakan. Submission to verification requires diagnosis, action, test results and the approved checklist; final completion checks cost evidence.",
+        "description": "Only the assigned technician can execute an approved order. Final verification requires an independent verify responsibility holder, distinct from requester and assignee. Allowed transitions: terjadwalÃ¢â€ â€™dikerjakan, dikerjakanÃ¢â€ â€™menunggu_material/verifikasi, menunggu_materialÃ¢â€ â€™dikerjakan, verifikasiÃ¢â€ â€™selesai/dikerjakan. Submission to verification requires diagnosis, action, test results and the approved checklist; final completion checks cost evidence.",
         "responses": {
           "200": {
             "description": "Successful response",
@@ -9430,7 +9451,11 @@
             "in": "query",
             "required": false,
             "description": "Optional 1-based page. Omit for the legacy JSON list.",
-            "schema": {"type": "integer", "minimum": 1, "maximum": 100000}
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100000
+            }
           }
         ],
         "responses": {
@@ -9440,15 +9465,33 @@
               "application/json": {
                 "schema": {
                   "oneOf": [
-                    {"$ref": "#/components/schemas/NotificationsListResponse200"},
+                    {
+                      "$ref": "#/components/schemas/NotificationsListResponse200"
+                    },
                     {
                       "type": "object",
-                      "required": ["items", "unread", "total", "page_size"],
+                      "required": [
+                        "items",
+                        "unread",
+                        "total",
+                        "page_size"
+                      ],
                       "properties": {
-                        "items": {"$ref": "#/components/schemas/NotificationsListResponse200"},
-                        "unread": {"type": "integer"},
-                        "total": {"type": "integer"},
-                        "page_size": {"type": "integer", "enum": [20]}
+                        "items": {
+                          "$ref": "#/components/schemas/NotificationsListResponse200"
+                        },
+                        "unread": {
+                          "type": "integer"
+                        },
+                        "total": {
+                          "type": "integer"
+                        },
+                        "page_size": {
+                          "type": "integer",
+                          "enum": [
+                            20
+                          ]
+                        }
                       }
                     }
                   ]

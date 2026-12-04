@@ -128,7 +128,7 @@ func (a app) plans(w http.ResponseWriter, r *http.Request) {
 	if !staff(w, r) {
 		return
 	}
-	rows, err := a.db.Query(r.Context(), `SELECT p.id,a.name,p.title,p.next_due,p.active FROM maintenance_plans p JOIN assets a ON a.id=p.asset_id WHERE wbl_asset_allowed($1,a.id,'asset_read') ORDER BY p.next_due LIMIT 100`, who(r).ID)
+	rows, err := a.db.Query(r.Context(), `SELECT p.id,a.name,p.title,CASE WHEN p.interval_km IS NULL THEN p.next_due::text ELSE p.next_due_km::text||' km' END,p.active FROM maintenance_plans p JOIN assets a ON a.id=p.asset_id WHERE wbl_asset_allowed($1,a.id,'asset_read') ORDER BY p.next_due LIMIT 100`, who(r).ID)
 	if err != nil {
 		fail(w, 500, "Gagal memuat rencana")
 		return
@@ -137,10 +137,10 @@ func (a app) plans(w http.ResponseWriter, r *http.Request) {
 	items := []any{}
 	for rows.Next() {
 		var id, name, title string
-		var due time.Time
+		var due string
 		var active bool
 		if rows.Scan(&id, &name, &title, &due, &active) == nil {
-			items = append(items, map[string]any{"id": id, "asset": name, "title": title, "next_due": due.Format("2006-01-02"), "active": active})
+			items = append(items, map[string]any{"id": id, "asset": name, "title": title, "next_due": due, "active": active})
 		}
 	}
 	respond(w, 200, items)
