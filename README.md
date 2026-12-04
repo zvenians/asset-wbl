@@ -2,7 +2,27 @@
 
 Monorepo demo operasional WBL. **Implementasi Phase 01 belum lengkap dan belum layak produksi.** Seluruh identitas dan data seed adalah simulasi.
 
-Tersedia API Go/Chi untuk login, aset, mutasi, peta lokasi berbasis hierarki yang tersedia, import/export Excel dengan review duplikat, laporan kerusakan dan foto privat, work order, dokumen privat, notifikasi, ledger penyusutan simulasi, riwayat perpanjangan kendaraan dan pembaruan jatuh tempo, pembuatan akun dan perubahan peran oleh admin, serta pembacaan audit trail oleh admin. Perubahan peran mengakhiri sesi aktif pengguna terkait. Workspace React memakai desain editorial netral/indigo, font Geist, ikon Lucide, logo resmi WBL, foto resmi BSB/PAM Tower, dashboard dari data database, label QR aset, dan command palette. Portal Vue memakai desain yang sama serta pemindaian QR kamera pada browser yang mendukung BarcodeDetector. Worker menangani preventive maintenance dan email SMTP. Migrasi demo mengisi 370 aset, 50 rencana preventive, dan 30 laporan simulasi.
+## Backup database demo
+
+Script PowerShell 7 memakai `pg_dump`/`pg_restore` dari instalasi PostgreSQL. Tetapkan `DATABASE_URL` melalui environment dan `PG_BIN_DIR` bila executable belum tersedia pada PATH. Kredensial dikirim melalui environment proses, bukan argumen perintah. Backup default disimpan di profil pengguna di luar repository; file yang sudah ada tidak ditimpa.
+
+```powershell
+$env:PG_BIN_DIR = 'C:/Program Files/PostgreSQL/17/bin'
+./scripts/backup-postgres.ps1
+```
+
+Untuk restore, buat database demo **kosong**, arahkan `DATABASE_URL` ke database tersebut, lalu jalankan:
+
+```powershell
+$env:WBL_APP_ENV = 'local'
+./scripts/restore-demo-postgres.ps1 -BackupPath 'C:/path-di-luar-repo/wbl-backup.dump'
+```
+
+Nama tujuan harus diawali `wbl_demo`, `wbl_preview`, `wbl_restore` atau `wbl_test`. Restore menolak environment produksi dan database yang sudah memiliki tabel. Target demo cloud juga membutuhkan `-AllowRemoteDemo` secara eksplisit. Script tidak membuat, menghapus atau menimpa database tujuan. Simpan lampiran lokal atau snapshot private object storage bersama backup database; dump PostgreSQL menyimpan metadata dan relasi file, bukan isi object storage. Uji foto dan dokumen setelah restore.
+
+Pengujian lokal PostgreSQL 17 memulihkan 439 aset, 471 work order, 27 versi dokumen dan dua koreksi keuangan ke database kosong, dengan jumlah yang sama seperti sumber. Target yang sudah berisi tabel serta environment produksi ditolak. Angka ini merupakan data uji, bukan jumlah aset perusahaan.
+
+Tersedia API Go/Chi untuk login, aset, mutasi, peta lokasi berbasis hierarki yang tersedia, import/export Excel dengan review duplikat, laporan kerusakan dan foto privat, work order, dokumen privat, notifikasi, ledger penyusutan simulasi, riwayat perpanjangan kendaraan dan pembaruan jatuh tempo, pembuatan akun dan perubahan peran oleh admin, serta pembacaan audit trail oleh admin. Perubahan peran mengakhiri sesi aktif pengguna terkait. Workspace React memakai desain editorial natural, font IBM Plex Sans dan Source Code Pro, ikon Lucide, logo resmi WBL, foto resmi BSB/PAM Tower, dashboard dari data database, label QR aset, dan command palette. Portal Vue memakai desain yang sama serta pemindaian QR kamera pada browser yang mendukung BarcodeDetector. Worker menangani preventive maintenance dan email SMTP. Migrasi demo mengisi 370 aset, 50 rencana preventive, dan 30 laporan simulasi.
 
 ## Demo untuk manajemen
 
@@ -38,7 +58,7 @@ Saat mengembangkan antarmuka, gunakan `pnpm dev:workspace` dan `pnpm dev:portal`
 
 Migrasi kedua membuat akun demo lokal untuk peran admin, staff, dan pelapor. Gunakan akun tersebut hanya pada database demo terpisah; sebelum menggunakan lingkungan bersama, ganti seluruh kata sandi demo dan jangan aktifkan seed pada data perusahaan.
 
-Ledger penyusutan dan period locking tersedia sebagai **simulasi**, bukan kebijakan Accounting WBL. Belum tersedia workflow legalitas properti, laporan PDF, OpenAPI, serta seluruh detail ERD/PRD. Pemindaian kamera belum diuji pada perangkat fisik. Logo dan foto resmi tercatat beserta sumbernya di `ASSETS.md`; hak publikasi perlu dipastikan sebelum rilis publik. Konfigurasi Vercel membangun workspace dan portal pelaporan di `/pelaporan/`. Aplikasi web memakai API Go di origin yang sama secara default. Untuk deployment Vercel dengan backend terpisah, tetapkan `VITE_WBL_API_ORIGIN` ke URL HTTPS API, lalu masukkan origin frontend yang diizinkan ke `WEB_ORIGIN` pada backend (pisahkan dengan koma jika lebih dari satu). Untuk demo yang memakai data dan alur transaksi, jalankan kedua frontend melalui API Go seperti langkah di atas. Deployment online lengkap memerlukan API, worker, PostgreSQL, dan penyimpanan privat yang persisten.
+Ledger penyusutan dan period locking tersedia sebagai **simulasi**, bukan kebijakan Accounting WBL. Koreksi dan perpanjangan legalitas serta ekspor PDF operasional sudah tersedia; cakupan lengkap enterprise masih dicatat di `verification/checklist.md`. Spesifikasi OpenAPI 3.0.3 disajikan oleh API di `/api/v1/openapi.json`, mencakup autentikasi, kontrak request/response dan akses file privat. Tes membandingkan spesifikasi dengan route Go yang terdaftar. Pemindaian kamera belum diuji pada perangkat fisik. Logo dan foto resmi tercatat beserta sumbernya di `ASSETS.md`; hak publikasi perlu dipastikan sebelum rilis publik. Konfigurasi Vercel membangun workspace dan portal pelaporan di `/pelaporan/`. Aplikasi web memakai API Go di origin yang sama secara default. Untuk deployment Vercel dengan backend terpisah, tetapkan `VITE_WBL_API_ORIGIN` ke URL HTTPS API, lalu masukkan origin frontend yang diizinkan ke `WEB_ORIGIN` pada backend (pisahkan dengan koma jika lebih dari satu). Untuk demo yang memakai data dan alur transaksi, jalankan kedua frontend melalui API Go seperti langkah di atas. Deployment online lengkap memerlukan API, worker, PostgreSQL, dan penyimpanan privat yang persisten.
 
 
 ## Penyusutan dan revaluasi WBL
@@ -66,7 +86,7 @@ Jalankan migrasi `backend/migrations/00009_disposal_requests.sql`, `00010_dispos
 
 Alur tersedia: pengajuan → permintaan revisi/penolakan/persetujuan oleh admin → realisasi oleh admin. Pemohon dapat membatalkan pengajuan yang belum disetujui. Admin yang membuat pengajuan tidak dapat menyetujui atau merealisasikan pengajuannya sendiri. Nomor pengajuan, metode pelepasan, estimasi dan hasil aktual dicatat; setiap perubahan status masuk ke `disposal_events` dan `audit_log`. Persetujuan tidak mengarsipkan aset; realisasi mengarsipkan aset dan menonaktifkan jadwal preventive. Realisasi menolak periode penyusutan yang sudah terkunci. Endpoint pengarsipan langsung sekarang memberi respons 409 agar tidak melewati pemeriksaan. Daftar pengajuan memiliki pencarian, filter status, dan pagination.
 
-**Batas saat ini:** pengajuan yang dikembalikan dapat diperbaiki dan dikirim ulang oleh pemohon. Tanggal efektif dan pencatatan historis penyusutan sesudah realisasi harus direkonsiliasi dengan Accounting; register historis mengikuti tanggal efektif disposal dengan batas akhir bulan seperti aturan arsip sebelumnya. Kebijakan cutoff ini harus disetujui Accounting; sistem belum menghitung jurnal atau rugi/laba pelepasan. Migrasi ini menambah tabel tanpa memindahkan atau menghapus data lama. Kanvas netral dan aksen kobalt dipakai bersama; teks dan angka finansial memakai Instrument Sans, sedangkan pengenal teknis memakai Source Code Pro. Komponen Coss UI dipakai pada login dan disposal, Animate UI pada dialog pencarian, dan Inspira UI pada pembuka portal. Adopsi komponen ke seluruh halaman dan verifikasi visual di browser masih diperlukan sebelum menyebut transformasi desain selesai.
+**Batas saat ini:** pengajuan yang dikembalikan dapat diperbaiki dan dikirim ulang oleh pemohon. Tanggal efektif dan pencatatan historis penyusutan sesudah realisasi harus direkonsiliasi dengan Accounting; register historis mengikuti tanggal efektif disposal dengan batas akhir bulan seperti aturan arsip sebelumnya. Kebijakan cutoff ini harus disetujui Accounting; sistem belum menghitung jurnal atau rugi/laba pelepasan. Migrasi ini menambah tabel tanpa memindahkan atau menghapus data lama. Kanvas netral dan aksi utama berwarna slate dipakai bersama; teks dan angka finansial memakai IBM Plex Sans, sedangkan pengenal teknis memakai Source Code Pro. Komponen Coss UI dipakai pada login dan disposal, Animate UI pada dialog pencarian, dan Inspira UI pada pembuka portal. Adopsi komponen ke seluruh halaman dan verifikasi visual di browser masih diperlukan sebelum menyebut transformasi desain selesai.
 
 
 ### Dokumen kendaraan dan pengingat simulasi
@@ -76,3 +96,18 @@ Administrator dapat membuka aset di **Kendaraan** untuk menambahkan STNK atau BP
 ### Lingkungan dan kebijakan disposal
 
 Realisasi simulasi memerlukan `WBL_DISPOSAL_POLICY=demo-opening-v1`. Gunakan `WBL_APP_ENV=local` pada database pengembangan atau `preview` pada preview terisolasi. Alias produksi Vercel untuk demo manajemen memerlukan `WBL_APP_ENV=management-demo`, database dummy tersendiri, store Blob privat tersendiri, dan worker terpisah. Provisioning database demo harus mengisi satu baris `wbl_demo_environment_binding` dengan UUID lingkungan dan hostname store privat. Keduanya harus cocok dengan `WBL_DEMO_ENV_ID` dan `WBL_PRIVATE_STORE_HOST`. Migrasi meninggalkan tabel binding kosong. Gunakan `company-production` untuk perusahaan. Kebijakan simulasi ditolak di sana sampai diputuskan kebijakan Accounting yang resmi.
+
+### Menyiapkan katalog demo WBL
+
+Jalankan hanya pada database lokal atau preview **terisolasi** berisi data sintetis.
+Setelah semua migrasi selesai, jalankan:
+
+```sh
+psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 -f scripts/refresh-demo-catalog.sql
+```
+
+Katalog demo memakai nama jenis aset dan model yang mencerminkan inventaris WBL.
+Nomor inventaris, harga perolehan, nilai buku, dokumen, dan catatan historis tidak
+diimpor dari data perusahaan. Lima unit aktif demo adalah Developer, Estate,
+Pentacity, Ewalk, dan CNC. Unit demo lama ditandai arsip; referensi historis tetap
+tersedia. Penempatan contoh bukan pemetaan organisasi resmi.

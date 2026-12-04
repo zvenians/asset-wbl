@@ -1,4 +1,4 @@
-import {useId, useState, type FormEvent} from 'react';
+import {useId, useState, type FormEvent, type ReactNode} from 'react';
 import {Dialog} from '@animate-ui/react/primitives/base-ui/dialog';
 import {Button} from './coss/button';
 import {Input} from './coss/input';
@@ -20,6 +20,7 @@ export type ActionField = {
 export type ActionConfig = {
   title: string;
   description?: string;
+  context?: ReactNode;
   confirm: string;
   destructive?: boolean;
   fields?: ActionField[];
@@ -71,6 +72,7 @@ function ActionForm({config, onClose}: {config: ActionConfig; onClose: () => voi
             <div className="action-dialog-heading">
               <h2 id={prefix + 'title'}>{config.title}</h2>
               {config.description && <p>{config.description}</p>}
+              {config.context}
             </div>
             <div className="action-dialog-fields">
               {fields.map(field => {

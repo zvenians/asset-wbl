@@ -3,11 +3,12 @@ from pathlib import Path
 from playwright.sync_api import sync_playwright, expect
 import os
 import re
+from uuid import uuid4
 from zipfile import ZipFile
 from xml.etree import ElementTree
 
 out = Path(__file__).resolve().parent / "screenshots"
-from urllib.parse import urlparse
+from urllib.parse import urlparse, parse_qs
 
 if urlparse(os.environ["WBL_LOCAL_TEST_URL"]).hostname not in (
     "localhost",
@@ -65,14 +66,22 @@ with sync_playwright() as pw:
                     exact=True,
                 ).first
             ).to_be_visible()
-            print(name, "mobile" if mobile else "desktop", "login passed", flush=True)
+            if portal:
+                expect(page.get_by_text("Ceritakan masalahnya.", exact=False)).to_have_count(0)
+                expect(page.get_by_text("Nomor aset boleh dikosongkan.", exact=False)).to_be_visible()
+            else:
+                expect(page.get_by_text("Data demo Balikpapan Superblock", exact=True)).to_have_count(0)
+                expect(page.locator(".metric-assets")).to_contain_text("Aset aktif")
+                expect(page.locator(".metric-assets")).not_to_contain_text("Saldo aktif saat ini")
+                expect(page.get_by_role("button", name="Tambah aset", exact=True)).to_be_visible()
+            print(name, "mobile" if mobile else "desktop", "login and concise UI passed", flush=True)
             if not mobile and not portal:
                 chart = page.locator(".activity-analysis")
                 expect(chart.locator(".activity-plot button").first).to_be_visible()
                 chart.get_by_label("Unit bisnis", exact=True).click()
                 with page.expect_response(
-                    lambda r: "/dashboard/activity?" in r.url
-                ) as filtered, page.expect_response(lambda r: "/api/v1/dashboard?" in r.url) as summary:
+                    lambda r: "/dashboard/activity?" in r.url and bool(parse_qs(urlparse(r.url).query).get("unit"))
+                ) as filtered, page.expect_response(lambda r: "/api/v1/dashboard?" in r.url and bool(parse_qs(urlparse(r.url).query).get("unit"))) as summary:
                     page.get_by_role("option", name="Developer", exact=True).click()
                 assert filtered.value.ok and filtered.value.json()
                 assert summary.value.ok,summary.value.text()
@@ -114,7 +123,21 @@ with sync_playwright() as pw:
                 expect(
                     grid.get_by_role("columnheader", name=re.compile("^Aset"))
                 ).to_have_attribute("aria-sort", "ascending")
+                grid.locator(".inventory-advanced summary").click()
+                with page.expect_response(lambda r: "/api/v1/assets?" in r.url and "condition=baik" in r.url):
+                    grid.get_by_label("Kondisi aset",exact=True).select_option("baik")
+                with page.expect_response(lambda r: "/api/v1/assets?" in r.url and "page_size=10" in r.url):
+                    grid.get_by_label("Baris per halaman inventaris",exact=True).select_option("10")
+                grid.get_by_role("button",name="Berikutnya",exact=True).click()
+                expect(grid.get_by_text(re.compile(r"Halaman 2 dari"))).to_be_visible()
+                page.locator(".inventory-asset").first.click()
+                expect(page).to_have_url(re.compile(r"/assets/[0-9a-f-]+$"))
+                page.get_by_role("button",name="Kembali ke daftar aset",exact=True).click()
+                expect(grid.get_by_text(re.compile(r"Halaman 2 dari"))).to_be_visible()
+                expect(grid.get_by_label("Baris per halaman inventaris",exact=True)).to_have_value("10")
+                expect(grid.get_by_label("Kondisi aset",exact=True)).to_have_value("baik")
                 grid.get_by_role("switch", name="Rapat").click()
+                expect(grid.get_by_label("Tabel inventaris", exact=True)).to_have_attribute("aria-busy", "false")
                 grid.locator("tbody").get_by_role("checkbox").first.check()
                 with page.expect_download() as downloaded:
                     grid.get_by_role("button", name="Ekspor 1 aset terpilih").click()
@@ -126,7 +149,7 @@ with sync_playwright() as pw:
                 asset = page.locator(".inventory-asset").first
                 expect(asset).to_be_visible()
                 page.screenshot(path=out / "inventaris.png")
-                asset.click()
+                page.locator(".inventory-preview").first.click()
                 page.get_by_role("button", name="Ubah data").wait_for()
                 page.screenshot(path=out / "detail-aset.png")
                 page.get_by_role("button", name="Ubah data").click()
@@ -146,10 +169,12 @@ with sync_playwright() as pw:
                 page.get_by_label("Alasan pemindahan").fill("Uji pembatalan mutasi")
                 page.get_by_role("button", name="Batal", exact=True).click()
                 page.get_by_role("button", name="Tutup detail", exact=True).click()
-                page.get_by_role("navigation", name="Navigasi utama").get_by_role(
-                    "button", name="Kendaraan", exact=True
-                ).click()
-                page.locator(".inventory-asset").first.click()
+                with page.expect_response(lambda response: "/api/v1/assets?" in response.url and "kind=vehicle" in response.url):
+                    page.get_by_role("navigation", name="Navigasi utama").get_by_role(
+                        "button", name="Kendaraan", exact=True
+                    ).click()
+                expect(page.get_by_label("Tabel inventaris", exact=True)).to_have_attribute("aria-busy", "false")
+                page.locator(".inventory-preview").first.click()
                 archive = page.get_by_role("region", name="Arsip dokumen kendaraan")
                 pdf = b"%PDF-1.4\n1 0 obj << /Type /Catalog >> endobj\n%%EOF\n"
                 saved = []
@@ -195,40 +220,111 @@ with sync_playwright() as pw:
                 expect(browser_archive.get_by_role("heading", name="Tidak ada dokumen")).to_be_visible()
                 browser_archive.get_by_role("button", name="Reset filter").click()
                 expect(browser_archive.locator("tbody tr").first).to_be_visible()
+                browser_archive.get_by_label("Cari nama dokumen").fill("Arsip lintas tahun pengujian")
+                expect(browser_archive.locator("tbody tr")).to_have_count(2)
+                browser_archive.get_by_label("Urutan dokumen",exact=True).select_option("title")
+                folder_row=browser_archive.get_by_role("row").filter(has_text="Arsip lintas tahun pengujian 2001")
+                folder_row.get_by_role("button",name="Arsip Dokumen / 2001 / Januari",exact=True).click()
+                expect(browser_archive.get_by_role("navigation",name="Lokasi arsip")).to_contain_text("2001")
+                expect(browser_archive.get_by_label("Cari nama dokumen")).to_have_value("")
+                browser_archive.get_by_label("Dari tanggal upload",exact=True).fill("2001-01-01")
+                browser_archive.get_by_label("Sampai tanggal upload",exact=True).fill("2001-12-31")
+                expect(browser_archive.locator("tbody tr")).to_have_count(1)
+                browser_archive.get_by_role("button", name="Reset filter").click()
                 browser_archive.get_by_role("button", name="Tampilan grid").click()
                 expect(browser_archive.locator(".archive-grid article").first).to_be_visible()
                 for width in (1366, 768, 390):
                     page.set_viewport_size({"width": width, "height": 844})
-                    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth"), ("archive", width)
+                    page.wait_for_function("document.documentElement.scrollWidth <= innerWidth", timeout=3000)
                     page.screenshot(path=out / ("document-archive-" + str(width) + ".png"))
                 print(
                     "Filter, validasi edit aset, dan pencarian lokasi lulus.",
                     flush=True,
                 )
             if not mobile and not portal:
-                asset_id = page.evaluate("""async () => {
-                    const result = await fetch('/api/v1/assets?page=1', {headers:{Authorization:'Bearer '+sessionStorage.getItem('wbl_token')}});
-                    return (await result.json()).items[0].id;
-                }""")
+                page.set_viewport_size({"width":1366,"height":768})
+                suffix = uuid4().hex[:8]
+                headers = {"Authorization": "Bearer " + page.evaluate("sessionStorage.getItem('wbl_token')")}
+                api_origin = os.environ["WBL_LOCAL_TEST_URL"] + "/api/v1/"
+                units = page.request.get(api_origin + "master/units", headers=headers).json()
+                categories = page.request.get(api_origin + "master/categories", headers=headers).json()
+                category = next(item for item in categories if item["kind"] == "equipment")
+                edit_fixture = page.request.post(api_origin + "assets", headers=headers, data={
+                    "inventory_no": "SIM-EDIT-" + suffix, "name": "SIMULASI aset edit langsung",
+                    "unit_id": units[0]["id"], "category_id": category["id"],
+                    "acquired_on": "2026-01-15", "purchase_cost": "1200000", "life_months": 48,
+                })
+                assert edit_fixture.ok, edit_fixture.text()
+                asset_id = edit_fixture.json()["id"]
                 page.goto(os.environ["WBL_LOCAL_TEST_URL"] + "/assets/" + asset_id)
                 page.get_by_role("button", name="Ubah data", exact=True).click()
                 expect(page).to_have_url(re.compile(r"/assets/[^/]+/edit$"))
                 page.reload()
-                page.get_by_label("Nomor seri", exact=True).fill("SIM-EDIT-ROUTE")
-                with page.expect_response(lambda r: r.request.method == "PUT" and "/api/v1/assets/" in r.url) as updated:
+                # Wait for the edit form's master data after the direct-route reload.
+                expect(page.get_by_role("combobox", name="Kategori", exact=True)).to_be_enabled()
+                serial = page.get_by_label("Nomor seri", exact=True)
+                serial_value = "SIM-EDIT-" + suffix
+                brand_value = "Simulasi pembaruan " + suffix
+                serial.fill("")
+                serial.press_sequentially(serial_value)
+                expect(page.get_by_role("button", name="Simpan perubahan", exact=True)).to_be_enabled()
+                save_route = "**/api/v1/assets/" + asset_id
+                pending_save = []
+                def hold_save(route):
+                    if route.request.method == "PUT":
+                        pending_save.append(route)
+                    else:
+                        route.continue_()
+                page.route(save_route, hold_save)
+                with page.expect_request(lambda r: r.method == "PUT" and r.url.endswith("/" + asset_id)):
                     page.get_by_role("button", name="Simpan perubahan", exact=True).click()
+                expect(page.get_by_label("Merek", exact=True)).to_be_disabled()
+                assert len(pending_save) == 1
+                with page.expect_response(lambda r: r.request.method == "PUT" and r.url.endswith("/" + asset_id)) as updated:
+                    pending_save.pop().continue_()
+                page.unroute(save_route, hold_save)
                 assert updated.value.ok, updated.value.text()
+                expect(page.get_by_text("Perubahan tersimpan.", exact=True)).to_be_visible()
+                page.get_by_label("Merek",exact=True).fill(brand_value)
+                with page.expect_response(lambda r: r.request.method=="PUT" and "/api/v1/assets/" in r.url) as second_update:
+                    page.get_by_role("button",name="Simpan perubahan",exact=True).click()
+                assert second_update.value.ok,second_update.value.text()
                 page.reload()
-                expect(page.get_by_label("Nomor seri", exact=True)).to_have_value("SIM-EDIT-ROUTE")
+                expect(page.get_by_label("Nomor seri", exact=True)).to_have_value(serial_value)
+                expect(page.get_by_label("Merek",exact=True)).to_have_value(brand_value)
+                page.get_by_label("Model",exact=True).fill("Draf yang belum disimpan")
+                page.get_by_role("navigation",name="Navigasi utama").get_by_role("button",name="Dashboard",exact=True).click()
+                leave=page.get_by_role("dialog",name="Tinggalkan perubahan?",exact=True)
+                expect(leave).to_be_visible()
+                leave.get_by_role("button",name="Batal",exact=True).click()
+                expect(page.get_by_label("Model",exact=True)).to_have_value("Draf yang belum disimpan")
+                page.get_by_role("button",name="Batal",exact=True).click()
+                leave.get_by_role("button",name="Buang perubahan dan lanjutkan",exact=True).click()
+                page.get_by_role("button",name="Ubah data",exact=True).click()
+                page.get_by_label("Model",exact=True).fill("Draf untuk uji tombol kembali")
+                page.evaluate("history.back()")
+                expect(leave).to_be_visible()
+                leave.get_by_role("button",name="Batal",exact=True).click()
+                expect(page).to_have_url(re.compile(r"/assets/[^/]+/edit$"))
+                expect(page.get_by_label("Model",exact=True)).to_have_value("Draf untuk uji tombol kembali")
+                page.get_by_role("button",name="Batal",exact=True).click()
+                leave.get_by_role("button",name="Buang perubahan dan lanjutkan",exact=True).click()
+                page.get_by_role("button",name="Ubah data",exact=True).click()
                 photo_panel = page.locator(".asset-photos")
                 png = page.screenshot(type="png")
-                photo_panel.locator('input[type=file]').set_input_files([
+                photo_panel.get_by_label('Foto JPEG/PNG, maksimal 8 MiB per file', exact=True).set_input_files([
                     {"name": "aset-a.png", "mimeType": "image/png", "buffer": png},
                     {"name": "aset-b.png", "mimeType": "image/png", "buffer": png},
                 ])
                 photo_panel.get_by_role("button", name="Unggah 2 foto", exact=True).click()
                 expect(photo_panel.get_by_text("Foto tersimpan.", exact=True)).to_be_visible()
                 expect(photo_panel.locator("li").filter(has_text=re.compile(r"aset-[ab]\.png"))).to_have_count(2)
+                photo_panel.get_by_role("button",name="Buka foto aset-b.png",exact=True).click()
+                gallery=page.get_by_role("dialog",name="Galeri foto bukti",exact=True)
+                gallery.get_by_label("Pembesaran foto",exact=True).press("End")
+                expect(gallery.get_by_text("300%",exact=True)).to_be_visible()
+                page.screenshot(path=out / "asset-photo-zoom.png")
+                gallery.get_by_role("button",name="Tutup",exact=True).click()
                 second = photo_panel.locator("li").filter(has_text="aset-b.png")
                 second.get_by_role("button", name="Jadikan utama").click()
                 expect(second.get_by_text("Foto utama", exact=True)).to_be_visible()
@@ -246,5 +342,45 @@ with sync_playwright() as pw:
                 assert private_file.ok and private_file.body() == png
                 assert page.request.get(photo_base + "/" + archived_photo["id"]).status == 401
                 page.screenshot(path=out / "asset-edit-page.png")
+                financial = page.locator(".financial-correction")
+                financial.get_by_label("Harga perolehan", exact=True).fill("7500000.00")
+                page.get_by_role("button",name="Pindahkan aset",exact=True).click()
+                expect(leave).to_contain_text("koreksi keuangan")
+                leave.get_by_role("button",name="Batal",exact=True).click()
+                expect(financial.get_by_label("Harga perolehan",exact=True)).to_have_value("7500000.00")
+                financial.get_by_label("Tanggal perolehan", exact=True).fill("2026-01-15")
+                financial.get_by_label("Masa manfaat (bulan)", exact=True).fill("48")
+                financial.get_by_label("Nilai residu", exact=True).fill("0")
+                financial.get_by_label("Alasan koreksi", exact=True).fill("Koreksi simulasi dari formulir browser")
+                with page.expect_response(lambda r: r.request.method=="POST" and r.url.endswith("/financial-corrections")) as correction:
+                    financial.get_by_role("button",name="Simpan koreksi berversi",exact=True).click()
+                assert correction.value.ok, correction.value.text()
+                expect(financial.get_by_text("Koreksi simulasi tersimpan sebagai versi baru.")).to_be_visible()
+                page.reload()
+                expect(page.locator(".financial-correction").get_by_label("Harga perolehan",exact=True)).to_have_value("7500000.00")
+                page.get_by_role("button", name="Batal", exact=True).click()
+                expect(page.get_by_role("navigation", name="Navigasi utama")).to_be_visible()
+                for tab in ("Penyusutan", "Pemeliharaan", "Dokumen dan foto", "Stock opname", "Revaluasi", "Riwayat aktivitas"):
+                    page.get_by_role("tab", name=tab, exact=True).click()
+                    expect(page.get_by_role("tab", name=tab, exact=True)).to_have_attribute("aria-selected", "true")
+                    if tab == "Penyusutan":
+                        summary=page.get_by_role("region",name="Ringkasan keuangan aset",exact=True)
+                        expect(summary.locator(".book-value-chart")).to_be_visible()
+                        graph_period=summary.get_by_label("Periode pada grafik",exact=True)
+                        graph_period.select_option(index=0)
+                        expect(summary.locator(".book-value-readout")).to_contain_text(graph_period.input_value())
+                        for width in (1366,768,390):
+                            page.set_viewport_size({"width":width,"height":844 if width==390 else 768})
+                            assert page.evaluate("document.documentElement.scrollWidth<=innerWidth"),("depreciation graph",width)
+                            page.screenshot(path=out/("asset-depreciation-"+str(width)+".png"),animations="disabled")
+                        page.set_viewport_size({"width":1366,"height":768})
+                    if tab in ("Dokumen dan foto", "Stock opname", "Revaluasi"):
+                        expect(page.get_by_role("region", name="Riwayat record aset").get_by_text("Halaman 1", exact=False)).to_be_visible()
+                page.get_by_role("tab", name="Ringkasan", exact=True).click()
+                expect(page.locator(".record-cover")).to_be_visible()
+                for width in (1920, 1440, 1366, 1024, 768, 390):
+                    page.set_viewport_size({"width":width,"height":844 if width==390 else 768})
+                    assert page.evaluate("document.documentElement.scrollWidth<=innerWidth"), ("asset detail",width)
+                    page.screenshot(path=out / ("asset-detail-"+str(width)+".png"), animations="disabled")
             page.close()
     browser.close()

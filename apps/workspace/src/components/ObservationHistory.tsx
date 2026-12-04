@@ -1,0 +1,14 @@
+import {useEffect,useState} from 'react';
+import {Button} from './coss/button';
+import {Timeline,TimelineItem,TimelineDot,TimelineConnector,TimelineContent,TimelineHeader,TimelineTitle,TimelineTime} from './dice/timeline';
+import {localDate} from '../format';
+type API=(path:string,options?:RequestInit)=>Promise<any>;
+type Event={id:string;actor:string;revision:number;created_at:string;before_values:Record<string,unknown>;after_values:Record<string,unknown>};
+const fields:Record<string,string>={result:'Hasil pemeriksaan',actual_location:'Lokasi aktual',actual_condition:'Kondisi aktual',custodian:'Penanggung jawab',notes:'Catatan'};
+const results:Record<string,string>={match:'Sesuai',missing:'Tidak ditemukan',location:'Lokasi berbeda',condition:'Kondisi berbeda',correction:'Data perlu diperbaiki',unregistered:'Belum terdaftar'};
+function display(value:unknown){if(value==null||value==='')return 'Belum dicatat';return results[String(value)]||String(value).replaceAll('_',' ')}
+export function ObservationHistory({id,api,revision}:{id:string;api:API;revision:number}){
+ const[data,setData]=useState<{total:number;items:Event[]}|null>(null),[error,setError]=useState(''),[page,setPage]=useState(1),[retry,setRetry]=useState(0);
+ useEffect(()=>{const request=new AbortController();setError('');setData(null);api('/verification/items/'+id+'/history?page='+page,{signal:request.signal}).then(setData).catch(cause=>{if(!request.signal.aborted)setError(cause.message)});return()=>request.abort()},[id,page,retry,revision]);
+ return <section className="observation-history" aria-label="Histori observasi"><h3>Perubahan hasil pemeriksaan</h3>{error?<div role="alert"><p>{error}</p><Button onClick={()=>setRetry(value=>value+1)}>Muat ulang histori</Button></div>:!data?<p role="status">Memuat histori observasi…</p>:<>{data.items.length?<Timeline>{data.items.map(event=><TimelineItem key={event.id}><TimelineDot>{event.revision}</TimelineDot><TimelineConnector/><TimelineContent><TimelineHeader><TimelineTitle>{event.actor} · Versi {event.revision}</TimelineTitle><TimelineTime dateTime={event.created_at}>{localDate(event.created_at,true)}</TimelineTime></TimelineHeader><dl className="activity-diff">{Object.entries(fields).filter(([key])=>event.before_values[key]!==event.after_values[key]).map(([key,label])=><div key={key}><dt>{label}</dt><dd>{display(event.before_values[key])} → <strong>{display(event.after_values[key])}</strong></dd></div>)}</dl></TimelineContent></TimelineItem>)}</Timeline>:<p>Belum ada hasil pemeriksaan yang dicatat.</p>}<footer className="row-actions"><span>{data.total} perubahan · Halaman {page}</span><Button variant="outline" disabled={page===1} onClick={()=>setPage(value=>value-1)}>Sebelumnya</Button><Button variant="outline" disabled={page*25>=data.total} onClick={()=>setPage(value=>value+1)}>Berikutnya</Button></footer></>}</section>
+}

@@ -5,6 +5,7 @@ import (
 	_ "embed"
 	"fmt"
 	"net/http"
+	"strconv"
 	"strings"
 
 	"github.com/go-chi/chi/v5"
@@ -16,9 +17,10 @@ import (
 var reportFont []byte
 
 type reportSheet struct {
-	title, period string
-	columns       []string
-	rows          [][]string
+	title, period  string
+	columns        []string
+	rows           [][]string
+	numericColumns map[int]bool
 }
 
 var resultNames = map[string]string{"match": "Sesuai", "missing": "Tidak ditemukan", "location": "Lokasi berbeda", "condition": "Kondisi berbeda", "correction": "Data perlu diperbaiki", "unregistered": "Belum terdaftar", "draft": "Draf", "submitted": "Menunggu pemeriksaan", "accounting": "Review Accounting", "pending_approval": "Menunggu persetujuan", "revision": "Perlu revisi", "approved": "Disetujui", "completed": "Selesai", "rejected": "Ditolak", "cancelled": "Dibatalkan"}
@@ -63,7 +65,7 @@ func (a app) exportReport(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		var name, period string
-		err := a.db.QueryRow(r.Context(), `SELECT name,to_char(starts_on,'DD/MM/YYYY')||' – '||to_char(due_on,'DD/MM/YYYY') FROM verification_sessions WHERE id=$1 AND ($2='admin' OR assignee=$3)`, q.Get("session"), who(r).Role, who(r).ID).Scan(&name, &period)
+		err := a.db.QueryRow(r.Context(), `SELECT name,to_char(starts_on,'DD/MM/YYYY')||' – '||to_char(due_on,'DD/MM/YYYY') FROM verification_sessions WHERE id=$1 AND ($2='admin' OR wbl_verification_assigned($3,id))`, q.Get("session"), who(r).Role, who(r).ID).Scan(&name, &period)
 		if err != nil {
 			fail(w, 404, "Sesi tidak ditemukan.")
 			return
@@ -85,6 +87,7 @@ func (a app) exportReport(w http.ResponseWriter, r *http.Request) {
 		if who(r).Role == "admin" {
 			sql += `,coalesce(f.book_value::text,''),coalesce(f.proceeds::text,''),coalesce(f.costs::text,'')`
 			sheet.columns = append(sheet.columns, "Nilai buku", "Hasil aktual", "Biaya")
+			sheet.numericColumns = map[int]bool{6: true, 7: true, 8: true}
 		}
 		sql += disposalAnalyticsFrom + ` ORDER BY d.created_at,d.id`
 		args = []any{who(r).ID, from, to, q.Get("unit"), q.Get("reason"), q.Get("status")}
@@ -111,7 +114,7 @@ func (a app) exportReport(w http.ResponseWriter, r *http.Request) {
 		if label, ok := resultNames[row[4]]; ok {
 			row[4] = label
 		}
-		if kind == "disposal" {
+		if kind == "disposal" && format == "pdf" {
 			for i := 6; i < len(row); i++ {
 				row[i] = rupiahText(row[i])
 			}
@@ -149,7 +152,16 @@ func (s reportSheet) excel(buf *bytes.Buffer) error {
 			if err != nil {
 				return err
 			}
-			if err = f.SetCellStr(sheet, cell, value); err != nil {
+			if i >= 4 && s.numericColumns[j] && value != "" {
+				number, parseErr := strconv.ParseFloat(value, 64)
+				if parseErr != nil {
+					return fmt.Errorf("invalid numeric report value in column %d", j+1)
+				}
+				err = f.SetCellFloat(sheet, cell, number, -1, 64)
+			} else {
+				err = f.SetCellStr(sheet, cell, value)
+			}
+			if err != nil {
 				return err
 			}
 		}
@@ -200,10 +212,23 @@ func (s reportSheet) pdf(buf *bytes.Buffer) error {
 		pdf.SetFontSize(9)
 		pdf.CellFormat(0, 7, fmt.Sprintf("%s   ·   %d catatan   ·   Data simulasi", s.period, len(s.rows)), "", 1, "L", false, 0, "")
 		pdf.SetFillColor(237, 241, 255)
+		headerLines := 1
+		headerCells := make([][]string, len(s.columns))
 		for i, name := range s.columns {
-			pdf.CellFormat(widths[i], 7, name, "", 0, alignment(i), true, 0, "")
+			headerCells[i] = pdf.SplitText(name, widths[i]-2)
+			headerLines = max(headerLines, len(headerCells[i]))
 		}
-		pdf.Ln(-1)
+		for line := 0; line < headerLines; line++ {
+			for i, cell := range headerCells {
+				value := ""
+				if line < len(cell) {
+					value = cell[line]
+				}
+				pdf.CellFormat(widths[i], 4.8, value, "", 0, alignment(i), true, 0, "")
+			}
+			pdf.Ln(4.8)
+		}
+		pdf.Ln(2)
 	})
 	pdf.SetFooterFunc(func() {
 		pdf.SetY(-11)

@@ -1,0 +1,14 @@
+.disposal-group-detail{min-width:0;min-height:65vh;padding:24px;background:var(--color-surface);border:1px solid var(--color-line);border-radius:10px;color:var(--color-ink)}
+.disposal-group-detail>.record-heading{margin-top:24px}.disposal-group-detail p{font-size:14px;color:var(--color-muted);line-height:1.6}
+.disposal-group-progress{padding-block:24px}.disposal-group-progress label{display:block;font-size:16px;font-weight:500}.disposal-group-progress progress{display:block;width:min(100%,480px);height:10px;margin-top:12px;accent-color:var(--color-primary)}
+.disposal-group-progress ul{display:flex;flex-wrap:wrap;gap:10px 24px;list-style:none;padding:0;margin:16px 0 0;font-size:13px}.disposal-group-progress strong{font-variant-numeric:tabular-nums}
+.disposal-group-table{overflow:auto;border-top:1px solid var(--color-line)}.disposal-group-table table{width:100%;border-collapse:collapse;text-align:left;font-size:14px;min-width:760px}.disposal-group-table caption{text-align:left;font-size:17px;font-weight:500;padding-block:18px}
+.disposal-group-table :is(th,td){padding:16px 12px;border-bottom:1px solid var(--color-line);vertical-align:top}.disposal-group-table thead th{font-size:12px;font-weight:500;color:var(--color-muted)}.disposal-group-table tbody th{font-weight:400;min-width:180px}.disposal-group-table tbody th strong{font-weight:500}.disposal-group-table .mono{display:block;font-size:12px;margin-top:6px;color:var(--color-muted)}
+.disposal-group-table small{display:block;color:var(--color-muted);font-size:12px;line-height:1.5;margin-top:8px;max-width:28ch}.disposal-group-documents{list-style:none;padding:0;margin:0;display:grid;gap:10px}.disposal-group-documents button{white-space:normal;text-align:left;height:auto;min-height:44px;justify-content:flex-start;overflow-wrap:anywhere}.disposal-group-documents li{min-width:180px;max-width:32ch}
+.disposal-group-detail :is(button,[tabindex]):focus-visible{outline:2px solid var(--color-primary);outline-offset:3px}.disposal-group-detail:focus{outline:none}.disposal-group-detail button{min-height:44px}
+.disposal-group-progress progress{appearance:none;border:0;border-radius:4px;overflow:hidden;background:var(--color-line);height:6px}
+.disposal-group-progress progress::-webkit-progress-bar{background:var(--color-line)}
+.disposal-group-progress progress::-webkit-progress-value{background:var(--color-primary)}
+.disposal-group-progress progress::-moz-progress-bar{background:var(--color-primary)}
+.disposal-group-table th:first-child{position:sticky;left:0;background:var(--color-surface);z-index:1;max-width:240px}
+@media(max-width:640px){.disposal-group-detail{padding:16px}.disposal-group-progress ul{gap:12px}.disposal-group-table :is(th,td){padding:12px 8px}}

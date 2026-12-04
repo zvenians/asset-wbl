@@ -92,6 +92,11 @@ func (a app) createDocument(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	var scoped bool
+	if tx.QueryRow(r.Context(), `SELECT wbl_document_allowed($1,$2,'asset_write')`, who(r).ID, id).Scan(&scoped) != nil || !scoped {
+		fail(w, 403, "Dokumen berada di luar cakupan unit/departemen Anda")
+		return
+	}
 	if upload != nil {
 		if _, err = insertDocumentVersion(r.Context(), tx, id, who(r).ID, 1, upload); err != nil {
 			fail(w, 500, "Gagal menyimpan versi dokumen")
@@ -176,6 +181,9 @@ func (a app) uploadDocument(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	documentID := chi.URLParam(r, "id")
+	if !a.documentAllowed(w, r, documentID, "asset_write") {
+		return
+	}
 	tx, err := a.db.Begin(r.Context())
 	if err != nil {
 		fail(w, 500, "Transaksi gagal")
@@ -189,6 +197,11 @@ func (a app) uploadDocument(w http.ResponseWriter, r *http.Request) {
 	}
 	if sensitivity == "sensitive" && who(r).Role != "admin" {
 		fail(w, 403, "Izin dokumen sensitif diperlukan")
+		return
+	}
+	var canUpload bool
+	if tx.QueryRow(r.Context(), `SELECT archived_at IS NULL AND (pic_id=$2 OR $3='admin') FROM documents WHERE id=$1`, documentID, who(r).ID, who(r).Role).Scan(&canUpload) != nil || !canUpload {
+		fail(w, 403, "Hanya pemilik dokumen atau administrator dapat menambah versi")
 		return
 	}
 	file, ok := receiveDocument(w, r)
@@ -220,6 +233,9 @@ func (a app) uploadDocument(w http.ResponseWriter, r *http.Request) {
 }
 func (a app) downloadDocument(w http.ResponseWriter, r *http.Request) {
 	if !staff(w, r) {
+		return
+	}
+	if !a.documentAllowed(w, r, chi.URLParam(r, "id"), "asset_read") {
 		return
 	}
 	var key, name, contentType string

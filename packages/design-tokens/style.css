@@ -1,11 +1,11 @@
 @import "tailwindcss";
 
 @font-face {
-  font-family: "Instrument Sans";
-  src: url("@fontsource-variable/instrument-sans/files/instrument-sans-latin-wght-normal.woff2") format("woff2");
+  font-family: "IBM Plex Sans";
+  src: url("@fontsource-variable/ibm-plex-sans/files/ibm-plex-sans-latin-wght-normal.woff2") format("woff2");
   font-style: normal;
   font-display: swap;
-  font-weight: 400 700;
+  font-weight: 100 700;
 }
 @font-face {
   font-family: "Source Code Pro";
@@ -16,42 +16,43 @@
 }
 
 @theme {
-  --color-canvas: #F6F7F9;
+  --color-canvas: #F3F2EE;
   --color-surface: #ffffff;
-  --color-surface-soft: #F0F2F5;
-  --color-accent-soft: #EDF1FF;
-  --color-iris: #6477B8;
-  --color-primary: #3659D9;
-  --color-primary-hover: #2948BE;
-  --color-ink: #171B24;
-  --color-muted: #687386;
-  --color-faint: #687386;
-  --color-line: #E5E7EC;
-  --color-success: #25805C;
-  --color-warning: #B7791F;
-  --color-danger: #C44242;
+  --color-surface-soft: #EBEAE5;
+  --color-accent-soft: #E5EBEC;
+  --color-iris: #505B56;
+  --color-primary: #354A56;
+  --color-primary-hover: #293B45;
+  --color-ink: #222725;
+  --color-muted: #505B56;
+  --color-faint: #505B56;
+  --color-line: #D9DCD6;
+  --color-success: #246246;
+  --color-warning: #8A5814;
+  --color-danger: #9D3437;
   /* Coss UI semantic aliases share the WBL token values. */
   --color-background: #FFFFFF;
-  --color-foreground: #171B24;
+  --color-foreground: #222725;
   --color-card: #FFFFFF;
-  --color-card-foreground: #171B24;
+  --color-card-foreground: #222725;
   --color-popover: #FFFFFF;
-  --color-muted-foreground: #687386;
+  --color-muted-foreground: #505B56;
   --color-primary-foreground: #FFFFFF;
-  --color-secondary: #F0F2F5;
-  --color-secondary-foreground: #171B24;
-  --color-input: #E5E7EC;
-  --color-ring: #3659D9;
-  --color-accent: #EDF1FF;
-  --color-destructive: #C44242;
+  --color-secondary: #EBEAE5;
+  --color-secondary-foreground: #222725;
+  --color-input: #D9DCD6;
+  --color-brand-accent: #A77B45;
+  --color-ring: #326B91;
+  --color-accent: #E5EBEC;
+  --color-destructive: #9D3437;
   --color-destructive-foreground: #A12D2D;
   --color-success-foreground: #166044;
   --color-warning-foreground: #8B5815;
-  --color-info-foreground: #2948BE;
+  --color-info-foreground: #315C82;
   --radius-lg: .625rem;
   --radius-md: .5rem;
   --radius-2xl: 1rem;
-  --font-sans: "Instrument Sans", Arial, sans-serif;
+  --font-sans: "IBM Plex Sans", Arial, sans-serif;
   --font-mono: "Source Code Pro", ui-monospace, monospace;
 }
 
@@ -68,7 +69,7 @@ body { margin: 0; }
 button, input, select, textarea { font: inherit; }
 button { cursor: pointer; }
 button:disabled { cursor: not-allowed; opacity: .5; }
-:focus-visible { outline: 2px solid var(--color-primary); outline-offset: 3px; }
+:focus-visible { outline: 2px solid var(--color-ring); outline-offset: 3px; }
 a { color: inherit; }
 h1, h2, h3 { font-family: var(--font-sans); letter-spacing: -.035em; font-weight: 600; }
 .tabular { font-variant-numeric: tabular-nums; }

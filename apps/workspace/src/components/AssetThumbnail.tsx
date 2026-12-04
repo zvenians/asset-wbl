@@ -1,0 +1,6 @@
+import {useEffect,useRef,useState} from 'react';
+export function AssetThumbnail({asset,getFile}:{asset:{id:string;name:string;has_photo?:boolean};getFile:(path:string,signal:AbortSignal)=>Promise<Blob>}){
+ const target=useRef<HTMLSpanElement>(null),[url,setURL]=useState(''),[failed,setFailed]=useState(false);
+ useEffect(()=>{if(!asset.has_photo||!target.current)return;const controller=new AbortController();let objectURL='';const observer=new IntersectionObserver(entries=>{if(!entries.some(entry=>entry.isIntersecting))return;observer.disconnect();getFile('/assets/'+asset.id+'/photo',controller.signal).then(blob=>{if(!controller.signal.aborted){objectURL=URL.createObjectURL(blob);setURL(objectURL)}}).catch(()=>{if(!controller.signal.aborted)setFailed(true)})},{rootMargin:'120px'});observer.observe(target.current);return()=>{controller.abort();observer.disconnect();if(objectURL)URL.revokeObjectURL(objectURL)}},[asset.id,asset.has_photo]);
+ return <span ref={target} className="inventory-thumbnail" role="img" aria-label={url?'Foto '+asset.name:asset.has_photo&&!failed?'Memuat foto '+asset.name:'Belum ada foto '+asset.name}>{url?<img src={url} width="44" height="44" alt=""/>:<span aria-hidden="true">{asset.name.split(' ').slice(0,2).map(word=>word.charAt(0)).join('').toUpperCase()}</span>}</span>
+}

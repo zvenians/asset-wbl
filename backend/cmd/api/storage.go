@@ -13,6 +13,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"time"
 )
@@ -23,6 +24,31 @@ type storedFile struct {
 }
 
 var storageClient = &http.Client{Timeout: 30 * time.Second}
+
+type storageIdentityKey struct{}
+
+func authorizeBlobBridge(ctx context.Context, request *http.Request) {
+	request.Header.Set("Authorization", "Bearer "+os.Getenv("BLOB_INTERNAL_SECRET"))
+	if request.URL.Scheme != "https" || !strings.EqualFold(request.URL.Hostname(), os.Getenv("VERCEL_URL")) {
+		return
+	}
+	if token, ok := ctx.Value(storageIdentityKey{}).(string); ok && token != "" {
+		request.Header.Set("x-vercel-trusted-oidc-idp-token", token)
+	}
+}
+
+var storagePrefixPattern = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9_-]{0,79}$`)
+
+func storagePrefix() (string, error) {
+	prefix := os.Getenv("WBL_STORAGE_PREFIX")
+	if prefix == "" {
+		return "wbl-demo", nil
+	}
+	if !storagePrefixPattern.MatchString(prefix) {
+		return "", errors.New("invalid storage namespace")
+	}
+	return prefix, nil
+}
 
 // Reserve space for multipart metadata below the Vercel Functions payload ceiling.
 func attachmentLimit(localMiB int) int64 {
@@ -41,6 +67,10 @@ func persistFile(ctx context.Context, key, contentType string, source io.Reader)
 		return storedFile{}, errors.New("private blob storage is not configured")
 	}
 	if endpoint := blobUploadEndpoint(); endpoint != "" {
+		prefix, err := storagePrefix()
+		if err != nil {
+			return storedFile{}, err
+		}
 		body, err := io.ReadAll(source)
 		if err != nil || len(body) == 0 {
 			return storedFile{}, errors.New("empty upload")
@@ -49,9 +79,9 @@ func persistFile(ctx context.Context, key, contentType string, source io.Reader)
 		if err != nil {
 			return storedFile{}, err
 		}
-		req.Header.Set("Authorization", "Bearer "+os.Getenv("BLOB_INTERNAL_SECRET"))
+		authorizeBlobBridge(ctx, req)
 		req.Header.Set("Content-Type", contentType)
-		req.Header.Set("X-Blob-Path", "wbl-demo/"+key)
+		req.Header.Set("X-Blob-Path", prefix+"/"+key)
 		response, err := storageClient.Do(req)
 		if err != nil {
 			return storedFile{}, err
@@ -125,7 +155,7 @@ func removeStoredFile(ctx context.Context, file storedFile) {
 	if err != nil {
 		return
 	}
-	req.Header.Set("Authorization", "Bearer "+os.Getenv("BLOB_INTERNAL_SECRET"))
+	authorizeBlobBridge(ctx, req)
 	req.Header.Set("Content-Type", "application/json")
 	response, err := storageClient.Do(req)
 	if err == nil {

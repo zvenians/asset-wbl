@@ -13,7 +13,7 @@ func (a app) responsibilities(w http.ResponseWriter, r *http.Request) {
 		var result json.RawMessage
 		err := a.db.QueryRow(r.Context(), `SELECT jsonb_build_object('grants',coalesce((SELECT jsonb_agg(to_jsonb(x) ORDER BY x.person,x.capability) FROM
  (SELECT g.*,u.full_name AS person,b.name AS unit,p.name AS department FROM disposal_responsibilities g JOIN users u ON u.id=g.user_id LEFT JOIN business_units b ON b.id=g.unit_id LEFT JOIN departments p ON p.id=g.department_id)x),'[]'),
- 'policies',(SELECT jsonb_agg(jsonb_build_object('id',b.id,'unit',b.name,'accounting',coalesce(s.accounting_review,true)) ORDER BY b.name) FROM business_units b LEFT JOIN disposal_unit_settings s ON s.unit_id=b.id))`).Scan(&result)
+ 'policies',(SELECT jsonb_agg(jsonb_build_object('id',b.id,'unit',b.name,'accounting',coalesce(s.accounting_review,true)) ORDER BY b.name) FROM business_units b LEFT JOIN disposal_unit_settings s ON s.unit_id=b.id WHERE b.archived_at IS NULL))`).Scan(&result)
 		if err != nil {
 			fail(w, 503, "Izin belum tersedia.")
 			return

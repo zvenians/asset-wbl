@@ -25,6 +25,7 @@ export function InventoryScanner({onScan}: {onScan: (number: string) => void}) {
           return;
         }
         player.srcObject = stream;
+        player.scrollIntoView({block:'nearest'});
         await player.play();
         const canvas = document.createElement('canvas');
         const ctx = canvas.getContext('2d', {willReadFrequently: true});

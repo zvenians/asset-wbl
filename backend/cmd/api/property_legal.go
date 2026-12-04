@@ -18,6 +18,16 @@ func (a app) legalRegister(w http.ResponseWriter, r *http.Request) {
 	if !adminOnly(w, r) {
 		return
 	}
+	if r.URL.Query().Get("options_only") == "1" {
+		var options json.RawMessage
+		err := a.db.QueryRow(r.Context(), `SELECT jsonb_build_object('types',(SELECT coalesce(jsonb_agg(to_jsonb(t) ORDER BY name),'[]') FROM property_legal_types t),'stages',(SELECT coalesce(jsonb_agg(to_jsonb(t) ORDER BY name),'[]') FROM property_legal_stages t),'records','[]'::jsonb)`).Scan(&options)
+		if err != nil {
+			fail(w, 503, "Pilihan legalitas belum tersedia")
+			return
+		}
+		respond(w, 200, options)
+		return
+	}
 	var data json.RawMessage
 	err := a.db.QueryRow(r.Context(), `SELECT jsonb_build_object(
  'types',(SELECT coalesce(jsonb_agg(to_jsonb(t) ORDER BY name),'[]') FROM property_legal_types t),

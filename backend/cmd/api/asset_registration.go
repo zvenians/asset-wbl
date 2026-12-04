@@ -16,6 +16,7 @@ type assetInput struct {
 	Name           string  `json:"name"`
 	CategoryID     string  `json:"category_id"`
 	UnitID         string  `json:"unit_id"`
+	DepartmentID   *string `json:"department_id"`
 	LocationID     *string `json:"location_id"`
 	BuildingID     string  `json:"building_id"`
 	LocationDetail string  `json:"location_detail"`
@@ -56,6 +57,21 @@ func (a app) createAsset(w http.ResponseWriter, r *http.Request) {
 	v.Name = strings.TrimSpace(v.Name)
 	if v.InventoryNo == "" || v.Name == "" || v.CategoryID == "" || v.UnitID == "" {
 		fail(w, 422, "Nomor, nama, kategori, dan unit wajib diisi")
+		return
+	}
+	if v.DepartmentID != nil && *v.DepartmentID == "" {
+		v.DepartmentID = nil
+	}
+	if v.DepartmentID != nil {
+		var valid bool
+		if !disposalUUID.MatchString(*v.DepartmentID) || a.db.QueryRow(r.Context(), `SELECT EXISTS(SELECT 1 FROM departments WHERE id=$1 AND (unit_id IS NULL OR unit_id=$2))`, *v.DepartmentID, v.UnitID).Scan(&valid) != nil || !valid {
+			fail(w, 422, "Departemen tidak sesuai unit bisnis")
+			return
+		}
+	}
+	var scopeGranted bool
+	if a.db.QueryRow(r.Context(), `SELECT wbl_scope_granted($1,$2,$3,'asset_write')`, who(r).ID, v.UnitID, v.DepartmentID).Scan(&scopeGranted) != nil || !scopeGranted {
+		fail(w, 403, "Anda tidak berwenang menambah aset pada unit/departemen ini")
 		return
 	}
 	if v.Condition == "" {
@@ -114,18 +130,38 @@ func (a app) createAsset(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	if v.LocationID != nil && *v.LocationID != "" {
+		var unit string
+		if !disposalUUID.MatchString(*v.LocationID) || tx.QueryRow(ctx, `WITH RECURSIVE ancestors AS(SELECT id,parent_id,unit_id,0 AS depth,ARRAY[id] AS path FROM locations WHERE id=$1 UNION ALL SELECT p.id,p.parent_id,p.unit_id,n.depth+1,n.path||p.id FROM locations p JOIN ancestors n ON p.id=n.parent_id WHERE NOT p.id=ANY(n.path)) SELECT unit_id FROM ancestors WHERE unit_id IS NOT NULL ORDER BY depth LIMIT 1`, *v.LocationID).Scan(&unit) != nil || unit != v.UnitID {
+			fail(w, 422, "Lokasi harus berada pada hierarki unit bisnis aset")
+			return
+		}
+		var locationDepartment *string
+		var permitted bool
+		if tx.QueryRow(ctx, effectiveLocationDepartmentSQL, *v.LocationID).Scan(&locationDepartment) != nil {
+			fail(w, 422, "Lokasi tidak ditemukan")
+			return
+		}
+		if locationDepartment != nil && (tx.QueryRow(ctx, `SELECT wbl_scope_granted($1,$2,$3,'asset_write')`, who(r).ID, v.UnitID, *locationDepartment).Scan(&permitted) != nil || !permitted) {
+			fail(w, 403, "Departemen lokasi berada di luar kewenangan penempatan Anda")
+			return
+		}
+	}
 	var id string
 	err = tx.QueryRow(ctx, `INSERT INTO assets(inventory_no,name,category_id,unit_id,location_id,condition,usage_status,purchase_cost,
-	 acquired_on,wbl_life_months,wbl_residual,location_detail,serial_number,custodian)
-	 VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14) RETURNING id`,
+	 acquired_on,wbl_life_months,wbl_residual,location_detail,serial_number,custodian,department_id)
+	 VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15) RETURNING id`,
 		v.InventoryNo, v.Name, v.CategoryID, v.UnitID, v.LocationID, v.Condition, v.UsageStatus, v.PurchaseCost, acquired, v.Life,
-		v.Residual, strings.TrimSpace(v.LocationDetail), strings.TrimSpace(v.Serial), strings.TrimSpace(v.Custodian)).Scan(&id)
+		v.Residual, strings.TrimSpace(v.LocationDetail), strings.TrimSpace(v.Serial), strings.TrimSpace(v.Custodian), v.DepartmentID).Scan(&id)
 	if err != nil {
 		fail(w, 409, "Aset gagal disimpan. Periksa nomor inventaris dan referensi")
 		return
 	}
 	if photo != nil {
-		if _,err=tx.Exec(ctx,`INSERT INTO asset_photo_gallery(asset_id,storage_key,mime_type,filename,size_bytes,uploaded_by) VALUES($1,$2,$3,$4,$5,$6)`,id,photo.key,photo.mime,photo.name,photo.size,who(r).ID);err!=nil{fail(w,500,"Galeri foto aset gagal dicatat");return}
+		if _, err = tx.Exec(ctx, `INSERT INTO asset_photo_gallery(asset_id,storage_key,mime_type,filename,size_bytes,uploaded_by) VALUES($1,$2,$3,$4,$5,$6)`, id, photo.key, photo.mime, photo.name, photo.size, who(r).ID); err != nil {
+			fail(w, 500, "Galeri foto aset gagal dicatat")
+			return
+		}
 		if _, err = tx.Exec(ctx, `INSERT INTO asset_photos(asset_id,storage_key,mime_type) VALUES($1,$2,$3)`, id, photo.key, photo.mime); err != nil {
 			fail(w, 500, "Foto aset gagal dicatat")
 			return
@@ -141,16 +177,27 @@ func (a app) createAsset(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a app) assetRecord(w http.ResponseWriter, r *http.Request, id string) {
+	w.Header().Set("Cache-Control", "private, no-store")
 	var data []byte
 	err := a.db.QueryRow(r.Context(), `SELECT json_build_object(
 	 'id',a.id,'inventory_no',a.inventory_no,'name',a.name,'category',c.name,'kind',c.kind,'unit',u.name,
 	 'condition',a.condition,'usage_status',a.usage_status,'serial_number',a.serial_number,'custodian',a.custodian,
+	 'brand',a.brand,'model',a.model,'description',a.description,
+	 'can_write',wbl_asset_allowed($3,a.id,'asset_write'),'location_id',a.location_id,'category_id',a.category_id,'subcategory_id',a.subcategory_id,'subcategory',sc.name,'assigned_user_id',a.assigned_user_id,'updated_at',a.updated_at,'department',dept.name,'unit_id',a.unit_id,'department_id',a.department_id,
 	 'building',coalesce(b.name,l.name),'area',CASE WHEN b.id IS NOT NULL THEN l.name END,
 	 'location_detail',a.location_detail,'has_photo',p.asset_id IS NOT NULL,
-     'purchase_cost',CASE WHEN $2='admin' THEN a.purchase_cost::text END)
+     'purchase_cost',CASE WHEN $2='admin' THEN a.purchase_cost::text END,
+     'financial_period',to_char((now() AT TIME ZONE 'Asia/Makassar')::date,'YYYY-MM'),
+     'book_value',CASE WHEN $2='admin' THEN m.closing_value::text END,
+     'accumulated_depreciation',CASE WHEN $2='admin' THEN m.accumulated::text END,
+     'monthly_expense',CASE WHEN $2='admin' THEN m.expense::text END,
+     'life_months',CASE WHEN $2='admin' THEN a.wbl_life_months END,
+     'residual',CASE WHEN $2='admin' THEN a.wbl_residual::text END)
 	 FROM assets a JOIN categories c ON c.id=a.category_id JOIN business_units u ON u.id=a.unit_id
 	 LEFT JOIN locations l ON l.id=a.location_id LEFT JOIN locations b ON b.id=l.parent_id
-	 LEFT JOIN asset_photos p ON p.asset_id=a.id WHERE a.id::text=$1 AND a.archived_at IS NULL`, id, who(r).Role).Scan(&data)
+	 LEFT JOIN asset_subcategories sc ON sc.id=a.subcategory_id LEFT JOIN departments dept ON dept.id=a.department_id
+	 LEFT JOIN wbl_asset_movement(date_trunc('month',now() AT TIME ZONE 'Asia/Makassar')::date) m ON m.asset_id=a.id
+	 LEFT JOIN asset_photos p ON p.asset_id=a.id WHERE a.id::text=$1 AND a.archived_at IS NULL AND wbl_asset_allowed($3,a.id,'asset_read')`, id, who(r).Role, who(r).ID).Scan(&data)
 	if err != nil {
 		fail(w, 404, "Aset tidak ditemukan")
 		return
@@ -159,12 +206,13 @@ func (a app) assetRecord(w http.ResponseWriter, r *http.Request, id string) {
 }
 
 func (a app) assetPhoto(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "private, no-store")
 	if !staff(w, r) {
 		return
 	}
 	var key, contentType string
 	err := a.db.QueryRow(r.Context(), `SELECT p.storage_key,p.mime_type FROM asset_photos p
-	 JOIN assets a ON a.id=p.asset_id WHERE p.asset_id::text=$1 AND a.archived_at IS NULL`, chi.URLParam(r, "id")).Scan(&key, &contentType)
+	 JOIN assets a ON a.id=p.asset_id WHERE p.asset_id::text=$1 AND a.archived_at IS NULL AND wbl_asset_allowed($2,a.id,'asset_read')`, chi.URLParam(r, "id"), who(r).ID).Scan(&key, &contentType)
 	if err != nil {
 		fail(w, 404, "Foto aset tidak ditemukan")
 		return

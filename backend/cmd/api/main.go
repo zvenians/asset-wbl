@@ -12,7 +12,6 @@ import (
 	"net"
 	"net/http"
 	"os"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -182,68 +181,7 @@ func (a app) assets(w http.ResponseWriter, r *http.Request) {
 	}
 	switch r.Method {
 	case "GET":
-		page, _ := strconv.Atoi(r.URL.Query().Get("page"))
-		if page < 1 {
-			page = 1
-		}
-		if page > 100000 {
-			page = 100000
-		}
-		q := r.URL.Query().Get("q")
-		kind := r.URL.Query().Get("kind")
-		locationID := r.URL.Query().Get("location_id")
-		unit := r.URL.Query().Get("unit")
-		if locationID != "" {
-			valid, _ := regexp.MatchString(`^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$`, locationID)
-			if !valid {
-				fail(w, 422, "Lokasi tidak valid")
-				return
-			}
-		}
-		if kind != "vehicle" && kind != "property" && kind != "" {
-			fail(w, 422, "Jenis aset tidak valid")
-			return
-		}
-		filter := " FROM assets a JOIN categories c ON c.id=a.category_id JOIN business_units b ON b.id=a.unit_id LEFT JOIN locations l ON l.id=a.location_id LEFT JOIN locations parent ON parent.id=l.parent_id WHERE a.archived_at IS NULL AND ($1='' OR a.inventory_no ILIKE '%'||$1||'%' OR a.name ILIKE '%'||$1||'%') AND ($2='' OR ($2='property' AND c.kind IN ('land','building')) OR c.kind=$2) AND ($3='' OR a.location_id IN (WITH RECURSIVE tree(id) AS (SELECT nullif($3,'')::uuid UNION SELECT child.id FROM locations child JOIN tree ON child.parent_id=tree.id) SELECT id FROM tree)) AND ($4='' OR b.name=$4)"
-		var total int
-		if err := a.db.QueryRow(r.Context(), "SELECT count(*)"+filter, q, kind, locationID, unit).Scan(&total); err != nil {
-			fail(w, 500, "Gagal menghitung aset")
-			return
-		}
-		order := "a.created_at DESC"
-		if requested := r.URL.Query().Get("sort"); requested != "" {
-			fields := map[string]string{"name": "a.name", "category": "c.name", "unit": "b.name", "location": "coalesce(parent.name,l.name)", "condition": "a.condition", "usage_status": "a.usage_status", "custodian": "a.custodian"}
-			if who(r).Role == "admin" {
-				fields["purchase_cost"] = "a.purchase_cost"
-			}
-			key := strings.TrimPrefix(requested, "-")
-			column, ok := fields[key]
-			if !ok {
-				fail(w, 422, "Kolom pengurutan tidak tersedia")
-				return
-			}
-			order = column + " ASC"
-			if key != requested {
-				order = column + " DESC"
-			}
-		}
-		rows, err := a.db.Query(r.Context(), "SELECT a.id,a.inventory_no,a.name,c.name,c.kind,b.name,a.condition,a.usage_status,coalesce(parent.name,l.name),CASE WHEN parent.id IS NOT NULL THEN l.name END,a.location_detail,a.custodian,CASE WHEN $6='admin' THEN a.purchase_cost::text END"+filter+" ORDER BY "+order+" NULLS LAST,a.id LIMIT 25 OFFSET $5", q, kind, locationID, unit, (page-1)*25, who(r).Role)
-		if err != nil {
-			fail(w, 500, "Gagal memuat aset")
-			return
-		}
-		defer rows.Close()
-		items := []any{}
-		for rows.Next() {
-			var id, no, name, category, kind, unit, condition, status string
-			var building, area, cost *string
-			var locationDetail, custodian string
-			if rows.Scan(&id, &no, &name, &category, &kind, &unit, &condition, &status, &building, &area, &locationDetail, &custodian, &cost) == nil {
-				items = append(items, map[string]any{"id": id, "inventory_no": no, "name": name, "category": category, "kind": kind, "unit": unit, "condition": condition, "usage_status": status,
-					"building": building, "area": area, "location_detail": locationDetail, "custodian": custodian, "purchase_cost": cost})
-			}
-		}
-		respond(w, 200, map[string]any{"items": items, "page": page, "total": total, "page_size": 25})
+		a.assetRegister(w, r)
 	case "POST":
 		a.createAsset(w, r)
 	default:
@@ -270,24 +208,26 @@ func (a app) master(w http.ResponseWriter, r *http.Request) {
 	}
 	kind := chi.URLParam(r, "kind")
 	var sql string
+	var args []any
 	switch kind {
 	case "categories":
 		sql = "SELECT id,name,kind FROM categories ORDER BY name"
 	case "units":
-		sql = "SELECT id,name,'' FROM business_units ORDER BY name"
+		sql = "SELECT id,name,'' FROM business_units WHERE archived_at IS NULL ORDER BY name"
 	case "departments":
-		sql = "SELECT d.id,d.name || coalesce(' · ' || u.name,''),'' FROM departments d LEFT JOIN business_units u ON u.id=d.unit_id ORDER BY d.name,u.name"
+		sql = "SELECT d.id,d.name || coalesce(' · ' || u.name,''),'' FROM departments d LEFT JOIN business_units u ON u.id=d.unit_id WHERE u.archived_at IS NULL ORDER BY d.name,u.name"
 	case "conditions":
 		sql = "SELECT DISTINCT condition,replace(condition,'_',' '),'' FROM assets ORDER BY 1"
 	case "usage-status":
 		sql = "SELECT DISTINCT usage_status,replace(usage_status,'_',' '),'' FROM assets ORDER BY 1"
 	case "locations":
-		sql = "SELECT id,name,'' FROM locations ORDER BY name"
+		sql = "SELECT id,name,'' FROM locations WHERE wbl_location_allowed($1,id) AND NOT EXISTS(SELECT 1 FROM business_units b WHERE b.id=locations.unit_id AND b.archived_at IS NOT NULL) ORDER BY name"
+		args = []any{who(r).ID}
 	default:
 		fail(w, 404, "Master tidak ditemukan")
 		return
 	}
-	rows, err := a.db.Query(r.Context(), sql)
+	rows, err := a.db.Query(r.Context(), sql, args...)
 	if err != nil {
 		fail(w, 500, "Gagal memuat master")
 		return
@@ -304,7 +244,7 @@ func (a app) master(w http.ResponseWriter, r *http.Request) {
 }
 func (a app) reports(w http.ResponseWriter, r *http.Request) {
 	id := who(r)
-	rows, err := a.db.Query(r.Context(), "SELECT id,asset_id,description,location_text,urgency,status,created_at,incident_type,EXISTS(SELECT 1 FROM report_photos p WHERE p.report_id=r.id) FROM damage_reports r WHERE $1<>'reporter' OR reporter_id=$2 ORDER BY created_at DESC LIMIT 100", id.Role, id.ID)
+	rows, err := a.db.Query(r.Context(), "SELECT id,asset_id,description,location_text,urgency,status,created_at,incident_type,EXISTS(SELECT 1 FROM report_photos p WHERE p.report_id=r.id) FROM damage_reports r WHERE reporter_id=$2 OR ($1<>'reporter' AND (r.asset_id IS NOT NULL AND wbl_asset_allowed($2,r.asset_id,'asset_read'))) OR $1='admin' ORDER BY created_at DESC LIMIT 100", id.Role, id.ID)
 	if err != nil {
 		fail(w, 500, "Gagal memuat laporan")
 		return
@@ -352,6 +292,9 @@ func (a app) createReport(w http.ResponseWriter, r *http.Request) {
 		fail(w, 422, "Urgensi tidak valid")
 		return
 	}
+	if q.AssetID != nil && !a.assetAllowed(w, r, *q.AssetID, "asset_report") {
+		return
+	}
 	var id string
 	err := a.db.QueryRow(r.Context(), "INSERT INTO damage_reports(reporter_id,asset_id,location_text,description,urgency,incident_type) VALUES($1,$2,$3,$4,$5,$6) RETURNING id", who(r).ID, q.AssetID, q.Location, q.Description, q.Urgency, q.IncidentType).Scan(&id)
 	if err != nil {
@@ -369,6 +312,9 @@ func NewHandler(db *pgxpool.Pool) http.Handler {
 	r.Use(middleware.Recoverer, middleware.RequestID)
 	r.Use(func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+			if token := req.Header.Get("x-vercel-oidc-token"); os.Getenv("VERCEL") != "" && token != "" {
+				req = req.WithContext(context.WithValue(req.Context(), storageIdentityKey{}, token))
+			}
 			origin := req.Header.Get("Origin")
 			if origin != "" && slices.ContainsFunc(strings.Split(os.Getenv("WEB_ORIGIN"), ","), func(allowed string) bool { return strings.TrimSpace(allowed) == origin }) {
 				w.Header().Add("Vary", "Origin")
@@ -411,6 +357,7 @@ func NewHandler(db *pgxpool.Pool) http.Handler {
 		}
 		respond(w, http.StatusOK, map[string]string{"status": "ok"})
 	})
+	registerAPIDocs(r)
 	r.Post("/api/v1/auth/login", a.login)
 	r.Group(func(r chi.Router) {
 		r.Use(a.auth)
@@ -432,8 +379,14 @@ func NewHandler(db *pgxpool.Pool) http.Handler {
 			log.Fatalf("WEB_DIST_DIR: %v", err)
 		}
 		r.Handle("/*", http.FileServer(http.Dir(dir)))
-		r.Get("/assets/{id}",func(w http.ResponseWriter,r *http.Request){if !disposalUUID.MatchString(chi.URLParam(r,"id")){http.FileServer(http.Dir(dir)).ServeHTTP(w,r);return};http.ServeFile(w,r,dir+"/index.html")})
-		r.Get("/assets/{id}/edit",func(w http.ResponseWriter,r *http.Request){http.ServeFile(w,r,dir+"/index.html")})
+		r.Get("/assets/{id}", func(w http.ResponseWriter, r *http.Request) {
+			if !disposalUUID.MatchString(chi.URLParam(r, "id")) {
+				http.FileServer(http.Dir(dir)).ServeHTTP(w, r)
+				return
+			}
+			http.ServeFile(w, r, dir+"/index.html")
+		})
+		r.Get("/assets/{id}/edit", func(w http.ResponseWriter, r *http.Request) { http.ServeFile(w, r, dir+"/index.html") })
 	}
 	if dir := os.Getenv("PORTAL_DIST_DIR"); dir != "" {
 		if _, err := fs.Stat(os.DirFS(dir), "index.html"); err != nil {

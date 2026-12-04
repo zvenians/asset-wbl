@@ -1,4 +1,7 @@
 name: Verify WBL Asset
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
 on:
   push:
     branches: [main, feat/wbl-asset-intelligence-disposal]
@@ -18,6 +21,7 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm build
+      - run: node --experimental-strip-types --test verification/blob-store.test.ts
   backend:
     runs-on: ubuntu-latest
     steps:
@@ -62,6 +66,13 @@ jobs:
                   raise SystemExit(result.returncode)
               print(f'{path}: applied')
           PY
+      - name: Refresh the demo catalog twice
+        env:
+          POSTGRES_CONTAINER: ${{ job.services.postgres.id }}
+        run: |
+          for attempt in 1 2; do
+            docker exec -i "$POSTGRES_CONTAINER" psql -X -v ON_ERROR_STOP=1 -U postgres -d wbl < scripts/refresh-demo-catalog.sql
+          done
   disposal-integration:
     strategy:
       fail-fast: false
@@ -107,18 +118,11 @@ jobs:
                   print(f'{path}: {result.stderr}')
                   raise SystemExit(result.returncode)
           PY
-      - name: Run disposal lifecycle test
+      - name: Exercise all database-backed authorization and workflow tests
         working-directory: backend
         env:
           DISPOSAL_TEST_DATABASE_URL: postgres://postgres:test-only@localhost:5432/wbl?sslmode=disable
-        run: go test ./cmd/api -run '^TestDisposalLifecycle$' -count=1
-      - name: Check draft isolation, file validation and concurrent requests
-        working-directory: backend
-        env:
-          DISPOSAL_TEST_DATABASE_URL: postgres://postgres:test-only@localhost:5432/wbl?sslmode=disable
-        run: |
-          go test ./cmd/api -run '^(TestPrivateDraftAndEvidence|TestAccountRevocation|TestDisposalResponsibilities)$' -count=1
-          go test ./internal/worker -run '^TestDeadlineReminders$' -count=1
+        run: go test ./... -p 1 -count=1
       - uses: pnpm/action-setup@v4
         with:
           version: 10.28.0
@@ -141,6 +145,7 @@ jobs:
           WEB_DIST_DIR: ../apps/workspace/dist
           PORTAL_DIST_DIR: ../apps/reporting-portal/dist
           WBL_APP_ENV: local
+          WBL_FINANCIAL_CORRECTIONS: simulation
           WBL_DISPOSAL_POLICY: demo-opening-v1
           API_ADDR: 127.0.0.1:17443
           WBL_LOCAL_TEST_URL: http://127.0.0.1:17443
@@ -153,8 +158,13 @@ jobs:
           curl --retry 10 --retry-connrefused --retry-delay 1 -fsS "$WBL_LOCAL_TEST_URL/health"
           cd ..
           python verification/login_browser.py
+          python verification/reporting_upload_browser.py
           python verification/disposal_browser.py
+          python verification/document_browser.py
           python verification/operations_browser.py
+          if [ "$WBL_TEST_BROWSER" = chromium ]; then
+            python verification/map_browser.py
+          fi
       - uses: actions/upload-artifact@v4
         if: always()
         with:

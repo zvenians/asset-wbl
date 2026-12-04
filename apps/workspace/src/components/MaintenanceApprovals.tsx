@@ -1,0 +1,11 @@
+import {useEffect,useState} from 'react';
+import {Button} from './coss/button';
+import {ActionDialog} from './ActionDialog';
+import type {ActionConfig} from './ActionDialog';
+type Order={id:string;asset:string;can_approve?:boolean};
+export function MaintenanceApprovals({orders,api,onSaved,compact=false}:{compact?:boolean;orders:Order[];api:(path:string,options?:RequestInit)=>Promise<any>;onSaved:()=>Promise<void>}){
+ const[action,setAction]=useState<ActionConfig|null>(null),[error,setError]=useState('');
+ const pending=orders.filter(order=>order.can_approve);
+ async function decide(order:Order,decision:string){setError('');try{const staff:{id:string;name:string}[]=decision==='approve'?await api('/maintenance/assignees'):[];setAction({title:decision==='approve'?'Setujui pekerjaan':decision==='reject'?'Tolak pekerjaan':'Kembalikan untuk revisi',description:order.asset,confirm:'Simpan keputusan',fields:[...(decision==='approve'?[{name:'assignee_id',label:'Teknisi yang ditugaskan',kind:'select' as const,required:true,options:[{value:'',label:'Pilih teknisi'},...staff.map(person=>({value:person.id,label:person.name}))]}]:[]),{name:'note',label:'Catatan keputusan',kind:'textarea',required:decision!=='approve',minLength:decision==='approve'?0:8}],onSubmit:async values=>{await api('/maintenance/work-orders/'+order.id+'/approval',{method:'POST',body:JSON.stringify({...values,action:decision})});await onSaved()}})}catch(cause){setError((cause as Error).message)}}
+ return <section className={compact?'maintenance-decisions':'maintenance-approvals'} aria-label="Persetujuan maintenance">{!compact&&<><h2>Persetujuan Pengelola Aset</h2><p>Pemohon tidak bisa menyetujui pengajuannya sendiri.</p></>}{error&&<p role="alert" className="error">{error}</p>}{pending.length===0?<p>Tidak ada pekerjaan yang menunggu keputusan Anda.</p>:pending.map(order=><article key={order.id}>{!compact&&<strong>{order.asset}</strong>}<div className="row-actions"><Button onClick={()=>decide(order,'approve')}>Tinjau dan setujui</Button><Button variant="outline" onClick={()=>decide(order,'revision')}>Minta revisi</Button><Button variant="destructive-outline" onClick={()=>decide(order,'reject')}>Tolak</Button></div></article>)}<ActionDialog config={action} onClose={()=>setAction(null)}/></section>
+}

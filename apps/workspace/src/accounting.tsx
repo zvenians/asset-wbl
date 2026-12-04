@@ -1,3 +1,4 @@
+import {LocationPicker} from './components/LocationPicker';
 import {rupiah} from './format';
 import {useEffect,useRef,useState} from 'react';
 import type {FormEvent} from 'react';
@@ -32,20 +33,18 @@ function firstCharge(cost:string,residual:string,months:number){
 }
 
 export function AssetRegistration({api,units,onClose,onSaved}:{api:Api;units:Option[];onClose:()=>void;onSaved:()=>void}){
- const[categories,setCategories]=useState<Category[]>([]),[locations,setLocations]=useState<Location[]>([]);
- const[form,setForm]=useState({inventory_no:'',name:'',category_id:'',unit_id:'',building_id:'',location_id:'',location_detail:'',
+ const[categories,setCategories]=useState<Category[]>([]),[locations,setLocations]=useState<Location[]>([]),[departments,setDepartments]=useState<(Option&{unit_id:string|null})[]>([]);
+ const[form,setForm]=useState({inventory_no:'',name:'',category_id:'',unit_id:'',department_id:'',building_id:'',location_id:'',location_detail:'',
   acquired_on:'',purchase_cost:'',life_months:'',residual:'0',serial_number:'',custodian:'',condition:'baik'});
  const[photo,setPhoto]=useState<File|null>(null),[busy,setBusy]=useState(false),[error,setError]=useState('');
  useEffect(()=>{
   let active=true;
-  Promise.all([api('/asset-accounting/categories'),api('/locations/tree')])
-   .then(([cats,tree])=>{if(active){setCategories(cats);setLocations(tree)}})
+  Promise.all([api('/asset-accounting/categories'),api('/locations/tree'),api('/master/asset-edit-options')])
+   .then(([cats,tree,options])=>{if(active){setCategories(cats);setLocations(tree);setDepartments(options.departments||[])}})
    .catch((e:Error)=>{if(active)setError(e.message)});
   return()=>{active=false};
  },[api]);
  const category=categories.find(c=>c.id===form.category_id);
- const buildings=locations.filter(item=>item.unit_id===form.unit_id&&!item.parent_id);
- const areas=locations.filter(item=>item.unit_id===form.unit_id&&item.parent_id===form.building_id);
  const charge=category?firstCharge(form.purchase_cost,form.residual,Number(form.life_months)):null;
  function field(key:keyof typeof form,value:string){setForm(current=>({...current,[key]:value}))}
  async function save(e:FormEvent){
@@ -79,14 +78,11 @@ export function AssetRegistration({api,units,onClose,onSaved}:{api:Api;units:Opt
     <label>Foto aset (JPEG atau PNG)<input type="file" accept="image/jpeg,image/png" onChange={e=>setPhoto(e.target.files?.[0]??null)}/></label>
    </fieldset>
    <fieldset disabled={busy}><legend>Lokasi aset</legend>
-    <label>Unit bisnis<select value={form.unit_id} required onChange={e=>setForm({...form,unit_id:e.target.value,building_id:'',location_id:''})}>
+    <label>Unit bisnis<select value={form.unit_id} required onChange={e=>setForm({...form,unit_id:e.target.value,department_id:'',building_id:'',location_id:''})}>
      <option value="">Pilih unit</option>{units.map(u=><option key={u.id} value={u.id}>{u.name}</option>)}</select></label>
-    <label>Bangunan (kelas 1)<select required value={form.building_id} disabled={!form.unit_id} onChange={e=>setForm({...form,building_id:e.target.value,location_id:''})}>
-     <option value="">Pilih bangunan</option>{buildings.map(l=><option key={l.id} value={l.id}>{l.name}</option>)}</select></label>
-    {form.unit_id&&buildings.length===0&&<p>Unit ini belum memiliki bangunan pada master lokasi.</p>}
-    <label>Lantai atau area (kelas 2)<select required value={form.location_id} disabled={!form.building_id} onChange={e=>field('location_id',e.target.value)}>
-     <option value="">Pilih lantai atau area</option>{areas.map(l=><option key={l.id} value={l.id}>{l.name}</option>)}</select></label>
-    <label>Lokasi spesifik (kelas 3)<input placeholder="Contoh: Ruang panel, rak sebelah pintu" value={form.location_detail} onChange={e=>field('location_detail',e.target.value)}/></label>
+    <label>Departemen<select aria-label="Departemen aset" value={form.department_id} onChange={event=>field('department_id',event.target.value)}><option value="">Belum ditetapkan</option>{departments.filter(department=>!department.unit_id||department.unit_id===form.unit_id).map(department=><option key={department.id} value={department.id}>{department.name}</option>)}</select></label>
+    <LocationPicker locations={locations} unitId={form.unit_id} value={form.location_id} onChange={id=>field('location_id',id)} disabled={busy}/>
+    <label>Keterangan titik penempatan<input placeholder="Contoh: Ruang panel, rak sebelah pintu" value={form.location_detail} onChange={e=>field('location_detail',e.target.value)}/></label>
    </fieldset>
    <fieldset disabled={busy}><legend>Perolehan dan penyusutan</legend>
     <label>Tanggal perolehan<input type="date" min="1900-01-01" max="9999-12-31" required value={form.acquired_on} onChange={e=>field('acquired_on',e.target.value)}/></label>
@@ -113,7 +109,7 @@ export function MovementPanel({api,units}:{api:Api;units:Option[]}){
  useEffect(()=>{
   if(!period){setData(null);return}
   const controller=new AbortController();
-  const params=new URLSearchParams({period,unit,category});
+  const params=new URLSearchParams({period,unit,category,page:String(page)});
   setLoading(true);setError('');
   const load=()=>api('/asset-accounting/movement?'+params,{signal:controller.signal})
    .then((value:Movement)=>{if(!controller.signal.aborted){setData(value);setError('')}})
@@ -122,9 +118,10 @@ export function MovementPanel({api,units}:{api:Api;units:Option[]}){
   void load();
   const interval=window.setInterval(()=>{if(document.visibilityState==='visible')void load()},15000);
   return()=>{controller.abort();window.clearInterval(interval)};
- },[api,period,unit,category,refresh]);
- const maxPage=Math.max(1,Math.ceil((data?.rows.length??0)/30));
- const currentPage=Math.min(page,maxPage),offset=(currentPage-1)*30;
+ },[api,period,unit,category,refresh,page]);
+ const maxPage=Math.max(1,Math.ceil((data?.total??0)/30));
+ useEffect(()=>{if(data && !loading && page>maxPage)setPage(maxPage)},[data, loading, page, maxPage]);
+ const currentPage=Math.min(page,maxPage);
  return <section className="asset-accounting depreciation-report">
   <div className="accounting-filters">
    <label>Bulan dan tahun<input type="month" required value={period} onChange={e=>{setPeriod(e.target.value);setPage(1)}}/></label>
@@ -144,11 +141,11 @@ export function MovementPanel({api,units}:{api:Api;units:Option[]}){
     <div><span>Nilai buku akhir bulan</span><strong>{rupiah(data.closing_value)}</strong></div>
     <div><span>Selisih revaluasi bulan ini</span><strong>{rupiah(data.revaluation_delta)}</strong></div>
    </div>
-   {data.incomplete>0&&<p className="accounting-hint">{data.incomplete.toLocaleString('id-ID')} aset tanpa profil lengkap dihitung dalam jumlah aset. Nilai keuangannya belum masuk total.</p>}
+   {data.incomplete>0&&<p className="accounting-hint">Nilai {data.incomplete.toLocaleString('id-ID')} aset belum masuk total karena profilnya belum lengkap.</p>}
    <div className="table-scroll depreciation-scroll" role="region" tabIndex={0} aria-label="Tabel penyusutan bulanan"><table><thead><tr>
     <th scope="col">Aset</th><th>Unit bisnis</th><th>Kategori</th><th>Mulai dihitung</th><th>Umur (bulan)</th>
     <th>Harga perolehan</th><th>Dasar hitung</th><th>Beban periode ini</th><th>Akumulasi</th><th>Revaluasi</th><th>Nilai buku akhir</th>
-   </tr></thead><tbody>{data.rows.slice(offset,offset+30).map(row=><tr key={row.id}>
+   </tr></thead><tbody>{data.rows.map(row=><tr key={row.id}>
     <th scope="row"><strong>{row.name}</strong><span className="tabular">{row.inventory_no}</span></th><td>{row.unit}</td><td>{row.category}</td><td>{row.begins_on?.slice(0,7)??'—'}</td><td>{row.months??'—'}</td>
     <td>{rupiah(row.cost)}</td><td>{rupiah(row.basis)}</td><td>{rupiah(row.expense)}</td><td>{rupiah(row.accumulated)}</td><td>{rupiah(row.revaluation_delta)}</td><td>{rupiah(row.closing_value)}</td>
    </tr>)}</tbody></table>{!data.rows.length&&<p className="table-message">Tidak ada aset pada filter ini.</p>}</div>
@@ -200,7 +197,7 @@ export function RevaluationPanel({api}:{api:Api}){
  }
  return <section className="asset-accounting">
   <form className="revaluation-form" onSubmit={save}>
-   <div><h2>Buat usulan revaluasi</h2><p>Isi dari laporan KJPP. Usulan baru mengubah nilai setelah Anda menerapkannya.</p></div>
+   <div><h2>Buat usulan revaluasi</h2><p>Gunakan laporan KJPP. Nilai aset berubah setelah usulan diterapkan.</p></div>
    <label>Cari aset<input value={search} onChange={e=>{setSearch(e.target.value);setSelected(null);setMatches([])}} placeholder="Nomor inventaris atau nama aset"/></label>
    {matches.length>0&&<div className="revaluation-matches">{matches.map(asset=><button type="button" key={asset.id} onClick={()=>{setSelected(asset);setSearch(asset.inventory_no+' · '+asset.name)}}>
     {asset.inventory_no} · {asset.name}</button>)}</div>}

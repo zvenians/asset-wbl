@@ -22,7 +22,7 @@ func (a app) addDisposalPhoto(w http.ResponseWriter, r *http.Request) {
 	}
 	var owner, status string
 	var mayRealize bool
-	if a.db.QueryRow(r.Context(), `SELECT requested_by,status,'complete'=ANY(wbl_disposal_grants($2,asset_id)) FROM disposal_requests WHERE id=$1`, id, who(r).ID).Scan(&owner, &status, &mayRealize) != nil {
+	if a.db.QueryRow(r.Context(), `SELECT requested_by,status,'complete'=ANY(wbl_disposal_grants($2,asset_id)) FROM disposal_requests WHERE id=$1 AND wbl_asset_allowed($2,asset_id,'asset_read')`, id, who(r).ID).Scan(&owner, &status, &mayRealize) != nil {
 		fail(w, 404, "Pengajuan tidak ditemukan")
 		return
 	}
