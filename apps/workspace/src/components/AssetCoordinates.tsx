@@ -16,6 +16,14 @@ type Coordinates = {revision: number; location_path: string[]; actual: Point | n
 type API = (path: string, options?: RequestInit) => Promise<Coordinates>;
 const sources: Record<string, string> = {manual: 'Input manual', device: 'GPS perangkat', map_picker: 'Peta'};
 
+export function AssetCoordinateReference({id, api}: {id: string; api: API}) {
+  const [open, setOpen] = useState(false);
+  return <details className="asset-coordinate-reference" onToggle={event => setOpen(event.currentTarget.open)}>
+    <summary>Lihat titik aset saat ini</summary>
+    {open && <AssetCoordinates id={id} api={api}/>}
+  </details>;
+}
+
 export function AssetCoordinates({id, api, edit = false}: {id: string; api: API; edit?: boolean}) {
   const path = '/assets/' + id + '/coordinates';
   const [data, setData] = useState<Coordinates | null>(null);

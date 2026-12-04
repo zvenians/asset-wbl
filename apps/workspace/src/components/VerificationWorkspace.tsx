@@ -1,4 +1,5 @@
 import {VerificationTeam} from './VerificationTeam';
+import {AssetCoordinateReference} from './AssetCoordinates';
 import {StocktakeReconciliation} from './StocktakeReconciliation';
 import {ObservationHistory} from './ObservationHistory';
 import {useNavigationGuard,useUnsavedForm} from './NavigationGuard';
@@ -28,6 +29,7 @@ export default function VerificationWorkspace({api,role,viewer,units,onPhotos}:{
  const session=sessions.find(s=>s.id===selected);
  const guard=useNavigationGuard();
  const[observationDirty,setObservationDirty]=useState(false),[expectedRevision,setExpectedRevision]=useState<number|undefined>(),[historyID,setHistoryID]=useState(''),[locationProgress,setLocationProgress]=useState<{location:string;total:number;verified:number}[]>([]);
+ const historyAsset = items.find(item => item.id === historyID)?.asset_id;
  useUnsavedForm(observationDirty,busy,'hasil stock opname',()=>{setObservation(blank);setObservationDirty(false);setExpectedRevision(undefined)});
  useEffect(()=>{const request=new AbortController();api('/verification/sessions',{signal:request.signal}).then(v=>{if(!request.signal.aborted)setSessions(v)}).catch(e=>{if(!request.signal.aborted)setError(e.message)});return()=>request.abort()},[api,revision]);
  useEffect(()=>{if(role!=='admin')return;const request=new AbortController();Promise.all([api('/admin/users',{signal:request.signal}),api('/locations/tree',{signal:request.signal})]).then(([u,l])=>{
@@ -62,6 +64,7 @@ export default function VerificationWorkspace({api,role,viewer,units,onPhotos}:{
  {name:'Inventaris',render:i=><button className="mono" onClick={()=>selectObservation(i)}>{i.inventory_no}</button>},{name:'Aset',render:i=>i.name},{name:'Lokasi awal',render:i=>i.expected_location??'Belum tercatat'},{name:'Kondisi awal',render:i=>i.expected_condition},{name:'Pemeriksaan',render:i=>i.result?results[i.result]:'Belum diperiksa'},
  {name:'Foto lapangan',render:i=><div className="row-actions"><button onClick={()=>setHistoryID(i.id)}>Riwayat hasil</button>{i.photo_count>0&&<button onClick={()=>onPhotos('/verification/items/'+i.id+'/photos')}>Lihat {i.photo_count} foto</button>}{session.status==='open'&&session.can_record&&<button onClick={()=>setUploadItem(i)}>Tambah foto</button>}</div>}]}/>
  {historyID&&<ObservationHistory key={historyID} id={historyID} api={api} revision={revision}/>}
+ {historyAsset&&<AssetCoordinateReference key={historyID} id={historyAsset} api={api}/>}
  {uploadItem&&session.status==='open'&&session.can_record&&<form key={uploadItem.id} className="verification-form" onSubmit={async e=>{
   e.preventDefault();if(busy)return;const form=e.currentTarget;setBusy(true);setError('');
   try{await api('/verification/items/'+uploadItem.id+'/photos',{method:'POST',body:new FormData(form)});setUploadItem(null);setRevision(n=>n+1)}catch(error){setError((error as Error).message)}finally{setBusy(false)}

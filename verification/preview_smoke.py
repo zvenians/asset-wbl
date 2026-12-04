@@ -57,6 +57,8 @@ with sync_playwright() as pw:
     png = pages["admin"].screenshot(type="png")
     health = api["admin"].get(base + "/health")
     assert health.status == 200 and health.json()["status"] == "ok"
+    spec = api["admin"].get("openapi.json")
+    assert spec.ok and "/api/v1/assets/{id}/coordinates" in spec.json()["paths"]
     assert api["staff"].get("admin/users").status == 403
     assert api["reporter"].get("assets").status == 403
     assert api["reporter"].get("document-archive").status == 403
@@ -76,6 +78,20 @@ with sync_playwright() as pw:
         assert summary.json()["monthly_expense"] in ("100000", "100000.00"), summary.json()
     results["checks"].append("cutoff 14/15/16 and year boundary")
     asset = assets[0]
+    point_path = "assets/" + asset + "/coordinates"
+    point = api["admin"].get(point_path)
+    assert point.ok and point.json()["revision"] == 0, point.text()
+    position = {"expected_revision": 0, "latitude": -1.2345, "longitude": 116.8001, "source": "manual",
+                "observed_at": datetime.now(timezone.utc).isoformat(), "reason": "SIMULASI titik aset preview"}
+    assert api["staff"].patch(point_path, data=position).status == 403
+    saved_point = api["admin"].patch(point_path, data=position)
+    assert saved_point.ok, saved_point.text()
+    assert api["admin"].patch(point_path, data=position).status == 409
+    assert api["admin"].get(point_path).json()["actual"]["longitude"] == 116.8001
+    reset_point = api["admin"].patch(point_path, data={"expected_revision": 1, "latitude": None,
+                                                      "longitude": None, "reason": "SIMULASI lepas titik aset"})
+    assert reset_point.ok and api["admin"].get(point_path).json()["actual"] is None, reset_point.text()
+    results["checks"].append("OpenAPI, coordinate write authorization, conflict and reset")
     current_period = datetime.now(timezone(timedelta(hours=8))).strftime("%Y-%m")
     correction = api["admin"].get("assets/" + asset + "/financial-corrections").json()
     correction_input = {"expected_revision": correction["revision"], "purchase_cost": "1320000.00", "acquired_on": "2026-01-14", "life_months": 12, "residual": "0", "effective_period": current_period, "reason": "SIMULASI koreksi melalui preview terpisah " + number}

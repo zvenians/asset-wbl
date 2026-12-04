@@ -13,6 +13,7 @@ import {DocumentBrowser} from './components/DocumentBrowser';
 import {Input} from './components/coss/input';
 import {Button} from './components/coss/button';
 import {AssetRecordPage} from './components/AssetRecordPage';
+import {AssetCoordinateReference} from './components/AssetCoordinates';
 import {AssetPhotos} from './components/AssetPhotos';
 import {FinancialSummary} from './components/FinancialSummary';
 import {WorkerMonitor} from './components/WorkerMonitor';
@@ -322,6 +323,7 @@ function App(){
   try{
    const[current,departments]=await Promise.all([api('/assets/'+id),api('/master/departments')]);
    setAction({title:'Pindahkan aset',description:asset.inventory_no+' · '+asset.name,confirm:'Simpan mutasi',
+    context:<AssetCoordinateReference id={id} api={api}/>,
     fields:[{name:'unit_id',label:'Unit bisnis tujuan',kind:'combobox',required:true,value:current.unit_id,options:units.map(unit=>({value:unit.id,label:unit.name}))},
      {name:'department_id',label:'Departemen tujuan',kind:'combobox',value:current.department_id||'',options:[{value:'',label:'Tanpa departemen'},...departments.map((department:Master)=>({value:department.id,label:department.name}))]},
      {name:'location_id',label:'Lokasi tujuan',kind:'combobox',required:true,options:locations.map(location=>({value:location.id,label:location.name}))},
