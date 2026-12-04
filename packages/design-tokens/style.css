@@ -16,38 +16,39 @@
 }
 
 @theme {
-  --color-canvas: #F4F2EC;
+  --color-canvas: #F3F2EE;
   --color-surface: #ffffff;
-  --color-surface-soft: #FCFBF8;
-  --color-accent-soft: #EAEDE6;
-  --color-iris: #62675E;
-  --color-primary: #526247;
-  --color-primary-hover: #3F5136;
-  --color-ink: #242820;
-  --color-muted: #62675E;
-  --color-faint: #62675E;
-  --color-line: #E3E0D7;
-  --color-success: #28634E;
-  --color-warning: #845918;
-  --color-danger: #A2382D;
+  --color-surface-soft: #EBEAE5;
+  --color-accent-soft: #E5EBEC;
+  --color-iris: #505B56;
+  --color-primary: #354A56;
+  --color-primary-hover: #293B45;
+  --color-ink: #222725;
+  --color-muted: #505B56;
+  --color-faint: #505B56;
+  --color-line: #D9DCD6;
+  --color-success: #246246;
+  --color-warning: #8A5814;
+  --color-danger: #9D3437;
   /* Coss UI semantic aliases share the WBL token values. */
   --color-background: #FFFFFF;
-  --color-foreground: #242820;
+  --color-foreground: #222725;
   --color-card: #FFFFFF;
-  --color-card-foreground: #242820;
+  --color-card-foreground: #222725;
   --color-popover: #FFFFFF;
-  --color-muted-foreground: #62675E;
+  --color-muted-foreground: #505B56;
   --color-primary-foreground: #FFFFFF;
-  --color-secondary: #FCFBF8;
-  --color-secondary-foreground: #242820;
-  --color-input: #E3E0D7;
-  --color-ring: #526247;
-  --color-accent: #EAEDE6;
-  --color-destructive: #A2382D;
+  --color-secondary: #EBEAE5;
+  --color-secondary-foreground: #222725;
+  --color-input: #D9DCD6;
+  --color-brand-accent: #A77B45;
+  --color-ring: #326B91;
+  --color-accent: #E5EBEC;
+  --color-destructive: #9D3437;
   --color-destructive-foreground: #A12D2D;
   --color-success-foreground: #166044;
   --color-warning-foreground: #8B5815;
-  --color-info-foreground: #3F5136;
+  --color-info-foreground: #315C82;
   --radius-lg: .625rem;
   --radius-md: .5rem;
   --radius-2xl: 1rem;
@@ -68,7 +69,7 @@ body { margin: 0; }
 button, input, select, textarea { font: inherit; }
 button { cursor: pointer; }
 button:disabled { cursor: not-allowed; opacity: .5; }
-:focus-visible { outline: 2px solid var(--color-primary); outline-offset: 3px; }
+:focus-visible { outline: 2px solid var(--color-ring); outline-offset: 3px; }
 a { color: inherit; }
 h1, h2, h3 { font-family: var(--font-sans); letter-spacing: -.035em; font-weight: 600; }
 .tabular { font-variant-numeric: tabular-nums; }
