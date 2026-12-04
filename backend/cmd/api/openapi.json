@@ -4964,7 +4964,7 @@
           "disposals"
         ],
         "summary": "Create disposal group",
-        "description": "Staff/admin. Creates 2Ã¢â‚¬â€œ100 distinct scoped active asset drafts in a single group; conflicting active disposal returns 409.",
+        "description": "Staff/admin. Creates 2ÃƒÂ¢Ã¢â€šÂ¬Ã¢â‚¬Å“100 distinct scoped active asset drafts in a single group; conflicting active disposal returns 409.",
         "responses": {
           "201": {
             "description": "Successful response",
@@ -8246,7 +8246,7 @@
           "maintenance"
         ],
         "summary": "Update work order",
-        "description": "Only the assigned technician can execute an approved order. Final verification requires an independent verify responsibility holder, distinct from requester and assignee. Allowed transitions: terjadwalÃ¢â€ â€™dikerjakan, dikerjakanÃ¢â€ â€™menunggu_material/verifikasi, menunggu_materialÃ¢â€ â€™dikerjakan, verifikasiÃ¢â€ â€™selesai/dikerjakan. Submission to verification requires diagnosis, action, test results and the approved checklist; final completion checks cost evidence.",
+        "description": "Only the assigned technician can execute an approved order. Final verification requires an independent verify responsibility holder, distinct from requester and assignee. Allowed transitions: terjadwalÃƒÂ¢Ã¢â‚¬Â Ã¢â‚¬â„¢dikerjakan, dikerjakanÃƒÂ¢Ã¢â‚¬Â Ã¢â‚¬â„¢menunggu_material/verifikasi, menunggu_materialÃƒÂ¢Ã¢â‚¬Â Ã¢â‚¬â„¢dikerjakan, verifikasiÃƒÂ¢Ã¢â‚¬Â Ã¢â‚¬â„¢selesai/dikerjakan. Submission to verification requires diagnosis, action, test results and the approved checklist; final completion checks cost evidence.",
         "responses": {
           "200": {
             "description": "Successful response",
@@ -12508,6 +12508,142 @@
                 "schema": {
                   "type": "object",
                   "additionalProperties": true
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/vehicles/{id}/odometer": {
+      "post": {
+        "operationId": "recordVehicleOdometer",
+        "tags": [
+          "vehicles"
+        ],
+        "summary": "Catat odometer kendaraan",
+        "description": "Staff/admin; reporter is denied. Backend resource scope, ownership and workflow rules apply.",
+        "responses": {
+          "401": {
+            "description": "Missing or invalid bearer session",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Role, capability, ownership or separation-of-duties denied",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found or outside the caller scope",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Version conflict, duplicate or invalid workflow state",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation or reference constraint failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Request could not be completed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Database, storage or dependent service unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "Pembacaan tersimpan",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "odometer_km": {
+                      "type": "integer"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Route value validated by the handler."
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "previous_km",
+                  "reading_km"
+                ],
+                "properties": {
+                  "previous_km": {
+                    "type": "integer"
+                  },
+                  "reading_km": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 999999999
+                  },
+                  "reason": {
+                    "type": "string",
+                    "maxLength": 1000
+                  }
                 }
               }
             }

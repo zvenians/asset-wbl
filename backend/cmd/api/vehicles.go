@@ -172,3 +172,46 @@ func (a app) createVehicleRenewal(w http.ResponseWriter, r *http.Request) {
 	}
 	respond(w, 201, map[string]string{"id": renewalID})
 }
+
+func (a app) recordOdometer(w http.ResponseWriter, r *http.Request) {
+	id := chi.URLParam(r, "id")
+	if !staff(w, r) || !a.assetAllowed(w, r, id, "asset_write") {
+		return
+	}
+	var input struct {
+		Previous *int64 `json:"previous_km"`
+		Reading  *int64 `json:"reading_km"`
+		Reason   string `json:"reason"`
+	}
+	if json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&input) != nil || input.Previous == nil || input.Reading == nil || *input.Reading < 0 || *input.Reading > 999999999 || len(input.Reason) > 1000 {
+		fail(w, 422, "Periksa angka odometer dan catatan")
+		return
+	}
+	input.Reason = strings.TrimSpace(input.Reason)
+	if *input.Reading < *input.Previous && (who(r).Role != "admin" || len([]rune(input.Reason)) < 8) {
+		fail(w, 422, "Koreksi turun memerlukan administrator dan alasan minimal 8 karakter")
+		return
+	}
+	ctx := r.Context()
+	tx, err := a.db.Begin(ctx)
+	if err != nil {
+		fail(w, 503, "Transaksi belum tersedia")
+		return
+	}
+	defer tx.Rollback(ctx)
+	tag, err := tx.Exec(ctx, `UPDATE vehicles v SET odometer_km=$2 FROM assets a WHERE v.asset_id=$1 AND a.id=v.asset_id AND a.archived_at IS NULL AND v.odometer_km=$3 AND v.odometer_km<>$2`, id, *input.Reading, *input.Previous)
+	if err != nil {
+		fail(w, 503, "Pembacaan belum tersimpan")
+		return
+	}
+	if tag.RowsAffected() != 1 {
+		fail(w, 409, "Periksa kembali pembacaan terakhir kendaraan")
+		return
+	}
+	_, err = tx.Exec(ctx, `INSERT INTO audit_log(actor_id,action,entity_type,entity_id,changes) VALUES($1,'odometer','vehicle',$2,jsonb_build_object('before',jsonb_build_object('odometer_km',$3::bigint),'after',jsonb_build_object('odometer_km',$4::bigint),'reason',$5::text))`, who(r).ID, id, *input.Previous, *input.Reading, input.Reason)
+	if err != nil || tx.Commit(ctx) != nil {
+		fail(w, 503, "Riwayat odometer belum tersimpan")
+		return
+	}
+	respond(w, 200, map[string]int64{"odometer_km": *input.Reading})
+}

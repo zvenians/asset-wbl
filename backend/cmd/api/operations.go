@@ -39,6 +39,7 @@ func registerOperations(r chi.Router, a app) {
 	r.Get("/api/v1/reporting/assets", a.reporterAssets)
 	r.Get("/api/v1/locations/tree", a.locationTree)
 	r.Post("/api/v1/locations", a.createLocation)
+	r.Post("/api/v1/vehicles/{id}/odometer", a.recordOdometer)
 	r.Post("/api/v1/vehicles/{id}/registration", a.registerVehicle)
 	r.Get("/api/v1/vehicles/{id}/renewals", a.vehicleRenewals)
 	r.Get("/api/v1/vehicles/{id}/documents", a.vehicleDocuments)

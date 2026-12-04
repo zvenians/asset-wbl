@@ -180,6 +180,22 @@ func TestPrivateDraftAndEvidence(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
+		vehiclePath := "/api/v1/vehicles/" + vehicle
+		registration, _ := json.Marshal(map[string]string{"plate_no": vehicle[:16]})
+		check(call("POST", vehiclePath+"/registration", admin, "application/json", registration), 201)
+		record := func(token string, previous, reading int, reason string, status int) {
+			t.Helper()
+			payload, _ := json.Marshal(map[string]any{"previous_km": previous, "reading_km": reading, "reason": reason})
+			check(call("POST", vehiclePath+"/odometer", token, "application/json", payload), status)
+		}
+		record(staff, 0, 100, "", 200)
+		record(admin, 0, 150, "", 409)
+		record(staff, 100, 90, "Koreksi pembacaan", 422)
+		record(admin, 100, 90, "Koreksi pembacaan", 200)
+		var history int
+		if err := db.QueryRow(ctx, `SELECT count(*) FROM audit_log WHERE entity_id=$1 AND action='odometer'`, vehicle).Scan(&history); err != nil || history != 2 {
+			t.Fatalf("odometer history %d: %v", history, err)
+		}
 		route := "/api/v1/vehicles/" + vehicle + "/documents"
 		check(call("GET", route, staff, "", nil), 403)
 		check(upload(route+"/stnk", staff, "rahasia.png", picture.Bytes(), ""), 403)
