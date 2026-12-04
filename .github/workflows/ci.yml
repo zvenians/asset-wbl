@@ -1,4 +1,7 @@
 name: Verify WBL Asset
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
 on:
   push:
     branches: [main, feat/wbl-asset-intelligence-disposal]
