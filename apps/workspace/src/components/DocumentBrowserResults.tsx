@@ -22,7 +22,7 @@ type Props = {
 
 const timeZone = 'Asia/Makassar';
 const folderKey = new Intl.DateTimeFormat('sv-SE', {timeZone, year: 'numeric', month: '2-digit'});
-const folderName = new Intl.DateTimeFormat('id-ID', {timeZone, year: 'numeric', month: 'long'});
+const folderName = new Intl.DateTimeFormat('id-ID', {timeZone, month: 'long'});
 
 export function DocumentBrowserResults({items, grid, api, onPreview, chooseFolder, onChanged}: Props) {
   const [ids, setIds] = useState<string[]>([]);
@@ -94,8 +94,9 @@ export function DocumentBrowserResults({items, grid, api, onPreview, chooseFolde
   }
   function folder(item: DocumentRecord) {
     const date = new Date(item.created_at);
-    return <button className="archive-folder-link" onClick={() => chooseFolder(folderKey.format(date))}>
-      Arsip Dokumen / {folderName.format(date)}
+    const month = folderKey.format(date);
+    return <button className="archive-folder-link" onClick={() => chooseFolder(month)}>
+      Arsip Dokumen / {month.slice(0, 4)} / {folderName.format(date)}
     </button>;
   }
   function itemProps(item: DocumentRecord) {
